@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { execFile } from 'node:child_process';
+import { artnetText } from './artnet-text.mjs';
 
 const ARTNET_PORT = 6454;
 const BRIDGE_PORT = 3001;
@@ -122,6 +123,12 @@ await new Promise((r) => sender.bind(r));
 try { sender.setBroadcast(true); ok('broadcast enabled on the sending socket'); }
 catch (err) { bad(`could not enable broadcast: ${err.message}`); }
 
+// macOS keeps programs off the local network until they are allowed onto it, and
+// what it gives back looks like a missing route.
+const LOCAL_NETWORK = platform() === 'darwin'
+  ? 'check that gobo is allowed in System Settings, Privacy & Security, Local Network.'
+  : null;
+
 const ownAddresses = new Set(live.map((i) => i.address));
 for (const host of [...new Set(targets)]) {
   if (ownAddresses.has(host)) {
@@ -135,8 +142,13 @@ for (const host of [...new Set(targets)]) {
   else if (err.code === 'EACCES') bad(`${host}:${port} refused (EACCES). Broadcast is being blocked, usually a firewall.`);
   else if (err.code === 'ENETUNREACH') bad(`${host}:${port} unreachable. This machine has no route to that subnet, so check the rig's IP against yours.`);
   else bad(`${host}:${port} failed: ${err.code ?? err.message}`);
+  if (LOCAL_NETWORK && ['EHOSTUNREACH', 'ENETUNREACH', 'EPERM', 'EACCES'].includes(err?.code)) warn(LOCAL_NETWORK);
 }
 sender.close();
+if (LOCAL_NETWORK) {
+  warn('a program started from a terminal is not asked about the local network, but the connector that starts at login is.');
+  warn(`If sending works here and not from gobo, ${LOCAL_NETWORK}`);
+}
 
 // 5. Is anything on this machine already holding the Art-Net port?
 head(`5. port ${port} on this machine`);
@@ -183,12 +195,11 @@ async function discoverNodes(timeoutMs = 2500) {
       // Art-Net addresses are Net (7 bits), Sub-Net (4 bits), Universe (4 bits).
       universes.push(((netSwitch & 0x7f) << 8) | ((subSwitch & 0x0f) << 4) | (msg[190 + i] & 0x0f));
     }
-    const clean = (b) => b.toString('ascii').replace(/.*$/, '').trim();
     found.set(rinfo.address, {
       ip: rinfo.address,
-      short: clean(msg.subarray(26, 44)),
-      long: clean(msg.subarray(44, 108)),
-      report: clean(msg.subarray(108, 172)),
+      short: artnetText(msg.subarray(26, 44)),
+      long: artnetText(msg.subarray(44, 108)),
+      report: artnetText(msg.subarray(108, 172)),
       universes,
     });
   });
@@ -243,4 +254,5 @@ console.log(`  Send a 5 second ramp to a target and watch the rig:
     npm run bridge:selftest -- --host ${explicitHost ?? live[0]?.bcast ?? '127.0.0.1'}
   That bypasses the browser and the bridge, so if the rig responds the wire is
   fine and the problem is in the app. If it does not, it is the network, the
-  address, or the firewall.`);
+  address, the firewall, or the universe: it sends to universe 0, where a scene
+  goes unless it says otherwise. For a node on another one add --universe <n>.`);
