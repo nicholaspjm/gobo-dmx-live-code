@@ -187,3 +187,36 @@ describe('.viz() beside the light it was chained on', () => {
     expect(e.widgets()).toEqual(['2: 5']);
   });
 });
+
+describe('a stop that blacks out', () => {
+  it('takes the tint off the line', () => {
+    const vars = new Map<string, string>();
+    const line = { isConnected: true, style: { setProperty: (k: string, v: string) => vars.set(k, v) } };
+    const was = g.document;
+    g.document = { querySelector: () => line };
+    try {
+      const e = editing("const w = fixture(1, 'dim')\nw.dim(pure(1).glow())");
+      e.run();
+      viz.drawPatterns();
+      expect(vars.get('--gobo-val')).toBe('1.000');
+      core.clearDefs();
+      viz.drawDark();
+      expect(vars.get('--gobo-val')).toBe('0');
+    } finally {
+      g.document = was;
+    }
+  });
+});
+
+describe('keys while a slider handle has the focus', () => {
+  const key = (k: string, mods = {}) => ({ key: k, altKey: false, ctrlKey: false, metaKey: false, ...mods });
+
+  it('keeps the ones that move it, and lets every shortcut through', () => {
+    expect(viz.movesHandle(key('ArrowLeft'))).toBe(true);
+    expect(viz.movesHandle(key('PageUp'))).toBe(true);
+    expect(viz.movesHandle(key('1', { altKey: true }))).toBe(false);
+    expect(viz.movesHandle(key('m', { altKey: true }))).toBe(false);
+    expect(viz.movesHandle(key('F', { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(viz.movesHandle(key('ArrowDown', { altKey: true }))).toBe(false);
+  });
+});

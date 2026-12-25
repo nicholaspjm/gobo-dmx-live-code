@@ -95,7 +95,7 @@ import { encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSh
 import { getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
 import { OPEN_PANEL_EVENT, renderDocs } from './docs.js';
-import { refreshViz } from './inline-viz.js';
+import { drawDark, refreshViz } from './inline-viz.js';
 import { mountLibraryPanel } from './library.js';
 import { registerPublicFixtures } from './public-fixtures.js';
 import { formatGoboCode } from './formatter.js';
@@ -365,6 +365,7 @@ function runStop(): void {
     sendUniverseState(getAllUniverses());
     if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
     updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
+    drawDark();
   }
   _stoppedAlready = true;
   // The blackout hint shows only while the rig is holding a frame.

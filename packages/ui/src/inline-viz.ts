@@ -360,7 +360,8 @@ class StripWidget extends VizWidget {
  */
 const _activeWidgets = new Set<VizWidget>();
 
-onTick(() => {
+/** Draw every light's widget from the levels as they are now. */
+function drawLights(): void {
   if (_activeWidgets.size === 0) return;
   const buffers = new Map<number, number[]>();
   for (const w of _activeWidgets) {
@@ -376,7 +377,9 @@ onTick(() => {
       // A misbehaving widget shouldn't take down the whole loop.
     }
   }
-});
+}
+
+onTick(drawLights);
 
 // ─── Live controls (slider) ─────────────────────────────────────────────────
 //
@@ -384,6 +387,15 @@ onTick(() => {
 // straight into the control store, which the pattern reads on the next tick,
 // so the light moves with the handle and nothing is re-evaluated. During a
 // show a re-run is a visible seam, and a fader move has to be a smooth fade.
+
+const HANDLE_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
+]);
+
+/** Whether a key moves a focused slider handle, and so is not a shortcut. */
+export function movesHandle(e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey'>): boolean {
+  return HANDLE_KEYS.has(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey;
+}
 
 /** Draggable handle placed at the end of a slider() line. */
 class SliderWidget extends WidgetType {
@@ -430,9 +442,9 @@ class SliderWidget extends WidgetType {
       setControlValue(name, Number(input.value));
       paint();
     });
-    // The editor owns these keys; a focused range input would otherwise eat
-    // arrow keys and swallow ctrl+enter mid-show.
-    input.addEventListener('keydown', (e) => { e.stopPropagation(); });
+    // The handle keeps the focus after a drag, so every shortcut has to get
+    // past it: alt+1 to 9 still picks a look.
+    input.addEventListener('keydown', (e) => { if (movesHandle(e)) e.stopPropagation(); });
     // Dragging must not move the text cursor or start a selection.
     span.addEventListener('mousedown', (e) => { e.stopPropagation(); });
 
@@ -954,7 +966,8 @@ const FLASH_RISE_THRESHOLD = 0.5;
 
 const _lastValue = new Map<number, number>();
 
-onTick(() => {
+/** Draw every handle and pattern picture for this tick. */
+export function drawPatterns(): void {
   // Handles follow the stored value, so a control moved from anywhere else
   // cannot leave a stale position on screen. Skipped while one is being
   // dragged, which the widget checks by focus.
@@ -1008,7 +1021,26 @@ onTick(() => {
       lineEl.style.setProperty('--gobo-flash', fi.toFixed(3));
     }
   }
-});
+}
+
+onTick(drawPatterns);
+
+/**
+ * Show the rig dark, after a blackout.
+ *
+ * The clock has stopped by then, so without this the swatches, meters and line
+ * tints would hold the last level they drew over a rig that is out. Call it
+ * once the buffers are zeroed.
+ */
+export function drawDark(): void {
+  drawLights();
+  _lastValue.clear();
+  for (const deco of _patternVizEntries.values()) {
+    deco.flashIntensity = 0;
+    deco.cachedLineEl?.style.setProperty('--gobo-val', '0');
+    deco.cachedLineEl?.style.setProperty('--gobo-flash', '0');
+  }
+}
 
 // ─── CodeMirror state plumbing ───────────────────────────────────────────────
 

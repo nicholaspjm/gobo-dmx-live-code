@@ -101,6 +101,13 @@ describe('the outlined step', () => {
     }
   });
 
+  it('goes out with the rig', () => {
+    expect(outlined(`${HEAD}w.dim('1 1')`)).not.toEqual([]);
+    expect(core.getActiveLocations().length).toBeGreaterThan(0);
+    core.clearDefs();
+    expect(core.getActiveLocations()).toEqual([]);
+  });
+
   it('is nowhere for a string that could not be placed', () => {
     // Declared away from the call, so nothing says where it sits. Counting
     // from the top of the file would outline the opening comment.

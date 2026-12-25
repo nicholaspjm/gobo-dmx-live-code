@@ -886,6 +886,8 @@ export function mapLightChannels(change: (value: PatternOrValue) => PatternOrVal
  */
 export function clearDefs(): void {
   _defs.clear();
+  // No step is lit once nothing is driven, and no tick may come to say so.
+  _activeLocations.length = 0;
   clearPatchClaims();
   resetQueryFailures();
 }
