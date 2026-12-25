@@ -86,6 +86,13 @@ describe('tagMiniLocations', () => {
   });
 });
 
+describe('.viz() on a light', () => {
+  it('is stamped with where it is written, ahead of its own arguments', () => {
+    const src = "wash.viz('color')\nbar.viz()";
+    expect(tagLocations(src).code).toBe(`wash.viz(4, 'color')\nbar.viz(${src.lastIndexOf('.')}, )`);
+  });
+});
+
 describe("Strudel's names for the inline visuals", () => {
   it('tags them with their offset the same way', () => {
     const src = "wash.dim(sine._scope())";
@@ -101,7 +108,7 @@ describe('a bare string handed to a setter', () => {
   });
 
   it('leaves a string that is a name, not a pattern, alone', () => {
-    const src = "wash.viz('color')\nhead.slots('color')\nconst w = fixture(1, 'rgb')";
+    const src = "head.slots('color')\nconst w = fixture(1, 'rgb')";
     expect(tagLocations(src).code).toBe(src);
   });
 

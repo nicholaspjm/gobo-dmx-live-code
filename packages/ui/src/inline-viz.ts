@@ -10,17 +10,12 @@
  * How the wiring works:
  *
  * 1. At eval time, each `.viz()` call pushes a VizEntry into a registry in
- *    @gobo/core. The registry holds the channel layout but no source
- *    location, because capturing that at run time would mean parsing stack
- *    traces, which is fragile.
+ *    @gobo/core: the channel layout, and the source offset the editor wrote
+ *    into the call on the way to eval (mini-locations.ts).
  *
- * 2. After a successful eval, the main app calls `refreshViz(view)`. That
- *    scans the editor doc for `.viz(` call sites and zips those source
- *    locations against the registry (both are walked top-to-bottom so the
- *    orders line up). Each (line, entry) pair emits a line-end
- *    Decoration.widget. The scan runs over source with comments and string
- *    contents blanked out (source-scan.ts), so commenting a line out removes
- *    its widget.
+ * 2. After a successful eval, the main app calls `refreshViz(view)`, which
+ *    finds where each of those offsets is in the editor now and puts a
+ *    Decoration.widget at the end of that line.
  *
  * 3. Each widget is a `WidgetType` subclass that, on toDOM(), registers
  *    itself in a shared animation loop. The loop reads the live
@@ -38,7 +33,7 @@
  */
 
 import { EditorView, WidgetType, Decoration, type DecorationSet } from '@codemirror/view';
-import { StateField, StateEffect } from '@codemirror/state';
+import { MapMode, StateField, StateEffect, Text, type EditorState } from '@codemirror/state';
 import {
   getVizEntries,
   getUniverseBuffer,
@@ -66,7 +61,8 @@ import {
 } from '@gobo/core';
 import { stripNonCode, findCalls } from './source-scan.js';
 import { PATTERN_VIZ_METHOD_NAMES, patternVizKindOf } from '@gobo/core/pattern-viz';
-import { declaredLines } from './control-placement.js';
+import { declaredCalls, type CallSite } from './control-placement.js';
+import type { RangeFinder } from './live-tokens.js';
 import { openColorWheel, type ColorWheel } from './color-wheel.js';
 
 // ─── Widget base class ───────────────────────────────────────────────────────
@@ -647,8 +643,6 @@ const SHAPE_KINDS = new Set<PatternVizKind>(['roll', 'punchcard', 'spiral', 'spe
 interface PatternVizDecoEntry {
   /** Matches the PatternVizEntry in @gobo/core. */
   core: PatternVizEntry;
-  /** Line number (1-based) the decoration was placed on. */
-  line: number;
   /** Attached to Decoration.line or the WaveSparkline via data-attr so the
    *  tick updater can find this entry's rendered DOM. Also the key the live
    *  canvas widgets register themselves under. */
@@ -1018,215 +1012,186 @@ onTick(() => {
 
 // ─── CodeMirror state plumbing ───────────────────────────────────────────────
 
-const setVizDecorations = StateEffect.define<DecorationSet>();
-
 /**
- * Editor extension that stores the current set of widget decorations.
- * Positions are mapped through doc changes so widgets track the line they
- * were placed on until the next `refreshViz()` rebuilds the set.
+ * A decoration and the character it belongs to, the first of the call that
+ * made it.
+ *
+ * The line's own end is no place to remember: pressing Enter there puts the
+ * new line before the widget as readily as after it. The call stays put, so
+ * the line is looked up from it each time the text changes.
  */
-export const vizDecorationsField = StateField.define<DecorationSet>({
+interface Placed {
+  at: number;
+  deco: Decoration;
+  /** A widget goes after the line's text, a tint on the line itself. */
+  side: 'start' | 'end';
+}
+
+const setPlaced = StateEffect.define<Placed[]>();
+
+/** Editor extension that holds the inline widgets and line tints. */
+export const vizDecorationsField = StateField.define<{ placed: Placed[]; decorations: DecorationSet }>({
   create() {
-    return Decoration.none;
+    return { placed: [], decorations: Decoration.none };
   },
-  update(deco, tr) {
-    deco = deco.map(tr.changes);
-    for (const e of tr.effects) {
-      if (e.is(setVizDecorations)) deco = e.value;
+  update(value, tr) {
+    let { placed } = value;
+    if (tr.docChanged && placed.length > 0) {
+      const kept: Placed[] = [];
+      for (const p of placed) {
+        const at = tr.changes.mapPos(p.at, 1, MapMode.TrackAfter);
+        // The call has been deleted, and its widget goes with it.
+        if (at !== null) kept.push({ ...p, at });
+      }
+      placed = kept;
     }
-    return deco;
+    for (const e of tr.effects) {
+      if (e.is(setPlaced)) placed = e.value;
+    }
+    if (placed === value.placed) return value;
+    const { doc } = tr.state;
+    const ranges = placed.map((p) => {
+      const line = doc.lineAt(p.at);
+      return p.deco.range(p.side === 'end' ? line.to : line.from);
+    });
+    return { placed, decorations: Decoration.set(ranges, true) };
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
 });
 
+/** The widgets and tints as they stand, for a test to read. */
+export function placedDecorations(state: EditorState): DecorationSet {
+  return state.field(vizDecorationsField).decorations;
+}
+
+/** The scene on the rig, and where its text is in the editor. See run-session.ts. */
+export interface RunningSource {
+  source: string | null;
+  rangeToBuffer: RangeFinder;
+}
+
 /**
- * Rebuild widget decorations to reflect the current registry.
+ * Rebuild the inline widgets from what the last run registered.
  *
- * Call after every successful eval. The steps:
- *   1. Read VizEntries from @gobo/core (populated by `.viz()` calls during eval).
- *   2. Strip the doc of comments and string contents, then record where every
- *      `.viz(` call site is, one entry per call rather than per line.
- *   3. Zip the two lists 1:1. Any excess on either side is ignored.
- *   4. For each (entry, line) pair, emit one widget per kind at line-end.
+ * Call after every successful eval, and after `running` has been told about
+ * it. A run is not always of what the editor holds: a block run and a cue
+ * press leave edits waiting. So calls are looked for in the source that ran,
+ * and each one is then followed to where it is in the editor now. One whose
+ * text has been changed since has no place, and gets no widget.
  *
- * Step 2 decides whether widgets land on the right line. The zip is
- * positional, so a call site the scan sees but the run never made pushes every
- * later widget onto the wrong line, and a widget lands on the line that was
- * supposed to have gone quiet. Both lists have to be counted the same way.
+ * A widget on the wrong line would be taken as showing that line's light, so
+ * each kind is matched on something exact. .viz(), .glow() and the other
+ * pattern pictures, and Strudel's unnamed slider, carry the offset the editor
+ * wrote into them (mini-locations.ts). A named slider() and pick() are matched
+ * on the name, which is unique within a run and written at the call.
  *
- * A performance file breaks this. When looks are written as functions and
- * only the live one is called, every control inside an uncalled look is a
- * call site the scan sees and the run never made, so the zip is always wrong.
- * Defining a look above the one that runs also inverts the two orders, even
- * when the counts agree.
- *
- * So the zip is not used for the controls. slider() and pick() are declared
- * with a name, that name is unique within a run (declaring it twice throws),
- * and it is written at the call site in the source. Matching on it is exact,
- * order-independent, and unaffected by a look that did not run. Where the
- * name cannot be read the widget is dropped instead of guessed at, as
- * everywhere else here: a widget on the wrong line would be taken as showing
- * that line's light.
+ * Counting is the fallback, for a scene that ran without those offsets: the
+ * nth call in the text gets the nth registration. It is wrong as soon as a
+ * look that did not run has a call in it, or a loop makes several.
  */
-export function refreshViz(view: EditorView, opts: { disabled?: boolean } = {}): void {
-  // Settings can disable inline viz entirely. Dispatch an empty decoration
-  // set to clear any widgets placed by a previous successful eval.
+export function refreshViz(view: EditorView, opts: { disabled?: boolean; running?: RunningSource } = {}): void {
+  _patternVizEntries.clear();
+  // Settings can disable inline viz entirely. An empty list clears any widgets
+  // placed by a previous run.
   if (opts.disabled) {
-    _patternVizEntries.clear();
-    view.dispatch({ effects: setVizDecorations.of(Decoration.set([])) });
+    view.dispatch({ effects: setPlaced.of([]) });
     return;
   }
-  const entries = getVizEntries();
-  const doc = view.state.doc;
 
-  // One strip of the whole buffer, shared by every scan below. Comments and
-  // string contents are spaces in it, so a call site that has been commented
-  // out is not a call site. See source-scan.ts for why that is not as simple
-  // as cutting each line at its first pair of slashes.
+  const running = opts.running?.source ?? null;
+  const doc = running === null ? view.state.doc : Text.of(running.split('\n'));
+  // Comments and string contents are spaces in this, so a call site that has
+  // been commented out is not a call site. See source-scan.ts.
   const code = stripNonCode(doc.toString());
 
-  const vizHits = findCalls(code, /\.viz\s*\(/g);
+  const placed: Placed[] = [];
+  /** Put a decoration on the line of the call at `at`, in the source that ran. */
+  const place = (at: number, deco: Decoration, side: Placed['side']): void => {
+    if (at < 0 || at >= doc.length) return;
+    const here = running === null ? { from: at } : opts.running!.rangeToBuffer(at, at + 1);
+    if (here !== null) placed.push({ at: here.from, deco, side });
+  };
+  const widget = (at: number, w: WidgetType): void => place(at, Decoration.widget({ widget: w, side: 1 }), 'end');
+  const offsetOf = (site: CallSite): number => doc.line(site.line).from + site.col;
+  const callsOf = (pattern: RegExp): Array<{ at: number; match: RegExpMatchArray }> =>
+    findCalls(code, pattern).map(({ line, match }) => ({ at: offsetOf({ line, col: match.index ?? 0 }), match }));
 
-  const ranges: Array<{ from: number; to: number; value: Decoration }> = [];
-  const pairs = Math.min(entries.length, vizHits.length);
-  for (let i = 0; i < pairs; i++) {
-    const entry = entries[i];
-    const line = doc.line(vizHits[i].line);
+  // ─── Lights (.viz) ──────────────────────────────────────────────────────
+  const vizCalls = callsOf(/\.viz\s*\(/g);
+  let nextViz = 0;
+  getVizEntries().forEach((entry, i) => {
+    const at = entry.at ?? vizCalls[nextViz++]?.at;
+    if (at === undefined) return;
     const signature = `${i}:${entry.startChannel}:${entry.channelCount}`;
     for (const kind of entry.kinds) {
-      const widget = makeWidget(entry, kind, signature);
-      ranges.push({
-        from: line.to,
-        to: line.to,
-        value: Decoration.widget({ widget, side: 1 }),
-      });
+      const w = makeWidget(entry, kind, signature);
+      if (w) widget(at, w);
     }
-  }
+  });
 
   // ─── Live controls (slider) ─────────────────────────────────────────────
-  // Matched by name, not by position. See the note on refreshViz.
-  const controls = getControls();
-  const sliderLines = declaredLines(doc, code, /\bslider\s*\(/g);
-  // Strudel's slider(value, min, max) has no name. The run calls them "slider
-  // 1", "slider 2" in order, and they are found the same way here: the nth
+  const sliderCalls = declaredCalls(doc, code, /\bslider\s*\(/g);
+  // Without the editor's offset an unnamed slider is called "slider 1",
+  // "slider 2" in the order they ran, and is counted the same way here: the nth
   // slider call whose first argument is a number.
-  const unnamedLines = findCalls(code, /\bslider\s*\(\s*-?[\d.]/g).map((hit) => hit.line);
-  for (const control of controls) {
+  const unnamedCalls = callsOf(/\bslider\s*\(\s*-?[\d.]/g);
+  for (const control of getControls()) {
     const nth = /^slider (\d+)$/.exec(control.name);
-    // Stamped by the editor with where it is written (see mini-locations.ts).
-    const at = /^slider@(\d+)(#\d+)?$/.exec(control.name);
-    const line = at && Number(at[1]) <= doc.length
-      ? doc.lineAt(Number(at[1])).number
-      : sliderLines.get(control.name) ?? (nth ? unnamedLines[Number(nth[1]) - 1] : undefined);
-    if (line === undefined) continue;   // not written as a plain literal here
-    const lineObj = doc.line(line);
-    ranges.push({
-      from: lineObj.to,
-      to: lineObj.to,
-      value: Decoration.widget({ widget: new SliderWidget(control), side: 1 }),
-    });
+    const stamped = /^slider@(\d+)(#\d+)?$/.exec(control.name);
+    const named = sliderCalls.get(control.name);
+    const at = stamped ? Number(stamped[1])
+      : named ? offsetOf(named)
+        : nth ? unnamedCalls[Number(nth[1]) - 1]?.at : undefined;
+    if (at === undefined) continue;     // not written as a plain literal here
+    widget(at, new SliderWidget(control));
   }
 
-
   // ─── Colour pickers (pick) ──────────────────────────────────────────────
-  const pickers = getPickers();
-  const pickLines = declaredLines(doc, code, /\bpick\s*\(/g);
-  for (const picker of pickers) {
-    const line = pickLines.get(picker.name);
-    if (line === undefined) continue;
-    const lineObj = doc.line(line);
-    ranges.push({
-      from: lineObj.to,
-      to: lineObj.to,
-      value: Decoration.widget({ widget: new PickerWidget(picker), side: 1 }),
-    });
+  const pickCalls = declaredCalls(doc, code, /\bpick\s*\(/g);
+  for (const picker of getPickers()) {
+    const call = pickCalls.get(picker.name);
+    if (call !== undefined) widget(offsetOf(call), new PickerWidget(picker));
   }
 
   // ─── Pattern-level viz (.flash / .glow / .wave on pattern calls) ────────
-  //
-  // Placed by the source offset the call carries, when it has one. The editor
-  // writes that offset in on the way to eval (mini-locations.ts), so a
-  // registration knows the line it came from and nothing has to be counted.
-  //
-  // Counting is the fallback, and it fails in a performance file: with looks
-  // written as functions and one of them called, a `.flash()` inside a look
-  // that did not run is a call site the scan sees and the run never made, so
-  // every widget after it slides onto the wrong line. The fallback remains for
-  // a scene evaluated outside the editor, which has no offsets.
-  _patternVizEntries.clear();
-  const patEntries = getPatternVizEntries();
-  const patHits = findCalls(code, new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(`, 'g'));
-
-  // Untagged entries fall back to the zip, and must not consume a hit that a
-  // tagged one would have wanted, so they walk the hits separately.
-  let nextHit = 0;
-  for (let i = 0; i < patEntries.length; i++) {
-    const coreEntry = patEntries[i];
-    let line: number;
-    if (typeof coreEntry.at === 'number' && coreEntry.at >= 0 && coreEntry.at <= doc.length) {
-      line = doc.lineAt(coreEntry.at).number;
-    } else {
-      const hit = patHits[nextHit++];
-      if (hit === undefined) continue;
+  const patCalls = callsOf(new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(`, 'g'));
+  // Untagged entries are counted, and must not use up a call that a tagged one
+  // would have wanted, so they walk the calls separately.
+  let nextCall = 0;
+  getPatternVizEntries().forEach((coreEntry, i) => {
+    let at = coreEntry.at;
+    if (at === undefined) {
+      const call = patCalls[nextCall++];
       // Skip if the source kind and the registered kind disagree; that is
       // usually an identifier collision, not a chain call.
-      if (patternVizKindOf(hit.match[1]) !== coreEntry.kind) continue;
-      line = hit.line;
+      if (call === undefined || patternVizKindOf(call.match[1]) !== coreEntry.kind) return;
+      at = call.at;
     }
-    const lineObj = doc.line(line);
-    const deco: PatternVizDecoEntry = { core: coreEntry, line, idx: i };
-    _patternVizEntries.set(i, deco);
+    _patternVizEntries.set(i, { core: coreEntry, idx: i });
 
     if (coreEntry.kind === 'wave') {
-      // Widget at end-of-line. The tick loop pushes samples into its canvas.
-      const widget = new PatternWaveWidget(i);
-      ranges.push({
-        from: lineObj.to,
-        to: lineObj.to,
-        value: Decoration.widget({ widget, side: 1 }),
-      });
+      // The tick loop pushes samples into its canvas.
+      widget(at, new PatternWaveWidget(i));
     } else if (SHAPE_KINDS.has(coreEntry.kind)) {
-      // Also end-of-line, and also fed by the tick. Several on one line
-      // become several widgets, in the order they were written.
-      const widget = new PatternShapeWidget(i, coreEntry.kind);
-      ranges.push({
-        from: lineObj.to,
-        to: lineObj.to,
-        value: Decoration.widget({ widget, side: 1 }),
-      });
+      // Also fed by the tick. Several on one line become several widgets, in
+      // the order they were written.
+      widget(at, new PatternShapeWidget(i, coreEntry.kind));
     } else {
-      // Line decoration carrying the idx as a data-attr so the tick loop
-      // can find the rendered DOM by query.
-      ranges.push({
-        from: lineObj.from,
-        to: lineObj.from,
-        value: Decoration.line({
-          attributes: {
-            class: `gobo-patviz gobo-patviz-${coreEntry.kind}`,
-            'data-gobo-patviz': String(i),
-          },
-        }),
-      });
+      // The idx is a data-attr so the tick loop can find the rendered line.
+      place(at, Decoration.line({
+        attributes: {
+          class: `gobo-patviz gobo-patviz-${coreEntry.kind}`,
+          'data-gobo-patviz': String(i),
+        },
+      }), 'start');
     }
-  }
+  });
 
-  // Line decorations sort before widget decorations at the same position.
-  // Decoration.set wants ranges sorted by `from` and handles the secondary
-  // ordering itself, so sort by `from` ascending and leave the rest to CM.
-  ranges.sort((a, b) => a.from - b.from);
-  const deco = Decoration.set(
-    ranges.map((r) =>
-      // Widget and line decorations take a single position; mark takes both.
-      // All three of our uses here are point-ranges (from === to), so calling
-      // .range(from) on every one is safe.
-      r.value.range(r.from),
-    ),
-    true,
-  );
-  view.dispatch({ effects: setVizDecorations.of(deco) });
+  view.dispatch({ effects: setPlaced.of(placed) });
 }
 
-function makeWidget(entry: VizEntry, kind: VizKind, sig: string): VizWidget {
+/** Null for a kind that does not exist: the names come from the scene. */
+function makeWidget(entry: VizEntry, kind: VizKind, sig: string): VizWidget | null {
   switch (kind) {
     case 'color':
       return new ColorSwatchWidget(entry, kind, sig);
@@ -1236,5 +1201,7 @@ function makeWidget(entry: VizEntry, kind: VizKind, sig: string): VizWidget {
       return new StripWidget(entry, kind, sig);
     case 'meter':
       return new MeterWidget(entry, kind, sig);
+    default:
+      return null;
   }
 }

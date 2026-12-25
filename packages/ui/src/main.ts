@@ -278,8 +278,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // in the new code. Widgets animate from the live universe buffer; this
     // call only (re)places them in the editor at the right lines. The
     // inlineViz setting opts out for big scenes or screen recordings.
-    if (getSettings().inlineViz) refreshViz(editorView);
-    else refreshViz(editorView, { disabled: true });
+    refreshViz(editorView, { disabled: !getSettings().inlineViz, running: session });
     // Rebuild the sim panel: one fixture-unit per SimFixture registered by
     // the new code.
     rebuildSimPanel();

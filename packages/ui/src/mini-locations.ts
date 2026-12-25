@@ -346,20 +346,23 @@ function receiverEdits(source: string): Edit[] {
 }
 
 /** The pattern-level viz methods, which take no arguments of their own. */
-const VIZ_METHODS = new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(\\s*\\)`, 'g');
+const PATTERN_VIZ = new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(\\s*\\)`, 'g');
+
+/** The picture of a whole light, which takes the names of what to draw. */
+const LIGHT_VIZ = /\.viz\s*\(/g;
 
 /**
- * `.glow()` becomes `.glow(offsetOfTheDot)`.
+ * `.glow()` becomes `.glow(offsetOfTheDot)`, and `.viz('meter')` becomes
+ * `.viz(offsetOfTheDot, 'meter')`.
  *
- * These have no name to be matched on the way slider() and pick() do, and no
- * argument either, so the offset is the only thing that can tie a registration
- * to the line it was written on. Without it the UI pairs them by counting, and
- * a `.flash()` inside a look that did not run shifts every later widget onto
- * the wrong line.
+ * These have no name to be matched on the way slider() and pick() do, so the
+ * offset is the only thing that can tie a registration to the line it was
+ * written on. Without it the UI pairs them by counting, and a call inside a
+ * look that did not run shifts every later widget onto the wrong line.
  *
- * Only an EMPTY argument list is rewritten. The methods take no arguments, so
- * anything inside the parens is something this does not understand, and a call
- * left alone falls back to counting.
+ * A pattern viz is rewritten only with an EMPTY argument list. Those methods
+ * take no arguments, so anything inside the parens is something this does not
+ * understand, and a call left alone falls back to counting.
  */
 function vizEdits(source: string): Edit[] {
   let stripped: string;
@@ -369,13 +372,18 @@ function vizEdits(source: string): Edit[] {
     return [];
   }
   const edits: Edit[] = [];
-  for (const match of stripped.matchAll(VIZ_METHODS)) {
+  for (const match of stripped.matchAll(PATTERN_VIZ)) {
     const dot = match.index ?? 0;
     edits.push({
       from: dot,
       to: dot + match[0].length,
       text: `.${match[1]}(${dot})`,
     });
+  }
+  for (const match of stripped.matchAll(LIGHT_VIZ)) {
+    const dot = match.index ?? 0;
+    // A trailing comma is allowed in a call, so .viz() needs no case of its own.
+    edits.push({ from: dot, to: dot + match[0].length, text: `.viz(${dot}, ` });
   }
   return edits;
 }
