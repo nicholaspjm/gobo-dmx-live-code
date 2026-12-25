@@ -19,6 +19,8 @@
  * Two things a scene declares outlive a failed run, because they are name
  * bindings rather than output: fixture types declared with defineFixture() and
  * chain methods declared with register(). Neither drives a channel by existing.
+ * The exception is a register() that replaced a body the playing scene may be
+ * using, which is put back.
  * A register() *body* is scene code kept for later: it runs at query time,
  * possibly many scenes after the one that wrote it, so what it does when it
  * runs follows the rule above rather than the eval that registered it.
@@ -32,6 +34,8 @@ import {
   getActiveUniverses,
   getOverwrittenChannels,
   patchAt,
+  valueSoFar,
+  withoutOverwriteNotice,
   commitStaging,
   abortStaging,
   ch,
@@ -233,7 +237,13 @@ function asStrudelPattern(value: unknown): unknown {
 function applyAllChanges(): void {
   if (_allChanges.length === 0) return;
   const changes = _allChanges;
-  mapLightChannels((value) => changes.reduce<unknown>((acc, change) => change(asStrudelPattern(acc)), value) as PatternOrValue);
+  mapLightChannels((value) => changes.reduce<unknown>((acc, change) => {
+    const made = change(asStrudelPattern(acc));
+    if (typeof made !== 'number' && !isQueryable(made)) {
+      throw new Error('all(): that change gives no pattern back, which would put every light out. Write it as in all(mul(0.5)).');
+    }
+    return made;
+  }, value) as PatternOrValue);
 }
 
 /**
@@ -1008,6 +1018,7 @@ function register(name: string | string[], fn: (...args: any[]) => any): unknown
   // Strudel's own register() takes the arguments, patterned ones included, and
   // hands back the change, so .every(2, dip(0.5)) works. A change made by
   // another call, mul(0.5), is itself a function of the pattern alone.
+  for (const n of [name].flat()) keepRegistered(n);
   const strudels = _strudelRegister;
   if (strudels !== null && typeof fn === 'function' && fn.length > 1) {
     const made = strudels(name, fn);
@@ -1030,6 +1041,36 @@ function register(name: string | string[], fn: (...args: any[]) => any): unknown
     console.warn(`[gobo] register("${name}") called before Strudel loaded; await initStrudel() first`);
   }
   return fn;
+}
+
+/** What register() replaced in the run under way, to put back if it fails. */
+let _replacedNames: Array<() => void> = [];
+
+function keepRegistered(name: unknown): void {
+  if (typeof name !== 'string') return;
+  const proto = _patternProto as Record<string, unknown> | null;
+  // Strudel keeps a second method, with an underscore, for plain arguments.
+  for (const method of [name, `_${name}`]) {
+    if (proto === null || !Object.hasOwn(proto, method)) continue;
+    const was = proto[method];
+    _replacedNames.push(() => { proto[method] = was; });
+  }
+  if (_registered.has(name)) {
+    const was = _registered.get(name);
+    _replacedNames.push(() => { _registered.set(name, was); });
+  }
+}
+
+/**
+ * Start noting what register() replaces, and hand back the way to undo it.
+ *
+ * The scene still playing calls these methods by name as its patterns are read
+ * ('1 0'.sometimes(dip)), so a failed run that left its own body behind would
+ * change the light. A name the failed run added stays: nothing playing uses it.
+ */
+function holdRegistered(): () => void {
+  _replacedNames = [];
+  return () => { for (const undo of _replacedNames.reverse()) undo(); };
 }
 
 /** Strudel's register(), once it has loaded. */
@@ -1402,9 +1443,9 @@ interface CapturedChannel {
  * here, before anything is staged, so the engine never sees a partial picture
  * and the commit, the rollback and hush() work unchanged.
  *
- * A channel a look does not drive reads zero while that look is up, so
- * switching replaces one look with the next instead of layering them, the
- * same as running the file again with a different look called.
+ * A channel a look does not drive goes back to what the scene around the looks
+ * set it to, or to zero, so switching replaces one look with the next instead
+ * of layering them, the same as pressing its button.
  */
 function cueBySelector(
   looks: Record<string, unknown>,
@@ -1432,15 +1473,18 @@ function cueBySelector(
   }
 
   // One entry per channel any look drives. A look that leaves a channel alone
-  // contributes nothing to it, and reads as zero when it is the one selected.
+  // contributes nothing to it, and reads as what the scene set around the looks
+  // when it is the one selected.
   const channels = new Map<string, { universe: number; channel: number }>();
   for (const map of captured) {
     for (const [k, def] of map) channels.set(k, { universe: def.universe, channel: def.channel });
   }
 
   for (const [k, where] of channels) {
-    const perLook = captured.map((map) => map.get(k)?.value);
-    uni(where.universe, where.channel, {
+    const around = valueSoFar(where.universe, where.channel);
+    const perLook = captured.map((map) => (map.has(k) ? map.get(k)!.value : around));
+    // Nothing is lost here, so it is not a channel set twice.
+    withoutOverwriteNotice(() => uni(where.universe, where.channel, {
       queryArc(begin: number, end: number) {
         const pick = selectedIndex(selector, names, begin, end);
         const value = pick === null ? undefined : perLook[pick];
@@ -1451,7 +1495,7 @@ function cueBySelector(
         if (isQueryable(value)) return value.queryArc(begin, end);
         return [{ value }];
       },
-    });
+    }));
   }
 
   // No single name to report: the scene is choosing, and what it chooses
@@ -2161,7 +2205,7 @@ export function evalCode(code: string): EvalResult {
   // finally without setting a result rolls back rather than publishing a scene
   // nobody confirmed.
   let result: EvalResult = { success: false, error: 'evaluation did not complete' };
-  const putBack = [holdControls(), holdPatternViz(), beginCues()];
+  const putBack = [holdRegistered(), holdControls(), holdPatternViz(), beginCues()];
   beginStaging();
   try {
     // Claim ownership of the output-changing calls. From here until the finally

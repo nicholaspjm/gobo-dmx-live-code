@@ -251,7 +251,7 @@ export function uni(universe: number, channel: number, ...args: [PatternOrValue?
   const value = channelValue(args, `uni(${universe}, ${channel})`);
   assertUniverse(universe, `uni(${universe}, ${channel})`);
   assertChannel(channel, `uni(${universe}, ${channel})`);
-  const target = _capture ?? _staging ?? _defs;
+  const target = writeTarget();
   const k = key(universe, channel);
   // Last write wins. The overwrite is noted so the run can report it
   // afterwards: see noteOverwrite.
@@ -325,7 +325,7 @@ export function scaledBy(held: PatternOrValue, level: PatternOrValue): PatternOr
  * drives itself is left to it, and so is a coarse one it never set.
  */
 export function spreadToFine(universe: number, coarse: number, fine: number): void {
-  const target = _capture ?? _staging ?? _defs;
+  const target = writeTarget();
   const held = target.get(key(universe, coarse));
   if (held === undefined || target.has(key(universe, fine))) return;
   const { value } = held;
@@ -388,12 +388,12 @@ export function levelOnColour(
    *  to 0. An RGBW pixel lights R, G and B and holds white off. */
   fill = channels.length,
 ): void {
-  const target = _capture ?? _staging ?? _defs;
+  const target = writeTarget();
   // The colour under each channel: what a previous level scaled, if one did,
   // or else what was written there directly.
   const bases = channels.map((c) => {
     const k = key(universe, c);
-    return _levelBase.has(k) ? _levelBase.get(k) : target.get(k)?.value;
+    return _levelBase.has(k) ? _levelBase.get(k) : visibleDef(k)?.value;
   });
   if (bases.every((b) => b === undefined || b === null)) {
     channels.forEach((c, i) => {
@@ -485,8 +485,7 @@ export function patchAt(universe: number, channel: number): { label: string; sta
  * too, since that is what the look would find if it were pressed.
  */
 export function isChannelDriven(universe: number, channel: number): boolean {
-  const k = key(universe, channel);
-  return (_capture?.has(k) ?? false) || (_staging ?? _defs).has(k);
+  return visibleDef(key(universe, channel)) !== undefined;
 }
 
 /** Alias for ch(): set a dimmer channel. Omit the value for full. */
@@ -531,32 +530,64 @@ export function rgb(startChannel: number, ...args: [PatternOrValue?, PatternOrVa
 // and the panic keys work unchanged. The merge happens before anything is
 // staged, so the engine never sees a partial picture.
 
-let _capture: Map<string, ChannelDef> | null = null;
-
-/** Send subsequent uni() writes to a map of their own. */
-// A look's writes are captured apart from the scene's, and so are the colours
-// a level in the look scales; the scene's own are put back when it ends, so a
-// level written after the looks still finds the colour set before them.
-let _levelBaseOutside: Map<string, PatternOrValue | null> | null = null;
-
-export function beginCapture(): void {
-  _capture = new Map();
-  _levelBaseOutside = new Map(_levelBase);
-  _levelBase.clear();
+interface Capture {
+  defs: Map<string, ChannelDef>;
+  /** hush() ran in this look, so nothing set around it shows through. */
+  hushed: boolean;
+  /** The colours a level scales, as they were outside. A look that sets its own
+   *  must not change what a level written after the looks finds. */
+  levelBase: Map<string, PatternOrValue | null>;
 }
 
-function restoreLevelBase(): void {
-  _levelBase.clear();
-  if (_levelBaseOutside) for (const [k, v] of _levelBaseOutside) _levelBase.set(k, v);
-  _levelBaseOutside = null;
+/** The looks being captured, innermost last: a look can choose between looks. */
+const _captures: Capture[] = [];
+
+/** Where a write goes: the look being captured, the scene being built, or the
+ *  one that is running. */
+function writeTarget(): Map<string, ChannelDef> {
+  return _captures[_captures.length - 1]?.defs ?? _staging ?? _defs;
+}
+
+/** What a channel is set to so far, as the code running now would find it. */
+function visibleDef(k: string): ChannelDef | undefined {
+  for (let i = _captures.length - 1; i >= 0; i--) {
+    const held = _captures[i].defs.get(k);
+    if (held !== undefined) return held;
+    if (_captures[i].hushed) return undefined;
+  }
+  return (_staging ?? _defs).get(k);
+}
+
+/** The value a channel holds so far, or undefined when nothing has set it. */
+export function valueSoFar(universe: number, channel: number): PatternOrValue | undefined {
+  return visibleDef(key(universe, channel))?.value;
+}
+
+/** Send subsequent uni() writes to a map of their own. */
+export function beginCapture(): void {
+  _captures.push({ defs: new Map(), hushed: false, levelBase: new Map(_levelBase) });
+}
+
+function leaveCapture(): Capture | undefined {
+  const held = _captures.pop();
+  if (held !== undefined) {
+    _levelBase.clear();
+    for (const [k, v] of held.levelBase) _levelBase.set(k, v);
+  }
+  return held;
 }
 
 /** Stop capturing and hand back what was written. */
 export function endCapture(): Map<string, ChannelDef> {
-  const held = _capture ?? new Map<string, ChannelDef>();
-  _capture = null;
-  restoreLevelBase();
-  return held;
+  const held = leaveCapture();
+  if (held === undefined) return new Map();
+  if (held.hushed) {
+    // The look says dark, so it holds a zero for everything set around it.
+    for (const around of [_staging ?? _defs, ..._captures.map((c) => c.defs)]) {
+      for (const [k, def] of around) if (!held.defs.has(k)) held.defs.set(k, { ...def, value: 0 });
+    }
+  }
+  return held.defs;
 }
 
 /**
@@ -567,8 +598,7 @@ export function endCapture(): Map<string, ChannelDef> {
  * map nobody reads and the scene would commit empty.
  */
 export function abortCapture(): void {
-  _capture = null;
-  restoreLevelBase();
+  leaveCapture();
 }
 
 /** The channel key for a def, so callers can merge maps without rebuilding it. */
@@ -919,12 +949,17 @@ function collectLocations(hap: unknown): void {
  *
  * Clears the staged map during an eval and the live one outside it. Using
  * clearDefs() would empty the running scene while the staged one carried on to
- * be committed over the top, which is the opposite of stopping.
+ * be committed over the top, which is the opposite of stopping. In a look a
+ * pattern chooses, only that look goes dark.
  */
 export function hushDefs(): void {
-  if (_staging !== null) _staging.clear();
-  else _defs.clear();
-  _patched.length = 0;
+  const look = _captures[_captures.length - 1];
+  if (look !== undefined) look.hushed = true;
+  writeTarget().clear();
+  _levelBase.clear();
+  // The addresses are free to patch again. They stay on the list because it is
+  // also how a grand master tells a pan from a dimmer.
+  for (const claim of _patched) claim.released = true;
   resetQueryFailures();
 }
 
@@ -934,8 +969,10 @@ interface PatchClaim {
   start: number;
   end: number;
   label: string;
+  /** Let go by hush(), so another light may take the address. */
+  released?: boolean;
 }
-const _patched: PatchClaim[] = [];
+let _patched: PatchClaim[] = [];
 
 /**
  * Claim a run of channels for one patched light, or say who already holds them.
@@ -954,6 +991,7 @@ export function claimChannels(universe: number, start: number, count: number, la
   for (const held of _patched) {
     if (held.universe !== universe) continue;
     if (start > held.end || end < held.start) continue;
+    if (held.released) continue;
     const from = Math.max(start, held.start);
     const to = Math.min(end, held.end);
     const span = from === to ? `channel ${from}` : `channels ${from} to ${to}`;
@@ -963,6 +1001,7 @@ export function claimChannels(universe: number, start: number, count: number, la
       + `Move this one to ${held.end + 1} or later, or patch it on another universe.`,
     );
   }
+  _patched = _patched.filter((p) => !p.released || p.universe !== universe || start > p.end || end < p.start);
   _patched.push({ universe, start, end, label });
 }
 
@@ -1008,7 +1047,7 @@ function isPatched(universe: number, channel: number): boolean {
  * since that is nearly always a dimmer. Returns how many it touched.
  */
 export function mapLightChannels(change: (value: PatternOrValue) => PatternOrValue): number {
-  const target = _capture ?? _staging ?? _defs;
+  const target = writeTarget();
   let touched = 0;
   for (const [k, def] of target) {
     if (!_masterTargets.has(k) && isPatched(def.universe, def.channel)) continue;

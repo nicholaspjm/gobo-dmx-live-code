@@ -409,3 +409,134 @@ describe('a method for sound', () => {
     }
   });
 });
+
+describe('a register() in a run that fails', () => {
+  const scene = (body: string, rest = ''): string =>
+    `register('zzdip', p => ${body})\nch(1, mini('1').sometimesBy(1, x => x.zzdip()))\n${rest}`;
+
+  it('leaves the playing scene with the body it had', () => {
+    run(scene('p.mul(0.5)'));
+    core.tick(0.1);
+    expect(core.getUniverseBuffer(0)[0]).toBe(128);
+    expect(core.evalCode(scene('p.mul(0)', 'nope()')).success).toBe(false);
+    core.tick(0.2);
+    expect(core.getUniverseBuffer(0)[0]).toBe(128);
+    run(scene('p.mul(0)'));
+    core.tick(0.3);
+    expect(core.getUniverseBuffer(0)[0]).toBe(0);
+  });
+
+  it('does the same for one that takes an argument', () => {
+    const cut = (by: string, rest = ''): string =>
+      `register('zzcut', (n, p) => p.mul(n).mul(${by}))\nch(1, mini('1').sometimesBy(1, x => x.zzcut(0.5)))\n${rest}`;
+    run(cut('1'));
+    core.evalCode(cut('0', 'nope()'));
+    core.tick(0.2);
+    expect(core.getUniverseBuffer(0)[0]).toBe(128);
+  });
+});
+
+describe('looks a pattern chooses, over what is set around them', () => {
+  const at = (t: number, channels: number): number[] => {
+    core.tick(t);
+    return [...core.getUniverseBuffer(0)].slice(0, channels);
+  };
+
+  it('reads what the scene set where a look has nothing to say, as its button does', () => {
+    const scene = "const w = fixture(1, 'dim-rgbw')\nw.dim(0.5)\n"
+      + 'function verse() { w.dim(1); w.color(red) }\nfunction chorus() { w.color(blue) }\n';
+    const warning = run(`${scene}cue({ verse, chorus }, mini('<verse chorus>'))`).warning;
+    const verse = at(0.1, 5);
+    const chorus = at(1.1, 5);
+    expect(warning).toBeUndefined();
+    run(`${scene}cue({ verse, chorus })`);
+    core.selectCue('chorus');
+    run(`${scene}cue({ verse, chorus })`);
+    expect(at(1.1, 5)).toEqual(chorus);
+    expect(chorus[0]).toBe(128);
+    expect(verse[0]).toBe(255);
+  });
+
+  it('scales the colour set around them', () => {
+    run("const s = rgbStrip(1, 1)\ns.color(red)\nfunction a() { s.each(() => 0.5) }\nfunction b() { s.color(blue) }\n"
+      + "cue({ a, b }, mini('<a b>'))");
+    expect(at(0.1, 3)).toEqual([128, 0, 0]);
+    expect(at(1.1, 3)).toEqual([0, 0, 255]);
+  });
+
+  it('goes dark for the look that says hush(), and only for that one', () => {
+    run("const s = rgbStrip(1, 1)\ns.color(green)\nch(9, 1)\nfunction verse() { ch(8, 1) }\nfunction out() { hush() }\n"
+      + "cue({ verse, out }, mini('<verse out>'))");
+    expect(at(0.1, 9)).toEqual([0, 255, 0, 0, 0, 0, 0, 255, 255]);
+    expect(at(1.1, 9)).toEqual(new Array(9).fill(0));
+  });
+
+  it('lights what a look writes after its hush()', () => {
+    run("const w = fixture(1, 'dim-rgbw')\nw.dim(0.2)\nfunction a() { hush(); w.color(red) }\nfunction b() { w.color(blue) }\n"
+      + "cue({ a, b }, mini('<a b>'))");
+    expect(at(0.1, 2)).toEqual([255, 255]);
+    expect(at(1.1, 1)).toEqual([51]);
+  });
+
+  it('keeps a choice of looks inside a look', () => {
+    run('function a() { ch(1, 1) }\nfunction b() { ch(2, 1) }\n'
+      + "function verse() { cue({ a, b }, mini('<a b>')); ch(3, 1) }\nfunction chorus() { ch(4, 1) }\n"
+      + "cue({ verse, chorus }, mini('<verse verse chorus>'))");
+    expect(at(0.1, 4)).toEqual([255, 0, 255, 0]);
+    expect(at(1.1, 4)).toEqual([0, 255, 255, 0]);
+    expect(at(2.1, 4)).toEqual([0, 0, 0, 255]);
+  });
+});
+
+describe('hush() and what comes after it', () => {
+  it('leaves a grand master off the pan, and forgets the colour under a level', () => {
+    core.defineFixture('zz-head', {
+      name: 'head', manufacturer: 'test', type: 'moving-head', channelCount: 2,
+      channels: [{ offset: 0, name: 'pan', type: 'position' }, { offset: 1, name: 'dim', type: 'intensity' }],
+    });
+    run("const h = fixture(1, 'zz-head')\nconst s = rgbStrip(11, 1)\ns.color(red)\nhush()\n"
+      + 'h.pan(0.5)\nh.dim(1)\ns.each(() => 1)\nall(mul(0.5))');
+    core.tick(0.1);
+    expect([...core.getUniverseBuffer(0)].slice(0, 2)).toEqual([128, 128]);
+    expect([...core.getUniverseBuffer(0)].slice(10, 13)).toEqual([128, 128, 128]);
+  });
+});
+
+describe('live values', () => {
+  it('holds a slider to a range that was narrowed under it', () => {
+    run("ch(1, slider('zzlv'))");
+    core.setControlValue('zzlv', 1);
+    run("ch(1, slider('zzlv', 0, 0.2))");
+    core.tick(0.1);
+    expect(core.getUniverseBuffer(0)[0]).toBe(51);
+  });
+
+  it('refuses an all() that gives nothing back', () => {
+    const r = core.evalCode('ch(1, 1)\nall(p => { p.mul(0.5) })');
+    expect(r.success).toBe(false);
+    expect(r.error).toContain('all(mul(0.5))');
+  });
+});
+
+describe('a MIDI knob inside a pattern', () => {
+  it('works in arithmetic and in a list, like a slider', async () => {
+    const input: { type: string; onmidimessage: ((e: { data: Uint8Array }) => void) | null } = { type: 'input', onmidimessage: null };
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { requestMIDIAccess: async () => ({ inputs: new Map([['a', input]]), onstatechange: null }) },
+    });
+    const midi = await import('./midi-in.js');
+    try {
+      await midi.enableMidi();
+      input.onmidimessage?.({ data: new Uint8Array([0xb0, 7, 127]) });
+      run('ch(1, midi(7).mul(0.5))\nch(2, stack(midi(7), 0))\nch(3, sine.mul(0).add(midi(7)))');
+      core.tick(0.1);
+      expect([...core.getUniverseBuffer(0)].slice(0, 3)).toEqual([128, 255, 255]);
+    } finally {
+      midi.resetMidi();
+      if (had) Object.defineProperty(globalThis, 'navigator', had);
+      else delete (globalThis as Record<string, unknown>).navigator;
+    }
+  });
+});

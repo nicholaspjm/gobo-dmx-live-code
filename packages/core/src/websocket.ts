@@ -14,7 +14,7 @@
  * wrong with its output. See connector-version.ts and connector-status.ts.
  */
 
-import { parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
+import { compareVersions, parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
 import { parseConnectorStatus, type ConnectorProblem } from './connector-status.js';
 import { darkFrame, getAimChannels } from './dmx.js';
 import { SCREEN_UNIVERSE } from './screen.js';
@@ -438,6 +438,7 @@ function sendToLink(link: Link, universes: Map<number, Uint8Array>): void {
   // A scene is running again, so a blackout from before it is out of date.
   // Anything it left lit goes dark through `lit` below.
   link.owesDark = false;
+  if (link === _bridgeLink) cancelStopRepeats();
   dropHeld(link);
   const socket = openSocket(link);
   if (!socket) return;
@@ -503,6 +504,7 @@ export function sendBlackout(): void {
 
 function blackoutLink(link: Link): void {
   dropHeld(link);
+  if (link === _bridgeLink) cancelStopRepeats();
   if (link.used.size === 0) return;
   // From what this receiver was last sent, which after a change of output is
   // not what the scene now running has in the buffers.
@@ -517,6 +519,33 @@ function blackoutLink(link: Link): void {
     type: 'dmx', blackout: true, universes, ...aimField(aims),
   }));
   if (!link.owesDark) link.lit.clear();
+  if (link === _bridgeLink && !link.owesDark && Object.keys(aims).length > 0 && repeatsOnlyZeros()) {
+    for (const ms of STOP_REPEATS_MS) {
+      _stopRepeats.push(setTimeout(() => {
+        const open = openSocket(link);
+        if (open) transmit(open, JSON.stringify({ type: 'dmx', blackout: true, universes }));
+      }, ms));
+    }
+  }
+}
+
+/**
+ * A connector sends a blackout more than once, because a network packet can be
+ * lost and a lamp holds its last level. One this old takes a stop that leaves
+ * the heads pointing for an ordinary frame and sends it once, so the page
+ * repeats it.
+ */
+const LAST_WITHOUT_AIM = '0.7.5';
+const STOP_REPEATS_MS = [55, 120];
+let _stopRepeats: Array<ReturnType<typeof setTimeout>> = [];
+
+function repeatsOnlyZeros(): boolean {
+  return _connectorVersion === null || (compareVersions(_connectorVersion, LAST_WITHOUT_AIM) ?? 1) <= 0;
+}
+
+function cancelStopRepeats(): void {
+  for (const t of _stopRepeats) clearTimeout(t);
+  _stopRepeats = [];
 }
 
 /**

@@ -19,6 +19,7 @@
  */
 
 import type { PatternLike } from './dmx.js';
+import { liveValue } from './controls.js';
 import { selectCueIndex } from './cues.js';
 
 /** Minimal shape of the Web MIDI API, so this file builds without DOM MIDI types. */
@@ -213,9 +214,5 @@ export function midiCC(cc: number, opts: { channel?: number; start?: number } = 
     );
   }
   const k = key(channel, cc);
-  return {
-    queryArc() {
-      return [{ value: _values.get(k) ?? start }];
-    },
-  };
+  return liveValue(() => _values.get(k) ?? start);
 }

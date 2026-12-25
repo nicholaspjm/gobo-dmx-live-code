@@ -213,7 +213,14 @@ function declareSlider(
 
   // Read at query time, so dragging takes effect immediately: the tick asks
   // for the value 60 times a second and gets the handle's current position.
-  const read = (): number => _values.get(key) ?? initial;
+  // Held to this run's range, so narrowing it holds the light down at once
+  // rather than when the handle is next touched.
+  return liveValue(() => Math.max(min, Math.min(max, _values.get(key) ?? initial)));
+}
+
+/** A number read each time it is asked for, as a pattern that takes the same
+ *  methods as any other once the engine has loaded. */
+export function liveValue(read: () => number): PatternLike {
   if (_live !== null) return _live(read);
   return {
     queryArc() {

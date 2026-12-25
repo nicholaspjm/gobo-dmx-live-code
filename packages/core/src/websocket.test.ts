@@ -310,3 +310,35 @@ describe('what the connector says is wrong', () => {
     expect(ws.isConnected()).toBe(true);
   });
 });
+
+describe('stop, to a connector that takes it for an ordinary frame', () => {
+  const stopped = (version: string): FakeSocket => {
+    dmx.markAimChannel(0, 2);
+    ws.connectBridge(); last().up();
+    last().onmessage?.({ data: JSON.stringify({ type: 'hello', version }) });
+    ws.sendUniverseState(new Map([[0, frame(255, 90)]]));
+    ws.sendBlackout();
+    return last();
+  };
+
+  it('says it three times to one from before the heads were left alone', () => {
+    const sock = stopped('0.7.5');
+    vi.advanceTimersByTime(500);
+    expect(levels(sock)).toEqual([255, 0, 0, 0]);
+    expect(sock.sent.at(-1)!.universes['0'].slice(0, 2)).toEqual([0, 90]);
+  });
+
+  it('says it once to a newer one, which does the repeating', () => {
+    const sock = stopped('99.0.0');
+    vi.advanceTimersByTime(500);
+    expect(levels(sock)).toEqual([255, 0]);
+  });
+
+  it('does not darken a scene that runs straight after', () => {
+    const sock = stopped('0.7.5');
+    vi.advanceTimersByTime(60);
+    ws.sendUniverseState(new Map([[0, frame(200, 90)]]));
+    vi.advanceTimersByTime(500);
+    expect(levels(sock)).toEqual([255, 0, 0, 200]);
+  });
+});

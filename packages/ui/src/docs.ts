@@ -695,7 +695,7 @@ export const DOCS: DocSection[] = [
         name: 'unselected looks',
         signature: 'switching, not layering',
         description:
-          "Every look is run, and each channel any of them drives gets one value that resolves whichever look the selector names. A channel one look drives reads zero while a look that does not touch it is up, even if a line above the looks set it. A channel no look drives keeps what that line gave it. Two looks that both want a control need one name each, because with a selector both are run.",
+          "Every look is run, and each channel any of them drives gets one value that resolves whichever look the selector names. A channel one look drives and another leaves alone goes back, while the other is up, to what a line outside the looks set it to, or to zero if none did. Two looks that both want a control need one name each, because with a selector both are run.",
       },
       {
         name: 'picking a look',
