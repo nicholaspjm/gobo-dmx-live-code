@@ -317,6 +317,55 @@ export function scaledBy(held: PatternOrValue, level: PatternOrValue): PatternOr
 }
 
 /**
+ * Spread a value already set on a coarse channel over its fine partner too.
+ *
+ * One channel is 256 steps, about two degrees each on a 540-degree head, and
+ * a slow move shows them. The pair is one 16-bit number: the coarse channel
+ * takes the high byte and the fine one the low byte. A fine channel the scene
+ * drives itself is left to it, and so is a coarse one it never set.
+ */
+export function spreadToFine(universe: number, coarse: number, fine: number): void {
+  const target = _capture ?? _staging ?? _defs;
+  const held = target.get(key(universe, coarse));
+  if (held === undefined || target.has(key(universe, fine))) return;
+  const { value } = held;
+  const word = (level: number): number => Math.round(Math.max(0, Math.min(1, level)) * 65535);
+  const high = (level: number): number => (word(level) >> 8) / 255;
+  const low = (level: number): number => (word(level) & 255) / 255;
+
+  let coarseValue: PatternOrValue;
+  let fineValue: PatternOrValue;
+  if (typeof value === 'number') {
+    const level = levelAt(value, 0, 0);
+    coarseValue = high(level);
+    fineValue = low(level);
+  } else {
+    coarseValue = {
+      // Every hap is kept, a word among them, so the tokens still light up and
+      // a mistake is still reported. They all carry the byte of the highest,
+      // since the highest byte of two values is not a byte of either.
+      queryArc(begin, end) {
+        const byte = high(levelAt(value, begin, end));
+        return queryOnce(value, begin, end).map((h) =>
+          (levelOf(h.value) === null ? h : { ...h, value: byte }));
+      },
+    };
+    fineValue = {
+      queryArc(begin, end) {
+        try {
+          return [{ value: low(levelAt(value, begin, end)) }];
+        } catch {
+          // The coarse channel asks the same pattern and reports it.
+          return [];
+        }
+      },
+    };
+  }
+  target.set(key(universe, coarse), { universe, channel: coarse, value: coarseValue });
+  target.set(key(universe, fine), { universe, channel: fine, value: fineValue });
+}
+
+/**
  * For each channel levelOnColour() has written in the scene being built: the
  * colour it scaled, or null where it wrote a plain level. A second level on
  * the same channels re-scales that colour, so it replaces the first level the

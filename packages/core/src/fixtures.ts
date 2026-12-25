@@ -28,6 +28,7 @@ import {
   markMasterTarget,
   levelOnColour,
   withoutOverwriteNotice,
+  spreadToFine,
   clearPatchClaims,
   type PatternLike,
 } from './dmx.js';
@@ -706,8 +707,35 @@ function soloExcept(token: object): void {
   }
 }
 
+/** Position channels patched with a fine partner, as absolute channels. */
+const _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
+
+/** Note every position channel of a fixture that has a fine one: pan with
+ *  panFine, tilt with tilt_fine. */
+function registerFinePairs(def: FixtureDef, universe: number, startChannel: number): void {
+  for (const c of def.channels) {
+    if (c.type !== 'position') continue;
+    const name = bareName(c.name);
+    const fine = def.channels.find((f) => f.type !== 'strip' && bareName(f.name) === `${name}fine`);
+    if (fine === undefined) continue;
+    _finePairs.push({ universe, coarse: startChannel + c.offset, fine: startChannel + fine.offset });
+  }
+}
+
+/**
+ * Give every fine position channel the low byte of what its coarse one was set
+ * to, so pan() and tilt() move a 16-bit head in 16-bit steps.
+ *
+ * Called once at the end of a run, like raiseImpliedDimmers(), so a scene that
+ * drives the fine channel itself keeps it wherever that line comes.
+ */
+export function spreadFinePositions(): void {
+  for (const { universe, coarse, fine } of _finePairs) spreadToFine(universe, coarse, fine);
+}
+
 export function clearFixtureActivity(): void {
   _fixtureActivity.length = 0;
+  _finePairs.length = 0;
   _patchedLights.length = 0;
   // A run re-patches everything it patches, so the claims from the last one go
   // with it. eval.ts calls this reset between runs.
@@ -1582,6 +1610,7 @@ export function fixture(
   // Note what could imply its own brightness, once at patch time, so the check
   // at the end of the run is a lookup rather than a walk of every definition.
   registerFixtureActivity(def, universe, startChannel);
+  registerFinePairs(def, universe, startChannel);
 
   // A channel named `color` that has slots is a colour wheel, and .color()
   // dispatches a slot name to it. Resolved once, here, rather than per call.

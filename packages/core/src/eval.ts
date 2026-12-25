@@ -62,6 +62,7 @@ import {
   clearFixtureActivity,
   raiseImpliedDimmers,
   raiseImpliedEmitters,
+  spreadFinePositions,
   setStripEffectWaveforms,
   findFixtureDef,
   fixtureCommands,
@@ -1861,6 +1862,7 @@ export function evalCode(code: string): EvalResult {
     // everything else rather than leaving a rig lit by a run that failed.
     implied = raiseImpliedDimmers();
     impliedColour = raiseImpliedEmitters();
+    spreadFinePositions();
     // Last, so the grand master also scales a dimmer gobo raised for the
     // scene. Still inside the run, so it commits or rolls back with it.
     applyAllChanges();
