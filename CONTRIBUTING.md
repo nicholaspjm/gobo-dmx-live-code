@@ -25,8 +25,11 @@ A change that breaks one of these seven invariants is wrong, however useful it l
 1. **A failed evaluation is a no-op on the wire.** Compile before touching live
    state. A mistyped paren is a status-bar message, never a blackout.
 2. **The panic verbs are absolute.** `Ctrl+.`, `Ctrl+Space` and `hush()` clear
-   everything. No ownership scheme, layer or merge may spare a channel from them.
-   This alone rules out every additive or union commit.
+   every light. No ownership scheme, layer or merge may spare a channel from them.
+   This alone rules out every additive or union commit. The two stop keys leave the
+   channels that aim a moving head as they are, because those make no light and
+   zeros would swing it round (`darkFrame()` in
+   [dmx.ts](packages/core/src/dmx.ts)).
 3. **Every lit channel traces to a line on screen.** Nothing may light a channel
    that no line on screen explains, and anything a line turns on must go off when
    that line is deleted. The one exception is putting another scene in the editor,

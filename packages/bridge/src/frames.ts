@@ -14,6 +14,10 @@
  *
  * It also remembers which page lit which universe, so a page that goes away
  * takes its light with it even while another page is still connected.
+ *
+ * Dark means no light, not all zeros. The page names the channels that aim a
+ * moving head, and those keep their value, because zeros there would swing the
+ * head to the end of its travel.
  */
 
 /** Milliseconds after the first blackout frame to send it again. */
@@ -63,14 +67,16 @@ export interface FrameRouterOpts<T> {
 }
 
 export interface FrameRouter<T> {
-  /** Route one universe of a frame that arrived from `client`. */
-  handle(universe: number, channels: readonly number[], client?: unknown): void;
+  /** Route one universe of a frame that arrived from `client`. `aim` holds the
+   *  1-based channels that point a light. */
+  handle(universe: number, channels: readonly number[], client?: unknown, aim?: readonly number[]): void;
   /**
    * Darken a universe with the repeats whether or not it is thought to be lit.
    * For a stop that says it is one: the operator pressing it again means the
-   * first one did not work.
+   * first one did not work. `channels` is the dark frame the page sent, with
+   * its heads left where they point.
    */
-  blackout(universe: number, client?: unknown): void;
+  blackout(universe: number, client?: unknown, channels?: readonly number[]): void;
   /**
    * A page has gone. Darkens the universes that nobody else is driving, and
    * returns them.
@@ -93,14 +99,22 @@ export interface FrameRouter<T> {
   dispose(): void;
 }
 
+/** What a client last asked for on a universe. */
+interface Look {
+  channels: readonly number[];
+  aim: readonly number[];
+}
+
 interface UniverseState {
   lit: boolean;
   /** The last frame put on the wire. */
   frame: readonly number[];
   /** The last frame with light in it that the current target was sent. */
   lastLit: readonly number[] | undefined;
+  /** The channels of `frame` that a blackout leaves as they are. */
+  aim: readonly number[];
   /** Each client that is lighting this universe, with its latest frame. */
-  drivers: Map<unknown, readonly number[]>;
+  drivers: Map<unknown, Look>;
   /** The driver `frame` came from. */
   source: unknown;
   /** Every connected client that has used this universe, lit or not. */
@@ -116,6 +130,15 @@ interface Pending<T> {
 }
 
 const DARK: readonly number[] = new Array<number>(512).fill(0);
+const NONE: readonly number[] = [];
+
+/** The universe's last frame with the light taken out of it. */
+function darkened({ frame, aim }: UniverseState): readonly number[] {
+  if (aim.length === 0) return DARK;
+  const dark = [...DARK];
+  for (const channel of aim) dark[channel - 1] = frame[channel - 1] ?? 0;
+  return dark;
+}
 
 export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): FrameRouter<T> {
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
@@ -136,7 +159,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     let st = universes.get(universe);
     if (!st) {
       st = {
-        lit: false, frame: DARK, lastLit: undefined, drivers: new Map(), source: undefined,
+        lit: false, frame: DARK, aim: NONE, lastLit: undefined, drivers: new Map(), source: undefined,
         users: new Set(), sentAt: 0, darkSince: 0,
       };
       universes.set(universe, st);
@@ -160,13 +183,15 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     });
   }
 
-  function scheduleRepeats(to: T, universe: number, previous: readonly number[] | undefined): void {
+  function scheduleRepeats(
+    to: T, universe: number, dark: readonly number[], previous: readonly number[] | undefined,
+  ): void {
     const entry: Pending<T> = { target: to, universe, handles: new Set() };
     for (const ms of BLACKOUT_REPEATS_MS) {
       const handle: unknown = setTimer(() => {
         entry.handles.delete(handle);
         if (entry.handles.size === 0) repeating = repeating.filter((p) => p !== entry);
-        opts.send(universe, DARK, to, previous);
+        opts.send(universe, dark, to, previous);
       }, ms);
       entry.handles.add(handle);
     }
@@ -180,19 +205,19 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     opts.onDriving?.(any);
   }
 
-  function goDark(universe: number, st: UniverseState): void {
+  function goDark(universe: number, st: UniverseState, dark = darkened(st)): void {
     const here = address(target, universe);
     cancelRepeats((p) => address(p.target, p.universe) === here);
     st.lit = false;
     st.drivers.clear();
     st.source = undefined;
     st.darkSince = now();
-    put(universe, st, DARK, st.lastLit);
-    scheduleRepeats(target, universe, st.lastLit);
+    put(universe, st, dark, st.lastLit);
+    scheduleRepeats(target, universe, dark, st.lastLit);
     noteDriving();
   }
 
-  function light(universe: number, st: UniverseState, channels: readonly number[], client: unknown): void {
+  function light(universe: number, st: UniverseState, { channels, aim }: Look, client: unknown): void {
     // Light arriving calls off a blackout still repeating for this universe,
     // so a scene that comes straight back cannot be darkened by the tail of
     // its own stop.
@@ -202,6 +227,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     }
     const previous = st.frame;
     st.lastLit = channels;
+    st.aim = aim;
     st.source = client;
     put(universe, st, channels, previous);
     if (!st.lit) {
@@ -221,24 +247,26 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
   }
 
   return {
-    handle(universe, channels, client) {
+    handle(universe, channels, client, aim = NONE) {
       const st = stateOf(universe);
       st.users.add(client);
       if (channels.some((v) => v > 0)) {
-        st.drivers.set(client, channels);
-        light(universe, st, channels, client);
+        const look = { channels, aim };
+        st.drivers.set(client, look);
+        light(universe, st, look, client);
         return;
       }
-      // All zero. If this universe was lit, this is the stop frame and it gets
-      // the repeats. If it was already dark it is an ordinary idle frame.
-      if (st.lit) goDark(universe, st);
+      // All zero, heads included, because that is what the scene says now. If
+      // this universe was lit it gets the repeats. If it was already dark it is
+      // an ordinary idle frame.
+      if (st.lit) goDark(universe, st, DARK);
       else put(universe, st, channels, st.frame);
     },
 
-    blackout(universe, client) {
+    blackout(universe, client, channels) {
       const st = stateOf(universe);
       st.users.add(client);
-      goDark(universe, st);
+      goDark(universe, st, channels);
     },
 
     clientGone(client) {
@@ -254,8 +282,8 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
           // The last thing on the wire was the departed page's. Put back what
           // the one still here last asked for, in case it is holding a look
           // and has nothing new to send.
-          const [other, channels] = others[others.length - 1];
-          light(universe, st, channels, other);
+          const [other, look] = others[others.length - 1];
+          light(universe, st, look, other);
         }
       }
       return darkened;
@@ -275,7 +303,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
       // order matters where one box hears both.
       const litOnNext = new Set(live().map((u) => address(next, u)));
       const leaving = moved.filter(([u, st]) => st.lit && !litOnNext.has(address(old, u)));
-      for (const [u, st] of leaving) opts.send(u, DARK, old, st.lastLit);
+      for (const [u, st] of leaving) opts.send(u, darkened(st), old, st.lastLit);
       const stillUsed = new Set([...universes.keys()].map((u) => address(next, u)));
       const said = opts.leave?.(old, stillUsed) ?? false;
 
@@ -285,7 +313,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
         || stillUsed.has(address(p.target, p.universe))
         || (opts.mayShare?.(p.target, next) ?? false));
       if (!said && !(opts.mayShare?.(old, next) ?? false)) {
-        for (const [u, st] of leaving) scheduleRepeats(old, u, st.lastLit);
+        for (const [u, st] of leaving) scheduleRepeats(old, u, darkened(st), st.lastLit);
       }
 
       target = next;

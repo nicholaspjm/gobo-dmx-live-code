@@ -51,6 +51,9 @@ import {
   sendUniverseState,
   sendBlackout,
   sendUsbDmx,
+  darkenUniverses,
+  getAimChannels,
+  isAnythingLit,
   getUsbUniverse,
   isUsbConnected,
   isUsbLost,
@@ -406,20 +409,20 @@ function runStop(): void {
   const panic = _stoppedAlready || getSettings().stopAction === 'blackout';
   stop();
   // Stop-action setting decides whether to also zero the universe buffers.
-  // 'blackout' wipes; 'freeze' leaves the last frame on outputs so the rig
-  // holds its state until the next eval.
+  // 'blackout' wipes, but for where the heads point; 'freeze' leaves the last
+  // frame on outputs so the rig holds its state until the next eval.
   //
   // The zeroing lives here rather than in clearDefs() so that an eval cannot
   // black the rig out as a side effect of clearing defs. clearDefs() stops
-  // anything from being redriven, fill(0) darkens the buffers now (the
-  // scheduler tick that would rewrite them is stopped), and sendBlackout()
-  // sends the zeros, every time, in case the last ones were lost.
+  // anything from being redriven, darkenUniverses() darkens the buffers now
+  // (the scheduler tick that would rewrite them is stopped), and
+  // sendBlackout() sends that, every time, in case the last one was lost.
   if (panic) {
     clearDefs();
-    for (const buf of getAllUniverses().values()) buf.fill(0);
+    darkenUniverses();
     sendBlackout();
     // Also while the box is unplugged, so that it comes back dark.
-    sendUsbDmx(getUniverseBuffer(usbUniverse()));
+    sendToUsb();
     updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
     drawDark();
   }
@@ -883,9 +886,15 @@ window.addEventListener('storage', (e) => {
  */
 function blackoutOnTheWayOut(): void {
   if (!isUsbConnected() && !isDirectConnected()) return;
-  for (const buf of getAllUniverses().values()) buf.fill(0);
+  darkenUniverses();
   sendBlackout();
-  if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
+  if (isUsbConnected()) sendToUsb();
+}
+
+/** Send the interface its universe as it stands. */
+function sendToUsb(): void {
+  const universe = usbUniverse();
+  sendUsbDmx(getUniverseBuffer(universe), getAimChannels(universe));
 }
 
 // ─── Visualizer ──────────────────────────────────────────────────────────────
@@ -1067,7 +1076,7 @@ onTick((cyclePos, _delta) => {
     // A USB DMX interface carries one universe, so it gets the primary one.
     // Anything on another universe is a network output's job. Sent on the same
     // throttle: the interface tops out near 40Hz and drops what it cannot take.
-    if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
+    if (isUsbConnected()) sendToUsb();
   }
 });
 
@@ -2080,8 +2089,7 @@ async function confirmReplace(title: string, source: SceneSource): Promise<boole
  *  "freeze last frame". */
 function rigNow(): RigNow {
   if (isRunning()) return 'running';
-  const lit = [...getAllUniverses().values()].some((buf) => buf.some((level) => level !== 0));
-  return lit ? 'holding' : 'dark';
+  return isAnythingLit() ? 'holding' : 'dark';
 }
 
 /**

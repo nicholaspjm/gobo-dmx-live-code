@@ -5,7 +5,10 @@
  *
  * Wire format (JSON):
  *   { type: "dmx", universes: { "1": [0, 128, 255, ...], ... } }
- * with `blackout: true` added on the frame stop sends.
+ * with `blackout: true` added on the frame stop sends, and
+ *   aim: { "1": [17, 18], ... }
+ * where a universe has channels that point a light. Whoever darkens that
+ * universe leaves those channels as they are: see darkFrame() in dmx.ts.
  *
  * The bridge replies on the same socket with its version and with what is
  * wrong with its output. See connector-version.ts and connector-status.ts.
@@ -13,6 +16,7 @@
 
 import { parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
 import { parseConnectorStatus, type ConnectorProblem } from './connector-status.js';
+import { darkFrame, getAimChannels } from './dmx.js';
 import { SCREEN_UNIVERSE } from './screen.js';
 
 // The UI reaches this package through its index, which re-exports this file, so
@@ -365,9 +369,10 @@ interface Link {
   socket: () => WebSocket | null;
   /** Universes whose last frame carried light, so the receiver is holding it. */
   lit: Set<number>;
-  /** Every universe that has carried light on this link. A blackout covers all
-   *  of them, whatever `lit` believes, since an earlier one can have been lost. */
-  used: Set<number>;
+  /** Every universe that has carried light on this link, with the last frame
+   *  sent and the channels in it that aim a light. A blackout covers all of
+   *  them, whatever `lit` believes, since an earlier one can have been lost. */
+  used: Map<number, { frame: readonly number[]; aim: readonly number[] }>;
   /** A blackout asked for while the socket was down, to send when it is back. */
   owesDark: boolean;
   /** Length of the last frame sent, to judge a backlog by. */
@@ -377,7 +382,7 @@ interface Link {
 }
 
 function createLink(socket: () => WebSocket | null): Link {
-  return { socket, lit: new Set(), used: new Set(), owesDark: false, frameBytes: 0, held: null };
+  return { socket, lit: new Set(), used: new Map(), owesDark: false, frameBytes: 0, held: null };
 }
 
 const _bridgeLink = createLink(() => _ws);
@@ -450,6 +455,7 @@ function sendToLink(link: Link, universes: Map<number, Uint8Array>): void {
   }
 
   const payload: Record<string, number[]> = {};
+  const aims: Record<string, readonly number[]> = {};
   const lit: number[] = [];
   const dark: number[] = [];
   for (const [universe, buffer] of universes) {
@@ -460,20 +466,31 @@ function sendToLink(link: Link, universes: Map<number, Uint8Array>): void {
     else if (link.lit.has(universe)) dark.push(universe);
     else continue;
     payload[String(universe)] = Array.from(buffer);
+    const aim = getAimChannels(universe);
+    if (aim.length > 0) aims[String(universe)] = aim;
   }
   if (lit.length === 0 && dark.length === 0) return;
 
-  const frame = JSON.stringify({ type: 'dmx', universes: payload });
+  const frame = JSON.stringify({ type: 'dmx', universes: payload, ...aimField(aims) });
   if (!transmit(socket, frame)) return;
   link.frameBytes = frame.length;
-  for (const u of lit) { link.lit.add(u); link.used.add(u); }
+  for (const u of lit) link.lit.add(u);
   for (const u of dark) link.lit.delete(u);
+  for (const u of [...lit, ...dark]) {
+    link.used.set(u, { frame: payload[String(u)], aim: aims[String(u)] ?? [] });
+  }
+}
+
+/** Left out of the message altogether when nothing on the rig moves. */
+function aimField(aims: Record<string, readonly number[]>): { aim?: Record<string, readonly number[]> } {
+  return Object.keys(aims).length === 0 ? {} : { aim: aims };
 }
 
 /**
  * Darken every universe that has carried light, on every output. This is stop.
+ * Heads stay pointing where they are.
  *
- * Sends zeros each time it is called, dark already or not: a packet can be
+ * Sends the dark frame each time it is called, dark already or not: a packet can be
  * lost on the way to the rig, and pressing stop again is what anyone does when
  * the lights stay on. It never waits behind a backlog, and with the connection
  * down it is sent as soon as the connection returns. The message is marked, so
@@ -487,10 +504,18 @@ export function sendBlackout(): void {
 function blackoutLink(link: Link): void {
   dropHeld(link);
   if (link.used.size === 0) return;
-  const zeros = new Array<number>(512).fill(0);
-  const universes = Object.fromEntries([...link.used].map((u) => [String(u), zeros]));
+  // From what this receiver was last sent, which after a change of output is
+  // not what the scene now running has in the buffers.
+  const universes: Record<string, number[]> = {};
+  const aims: Record<string, readonly number[]> = {};
+  for (const [u, last] of link.used) {
+    universes[String(u)] = darkFrame(last.frame, last.aim);
+    if (last.aim.length > 0) aims[String(u)] = last.aim;
+  }
   const socket = openSocket(link);
-  link.owesDark = !socket || !transmit(socket, JSON.stringify({ type: 'dmx', blackout: true, universes }));
+  link.owesDark = !socket || !transmit(socket, JSON.stringify({
+    type: 'dmx', blackout: true, universes, ...aimField(aims),
+  }));
   if (!link.owesDark) link.lit.clear();
 }
 

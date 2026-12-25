@@ -24,6 +24,8 @@
  * gesture to choose the port.
  */
 
+import { darkFrame } from './dmx.js';
+
 const ENTTEC_START = 0x7e;
 const ENTTEC_END = 0xe7;
 const LABEL_SEND_DMX = 6;
@@ -90,6 +92,9 @@ let _dropped = 0;
 let _pending: Uint8Array | null = null;
 /** The last frame meant for the interface, sent again when it is plugged back in. */
 let _last: Uint8Array | null = null;
+/** What goes out before the port is closed: the last frame, dark, with the
+ *  heads left where they point. */
+let _dark: () => Uint8Array = () => new Uint8Array(512);
 /** See isUsbLost(). */
 let _lost = false;
 /** False once the operator disconnects, so plugging in does not undo that. */
@@ -231,7 +236,7 @@ async function closePort(lost: boolean): Promise<void> {
     _wanted = lost;
     for (const fn of _onStatusChange) fn(false);
   }
-  if (port || writer) _closing = shutPort(port, writer, lost);
+  if (port || writer) _closing = shutPort(port, writer, lost, _dark());
   await _closing;
 }
 
@@ -239,9 +244,10 @@ async function shutPort(
   port: SerialPortLike | null,
   writer: WritableStreamDefaultWriter<Uint8Array> | null,
   lost: boolean,
+  dark: Uint8Array,
 ): Promise<void> {
   if (writer) {
-    if (!lost) await settled(() => writer.write(buildEnttecFrame(new Uint8Array(512))));
+    if (!lost) await settled(() => writer.write(buildEnttecFrame(dark)));
     await settled(() => writer.close());
     try { writer.releaseLock(); } catch { /* already released */ }
   }
@@ -281,14 +287,20 @@ export function buildEnttecFrame(channels: Uint8Array): Uint8Array {
  *
  * A USB DMX interface carries a single universe, so only the primary one is
  * sent. Anything on another universe is a network output's job.
+ *
+ * `aim` holds the channels that point a light, which stay as they are when the
+ * interface is let go.
  */
-export function sendUsbDmx(channels: Uint8Array): void {
+export function sendUsbDmx(channels: Uint8Array, aim: readonly number[] = []): void {
   if (!_lost && (!_connected || !_writer)) return;
   // Built now because the argument is the live universe buffer and keeps
   // changing. buildEnttecFrame copies, so this is a snapshot of what the caller
   // meant to send.
   const frame = buildEnttecFrame(channels);
   _last = frame;
+  // The levels start after the five bytes of header. Worked out only if the
+  // port is closed, since this runs for every frame.
+  _dark = () => Uint8Array.from(darkFrame(frame.subarray(5, -1), aim));
   if (!_connected) return;
   if (_writing) {
     // Held for sending after the current write. DMX is state, so only the

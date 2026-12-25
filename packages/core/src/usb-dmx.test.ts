@@ -275,6 +275,17 @@ describe('letting go of the interface', () => {
     expect(isUsbLost()).toBe(false);
   });
 
+  it('leaves the heads pointing where they are when it is disconnected by hand', async () => {
+    const writer = new FakeWriter();
+    stubSerial(writer);
+    await connectUsbDmx();
+    sendUsbDmx(level(200), [3, 4]);
+    await disconnectUsbDmx();
+    const dark = [...writer.written.at(-1)!.subarray(5, -1)];
+    expect(dark).toHaveLength(512);
+    expect(dark.slice(0, 6)).toEqual([0, 0, 200, 200, 0, 0]);
+  });
+
   it('finishes even when a write never does', async () => {
     const box = new FakeBox();
     plugIn(box);

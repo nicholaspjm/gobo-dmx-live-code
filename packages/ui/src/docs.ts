@@ -388,7 +388,7 @@ export const DOCS: DocSection[] = [
         name: 'blackout',
         signature: 'the default stop action',
         description:
-          'Stops the clock, zeroes every channel and sends that frame. The rig goes dark on the first press.',
+          'Stops the clock and sends zeros to every channel except the ones that aim a moving head. The rig goes dark on the first press and the heads stay pointing where they are. That goes for heads patched with fixture(); gobo cannot tell that a channel set with ch() is a pan.',
       },
       {
         name: 'freeze last frame',
@@ -400,7 +400,7 @@ export const DOCS: DocSection[] = [
         name: 'double stop',
         signature: 'ctrl+., then ctrl+. again',
         description:
-          'Under freeze, pressing the key again clears everything, and the status line offers it while something is still lit. Freeze on its own leaves no key that can darken the rig, because the clock is stopped and hush() needs a scene to run.',
+          'Under freeze, pressing the key again puts every light out, and the status line offers it while something is still lit. Freeze on its own leaves no key that can darken the rig, because the clock is stopped and hush() needs a scene to run.',
       },
       {
         name: 'usb and universes',

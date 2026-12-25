@@ -23,6 +23,7 @@ import {
   rgb,
   tick,
   clearDefs,
+  darkenUniverses,
   beginStaging,
   commitStaging,
   abortStaging,
@@ -581,14 +582,14 @@ describe('clearDefs()', () => {
 
   it('supports the blackout path: clear defs, zero buffers, stay dark', () => {
     // What runStop() does when stopAction is 'blackout'. No tick follows,
-    // because the scheduler is stopped, so the explicit fill(0) is what
+    // because the scheduler is stopped, so darkenUniverses() is what
     // darkens the outputs and the cleared defs are what keep them dark.
     uni(1, 1, 1);
     uni(1, 5, 0.5);
     tick(0);
 
     clearDefs();
-    for (const buf of getAllUniverses().values()) buf.fill(0);
+    darkenUniverses();
 
     expect(nonZeroIndices(getUniverseBuffer(1))).toEqual([]);
     tick(0.5);

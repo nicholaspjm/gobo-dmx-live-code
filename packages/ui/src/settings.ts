@@ -27,7 +27,8 @@ const STORAGE_KEY = 'gobo-settings-v1';
 migrateLegacyKey(STORAGE_KEY, 'lumen-settings-v1');
 
 /** Behaviour when the user presses the stop key (Ctrl+. / Ctrl+Space).
- *  - 'blackout' wipes the universe buffers and turns every fixture off.
+ *  - 'blackout' turns every light off, and leaves moving heads pointing where
+ *               they are.
  *  - 'freeze'   leaves the last frame on the output buffers, so sim and
  *               hardware hold their colour until the next eval. */
 export type StopAction = 'blackout' | 'freeze';
@@ -414,7 +415,7 @@ export function mountSettingsPanel(opts: {
         ${row({
           key: 'stopAction',
           label: 'stop action',
-          hint: 'what ctrl+. / ctrl+space does. blackout zeroes all channels; freeze leaves the last frame on outputs. a second press blacks out either way.',
+          hint: 'what ctrl+. / ctrl+space does. blackout puts every light out and leaves moving heads where they point; freeze leaves the last frame on outputs. a second press blacks out either way.',
           control: select('stopAction', s.stopAction, [
             { value: 'blackout', label: 'blackout (default)' },
             { value: 'freeze',   label: 'freeze last frame' },

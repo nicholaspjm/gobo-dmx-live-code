@@ -25,6 +25,7 @@ import {
   isChannelDriven,
   type PatternOrValue,
   claimChannels,
+  markAimChannel,
   markMasterTarget,
   levelOnColour,
   withoutOverwriteNotice,
@@ -762,6 +763,16 @@ function soloExcept(...lights: readonly object[]): void {
   for (const light of _patchedLights) {
     if (keep.has(light.token)) continue;
     withoutOverwriteNotice(() => { light.off(); });
+  }
+}
+
+/** Tell a blackout which channels aim this fixture. See "Going dark without
+ *  moving" in dmx.ts. By type, or by the names the sim moves a lamp for. */
+function markAim(def: FixtureDef, universe: number, startChannel: number): void {
+  for (const c of def.channels) {
+    if (c.type === 'strip') continue;
+    if (c.type !== 'position' && !/^(direction|(pan|tilt)\d*(fine)?)$/.test(bareName(c.name))) continue;
+    markAimChannel(universe, startChannel + c.offset);
   }
 }
 
@@ -1672,6 +1683,7 @@ export function fixture(
   // at the end of the run is a lookup rather than a walk of every definition.
   registerFixtureActivity(def, universe, startChannel);
   registerFinePairs(def, universe, startChannel);
+  markAim(def, universe, startChannel);
 
   // A channel named `color` that has slots is a colour wheel, and .color()
   // dispatches a slot name to it. Resolved once, here, rather than per call.

@@ -61,6 +61,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   has.
 - **Stop sends a blackout on every press**, and one pressed while the connection
   is down is sent when it returns.
+- **Stop leaves moving heads pointing where they are.** It used to send zeros to
+  pan and tilt too, so every head swung round as it went dark. Closing the tab,
+  stopping the connector and changing the output do the same. It works for heads
+  patched with `fixture()`; a pan set with `ch()` is a channel like any other.
 - **Stopping the connector, or quitting the desktop app, darkens the rig first.**
   Closing a tab darkens what that tab was lighting, even with another open.
 - **The live outline follows many more patterns**: those inside `stack()`,

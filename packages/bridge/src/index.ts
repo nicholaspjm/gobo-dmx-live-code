@@ -11,7 +11,9 @@
  * Wire format expected from the UI:
  *   { type: "dmx", universes: { "1": [0, 128, 255, ...], ... } }
  *
- * { ..., blackout: true } marks a frame sent by the stop key. Going the other
+ * { ..., blackout: true } marks a frame sent by the stop key, and
+ * { ..., aim: { "1": [17, 18] } } names the channels that point a light, which
+ * going dark leaves alone. Going the other
  * way, the connector says hello (version.ts) and how its output is doing
  * (status.ts).
  *
@@ -464,12 +466,21 @@ function warnIfSendingToSelf(): void {
 
 let _dmxMsgCount = 0;
 
+/** The channel numbers in a list off the wire, and nothing else in it. An older
+ *  page sends none. */
+function channelList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is number => Number.isInteger(c) && c >= 1 && c <= 512);
+}
+
 /**
  * `stop` marks a frame the operator's stop key sent. Its dark universes get the
  * repeats even if they are thought to be dark already, because someone pressing
  * stop again is looking at a light that is still on.
  */
-function handleDmxMessage(universes: Record<string, number[]>, client: WebSocket, stop: boolean): void {
+function handleDmxMessage(
+  universes: Record<string, number[]>, client: WebSocket, stop: boolean, aims: Record<string, unknown>,
+): void {
   _dmxMsgCount++;
   if (_dmxMsgCount === 1) {
     console.log(`[bridge] receiving DMX data (${Object.keys(universes).length} universe(s))`);
@@ -477,8 +488,8 @@ function handleDmxMessage(universes: Record<string, number[]>, client: WebSocket
   for (const [uniStr, channels] of Object.entries(universes)) {
     const universe = parseInt(uniStr, 10);
     if (isNaN(universe) || channels.length < 1) continue;
-    if (stop && !channels.some((v) => v > 0)) _router.blackout(universe, client);
-    else _router.handle(universe, channels, client);
+    if (stop) _router.blackout(universe, client, channels);
+    else _router.handle(universe, channels, client, channelList(aims[uniStr]));
   }
 }
 
@@ -634,7 +645,10 @@ wss.on('connection', (ws: WebSocket) => {
     try {
       const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
       if (msg.type === 'dmx' && msg.universes) {
-        handleDmxMessage(msg.universes as Record<string, number[]>, ws, msg.blackout === true);
+        handleDmxMessage(
+          msg.universes as Record<string, number[]>, ws, msg.blackout === true,
+          (msg.aim ?? {}) as Record<string, unknown>,
+        );
       } else if (msg.type === 'config') {
         handleConfigMessage(msg);
       } else {

@@ -23,6 +23,7 @@ class FakeSocket {
 
 type Ws = typeof import('./websocket.js');
 let ws: Ws;
+let dmx: typeof import('./dmx.js');
 const last = (): FakeSocket => FakeSocket.all[FakeSocket.all.length - 1];
 const frame = (...levels: number[]): Uint8Array => { const b = new Uint8Array(512); b.set(levels); return b; };
 
@@ -34,6 +35,8 @@ beforeEach(async () => {
   vi.stubGlobal('window', { location: { hostname: 'gobolive.cc', protocol: 'https:' } });
   vi.spyOn(console, 'log').mockImplementation(() => {});
   ws = await import('./websocket.js');
+  // The same copy of it that websocket.js has, after resetModules().
+  dmx = await import('./dmx.js');
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -101,6 +104,32 @@ describe('stop', () => {
       expect(Object.keys(m.universes)).toEqual(['0', '3']);
       expect([...m.universes['0'], ...m.universes['3']].every((v: number) => v === 0)).toBe(true);
     }
+  });
+
+  it('leaves a head pointing where it was, and says which channels those are', () => {
+    dmx.markAimChannel(0, 2);
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255, 90, 7)], [1, frame(255, 90, 7)]]));
+    ws.sendBlackout(); ws.sendBlackout();
+    const [lit, ...dark] = last().sent;
+    expect(lit.aim).toEqual({ 0: [2] });
+    expect(dark).toHaveLength(2);
+    for (const m of dark) {
+      expect(m.universes['0'].slice(0, 3)).toEqual([0, 90, 0]);
+      expect(m.universes['1'].slice(0, 3)).toEqual([0, 0, 0]);
+      expect(m.aim).toEqual({ 0: [2] });
+    }
+  });
+
+  it('leaves the heads of the scene before, when the one that replaced it has none', () => {
+    dmx.markAimChannel(0, 2);
+    ws.connectDirect(); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255, 90)]]));
+    dmx.beginStaging(); dmx.commitStaging();
+    expect(dmx.getAimChannels(0)).toEqual([]);
+    const receiver = last();
+    ws.disconnectDirect();
+    expect(receiver.sent.at(-1)!.universes['0'].slice(0, 2)).toEqual([0, 90]);
   });
 
   it('says nothing to a rig this page never lit', () => {

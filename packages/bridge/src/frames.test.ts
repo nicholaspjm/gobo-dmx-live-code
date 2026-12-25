@@ -403,3 +403,71 @@ describe('keeping a quiet universe alive', () => {
     expect(h.take()).toEqual([]);
   });
 });
+
+describe('a rig with moving heads', () => {
+  /** Channel 1 is the lamp and channel 2 its pan. */
+  function rig(opts: Partial<FrameRouterOpts<string>> = {}) {
+    const sent: string[] = [];
+    const timers: Array<() => void> = [];
+    const router = createFrameRouter<string>({
+      target: 'A',
+      send: (_u, channels, target) => { sent.push(`${target} ${channels[0]} ${channels[1]}`); },
+      setTimer: (fn) => timers.push(fn),
+      clearTimer: () => {},
+      ...opts,
+    });
+    const take = (): string[] => { for (const fn of timers.splice(0)) fn(); return sent.splice(0); };
+    return { router, take };
+  }
+
+  it('keeps them pointing where they were when the page goes, in every repeat', () => {
+    const { router, take } = rig();
+    router.handle(0, [255, 90], 'page', [2]);
+    take();
+    expect(router.clientGone('page')).toEqual([0]);
+    expect(take()).toEqual(['A 0 90', 'A 0 90', 'A 0 90']);
+  });
+
+  it('keeps them there when the connector is stopped, and on the output being left', () => {
+    const one = rig();
+    one.router.handle(0, [255, 90], 'page', [2]);
+    one.take();
+    one.router.blackoutAll();
+    expect(one.take()).toEqual(['A 0 90', 'A 0 90', 'A 0 90']);
+
+    const two = rig();
+    two.router.handle(0, [255, 90], 'page', [2]);
+    two.take();
+    two.router.retarget('B');
+    expect(two.take()).toEqual(['A 0 90', 'B 255 90', 'A 0 90', 'A 0 90']);
+  });
+
+  it('sends the dark frame a stop came with, and counts it as dark', () => {
+    const { router, take } = rig();
+    router.handle(0, [255, 90], 'page', [2]);
+    take();
+    router.blackout(0, 'page', [0, 90]);
+    expect(take()).toEqual(['A 0 90', 'A 0 90', 'A 0 90']);
+    expect(router.live()).toEqual([]);
+    expect(router.clientGone('page')).toEqual([]);
+  });
+
+  it('goes by the channels of the page whose look is up', () => {
+    const { router, take } = rig();
+    router.handle(0, [255, 90], 'no heads');
+    router.handle(0, [100, 40], 'heads', [2]);
+    router.clientGone('heads');
+    take();
+    // Channel 2 is a lamp to this one.
+    router.clientGone('no heads');
+    expect(take()).toEqual(['A 0 0', 'A 0 0', 'A 0 0']);
+  });
+
+  it('follows a scene that lets go of the head', () => {
+    const { router, take } = rig();
+    router.handle(0, [255, 90], 'page', [2]);
+    take();
+    router.handle(0, [0, 0], 'page', [2]);
+    expect(take()).toEqual(['A 0 0', 'A 0 0', 'A 0 0']);
+  });
+});

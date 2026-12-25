@@ -113,6 +113,22 @@ describe('the connector', () => {
     expect(a.levels.at(-1)).toBe(0);
   }, 30_000);
 
+  it('leaves a head pointing where it was when the page closes', async () => {
+    const rig = await connector();
+    const a = await node();
+    const page = await rig.page();
+    page.artnet(a.port);
+    // The node reads channel 1, which here is the pan. The rest is not a list
+    // of channels and is ignored.
+    page.dmx(90, { aim: { 0: [1, 'x', 0, 513] } });
+    await until(() => a.levels.length >= 1, 'the look');
+    page.ws.close();
+    await until(() => rig.log().includes('app disconnected'), 'the connector to notice');
+    const before = a.levels.length;
+    await until(() => a.levels.length >= before + 2, 'the repeats');
+    expect(new Set(a.levels)).toEqual(new Set([90]));
+  }, 30_000);
+
   it('darkens the node it is leaving, and lights the new one', async () => {
     const rig = await connector();
     const [a, b] = [await node(), await node()];

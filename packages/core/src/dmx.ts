@@ -593,6 +593,7 @@ export function channelKey(universe: number, channel: number): string {
 /** Buffer subsequent uni() writes into a scratch scene instead of the live one. */
 export function beginStaging(): void {
   _staging = new Map();
+  _stagedAim = new Map();
   _levelBase.clear();
   // Collisions belong to the run being built, not to the one before it.
   _overwritten.clear();
@@ -603,6 +604,8 @@ export function commitStaging(): void {
   if (_staging === null) return;
   _defs = _staging;
   _staging = null;
+  if (_stagedAim !== null) _aim = _stagedAim;
+  _stagedAim = null;
   // The defs that were failing are gone, so their failures are stale. A re-eval
   // is how the operator clears a query error off the status bar.
   resetQueryFailures();
@@ -611,6 +614,60 @@ export function commitStaging(): void {
 /** Discard the staged scene, leaving the live one unchanged. */
 export function abortStaging(): void {
   _staging = null;
+  _stagedAim = null;
+}
+
+// ─── Going dark without moving ───────────────────────────────────────────────
+//
+// A moving head sent zeros on pan and tilt swings to the end of its travel, in
+// front of an audience and with a motor's worth of noise. So a blackout zeroes
+// everything except the channels that aim a light, which keep the value they
+// have. They make no light, so the rig is as dark either way.
+
+/**
+ * The channels that aim a light, by universe: the live scene's, and those of
+ * the one being built. Staged like the defs, so a run that fails leaves the
+ * running scene's alone. Kept after clearDefs(), because a second stop has to
+ * leave the heads where the first one did.
+ */
+let _aim = new Map<number, number[]>();
+let _stagedAim: Map<number, number[]> | null = null;
+
+/** Note a 1-indexed channel that aims a light. fixture() calls this. */
+export function markAimChannel(universe: number, channel: number): void {
+  const into = _stagedAim ?? _aim;
+  const held = into.get(universe);
+  if (held === undefined) into.set(universe, [channel]);
+  else if (!held.includes(channel)) held.push(channel);
+}
+
+const NO_CHANNELS: readonly number[] = [];
+
+/** The 1-indexed channels of a universe that aim a light. */
+export function getAimChannels(universe: number): readonly number[] {
+  return _aim.get(universe) ?? NO_CHANNELS;
+}
+
+/** All 512 channels dark, but for the ones in `aim`, which stay as in `frame`. */
+export function darkFrame(frame: ArrayLike<number>, aim: readonly number[]): number[] {
+  const dark = new Array<number>(512).fill(0);
+  for (const channel of aim) dark[channel - 1] = frame[channel - 1] ?? 0;
+  return dark;
+}
+
+/** Zero every universe now, leaving the heads where they point. For a stop,
+ *  after which no tick comes to do it. */
+export function darkenUniverses(): void {
+  for (const [universe, buf] of _universes) buf.set(darkFrame(buf, getAimChannels(universe)));
+}
+
+/** Whether any channel is up, not counting where the heads point. */
+export function isAnythingLit(): boolean {
+  for (const [universe, buf] of _universes) {
+    const aim = getAimChannels(universe);
+    if (buf.some((level, i) => level > 0 && !aim.includes(i + 1))) return true;
+  }
+  return false;
 }
 
 // ─── Query failures ──────────────────────────────────────────────────────────
@@ -969,7 +1026,7 @@ export function mapLightChannels(change: (value: PatternOrValue) => PatternOrVal
  * Wiping buffers here would let any caller that clears defs speculatively
  * black out real hardware before it knows what replaces the scene. Callers
  * that need the outputs dark now, with no further tick coming (the stop /
- * blackout path), zero the buffers themselves via getAllUniverses().
+ * blackout path), call darkenUniverses().
  */
 export function clearDefs(): void {
   _defs.clear();
