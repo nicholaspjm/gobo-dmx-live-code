@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { declaredLines, quotedArgAt } from './control-placement.js';
+import { declaredCalls, quotedArgAt } from './control-placement.js';
 import { stripNonCode } from './source-scan.js';
 
 /** The shape refreshViz passes in: just enough of CodeMirror's Text. */
@@ -21,7 +21,8 @@ function docOf(source: string): { line: (n: number) => { text: string } } {
 
 /** Run the real pipeline: strip the source, then match names to lines. */
 function place(source: string, pattern = /\bslider\s*\(/g): Map<string, number> {
-  return declaredLines(docOf(source), stripNonCode(source), pattern);
+  const calls = declaredCalls(docOf(source), stripNonCode(source), pattern);
+  return new Map([...calls].map(([name, at]) => [name, at.line]));
 }
 
 afterEach(() => {
@@ -54,7 +55,7 @@ describe('quotedArgAt', () => {
   });
 });
 
-describe('declaredLines', () => {
+describe('declaredCalls', () => {
   it('finds a control on its own line', () => {
     const map = place("const level = slider('level')\nwash.dim(level)");
     expect(map.get('level')).toBe(1);
@@ -95,6 +96,9 @@ describe('declaredLines', () => {
     const map = place("const a = slider('a'), b = slider('b')");
     expect(map.get('a')).toBe(1);
     expect(map.get('b')).toBe(1);
+    const source = "const a = slider('a'), b = slider('b')";
+    const calls = declaredCalls(docOf(source), stripNonCode(source), /\bslider\s*\(/g);
+    expect(calls.get('b')).toEqual({ line: 1, col: source.lastIndexOf('slider') });
   });
 
   it('drops a name declared twice rather than guessing which one ran', () => {

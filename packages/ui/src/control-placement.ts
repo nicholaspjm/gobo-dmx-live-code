@@ -17,12 +17,18 @@
  * and it is written at the call site. Matching on it is exact and
  * order-independent.
  *
- * This reads source text and returns line numbers without touching the
+ * This reads source text and returns positions without touching the
  * engine, which is why it sits beside the other scanners and outside the
  * widget code.
  */
 
 import { findCalls } from './source-scan.js';
+
+/** Where a call is written: its 1-based line, and the column it starts at. */
+export interface CallSite {
+  line: number;
+  col: number;
+}
 
 /**
  * Where each named control is declared, keyed by the name it was given.
@@ -38,19 +44,19 @@ import { findCalls } from './source-scan.js';
  * which, so placing the handle on the first would be a guess, and a handle on
  * the wrong look misreports what a light is doing.
  */
-export function declaredLines(
+export function declaredCalls(
   doc: { line: (n: number) => { text: string } },
   code: readonly string[],
   pattern: RegExp,
-): Map<string, number> {
-  const found = new Map<string, number>();
+): Map<string, CallSite> {
+  const found = new Map<string, CallSite>();
   const ambiguous = new Set<string>();
   for (const hit of findCalls(code, pattern)) {
     const col = (hit.match.index ?? 0) + hit.match[0].length;
     const name = quotedArgAt(doc.line(hit.line).text, col);
     if (name === null) continue;        // not a plain literal; nothing to key on
     if (found.has(name)) { ambiguous.add(name); continue; }
-    found.set(name, hit.line);
+    found.set(name, { line: hit.line, col: hit.match.index ?? 0 });
   }
   for (const name of ambiguous) {
     found.delete(name);

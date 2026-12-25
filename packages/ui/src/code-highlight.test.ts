@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { stripNonCode } from './source-scan.js';
 import { classifyTokens } from './code-highlight.js';
+import { HELP_ENTRIES } from './help-data.js';
 
 /** Each painted token as `[text, class]`, in document order. */
 function paint(source: string): Array<[string, string]> {
@@ -176,5 +177,16 @@ describe('what is still code, and still painted', () => {
     // `m` is a pattern constructor, so `1m` would be painted if the scan did
     // not reject a match that starts mid-token.
     expect(classes('const n = 1e5\nconst p = 1m')).toEqual([]);
+  });
+});
+
+describe('a name in the reference', () => {
+  it('has a colour, bare or after its dot', () => {
+    // An uncoloured name reads as one of the scene's own, or as a typo.
+    const plain = HELP_ENTRIES
+      .filter((e) => /^[A-Za-z_$][\w$]*$/.test(e.label))
+      .filter((e) => classes(e.context === 'command' ? e.label : `x.${e.label}`).length === 0)
+      .map((e) => `${e.context} ${e.label}`);
+    expect(plain).toEqual([]);
   });
 });

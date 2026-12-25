@@ -7,7 +7,7 @@
  *      artnet, setBPM, …) plus any light names the user has declared via
  *      `const X = fixture(…)` / `rgbStrip(…)` / `rgbwStrip(…)`.
  *
- *   2. After a dot (`wash.|` or `sine().slow(4).|`): common method names,
+ *   2. After a dot (`wash.|`, `sine.slow(4).|`, `'1 0'.|`): common method names,
  *      meaning channel setters (.red, .dim, …), pattern chains (.slow,
  *      .range, …), pixel/strip ops (.pixel, .fill, …), and the viz
  *      methods (.viz, .flash, .glow, .wave). When the receiver is a light
@@ -28,7 +28,7 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import { keymap } from '@codemirror/view';
+import { keymap, type EditorView } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { HELP_ENTRIES, type HelpEntry } from './help-data.js';
@@ -65,6 +65,18 @@ function callShape(e: HelpEntry): { call: boolean; takesArgs: boolean } {
   return { call: true, takesArgs: m[1].trim().length > 0 };
 }
 
+/**
+ * How much of what follows the cursor is the rest of the name being replaced.
+ *
+ * With the cursor inside re|d, accepting red has to take the d with it. A word
+ * that only happens to follow, as in mi|wash, is somebody's code and stays.
+ */
+function restOfName(label: string, typed: string, after: string): number {
+  const rest = /^[\w$]*/.exec(after)![0];
+  if (rest === '') return 0;
+  return label.startsWith(typed + rest) || label.endsWith(rest) ? rest.length : 0;
+}
+
 /** Build a CM Completion from a HelpEntry. The `info` field (the doc
  *  panel shown when an entry is selected) renders description plus
  *  example, so the example is visible before accepting the completion. */
@@ -78,12 +90,22 @@ function toCompletion(e: HelpEntry): Completion {
     // keystroke belongs: between the parentheses when there is an argument to
     // give, after them when there is not.
     apply: (view, _completion, from, to) => {
-      const text = shape.call ? `${e.label}()` : e.label;
-      const cursor = shape.call && shape.takesArgs
-        ? from + e.label.length + 1
-        : from + text.length;
+      const line = view.state.doc.lineAt(to);
+      const end = to + restOfName(e.label, view.state.sliceDoc(from, to), view.state.sliceDoc(to, line.to));
+      // Swapping one setter for another on a live line leaves the old
+      // parentheses there, with the value in them.
+      const existing = shape.call ? /^[ \t]*\(([ \t]*\))?/.exec(view.state.sliceDoc(end, line.to)) : null;
+      const text = shape.call && !existing ? `${e.label}()` : e.label;
+      const nameEnd = from + e.label.length;
+      let cursor = from + text.length;
+      if (existing) {
+        const open = existing[0].indexOf('(') + 1;
+        cursor = nameEnd + (shape.takesArgs || existing[1] === undefined ? open : existing[0].length);
+      } else if (shape.call && shape.takesArgs) {
+        cursor = nameEnd + 1;
+      }
       view.dispatch({
-        changes: { from, to, insert: text },
+        changes: { from, to: end, insert: text },
         selection: { anchor: cursor },
       });
     },
@@ -271,6 +293,19 @@ export function methodsAfter(doc: string, receiver: string, typed: string): Comp
   return [...ranked, ...own_only];
 }
 
+/**
+ * The method pool after something that is not a name: a call, a quoted string,
+ * an index. What it is cannot be looked up, so it is taken for a pattern, which
+ * is what nearly every chain is made of, unless the call patches a light.
+ */
+function methodsOnValue(before: string, typed: string): Completion[] {
+  const light = /\b(fixture|rgbStrip|rgbwStrip|monoStrip|screen|group)\s*\([^()]*\)$/.test(before);
+  const mine = new Set((light ? fixtureMethods : patternMethods).map((o) => o.label));
+  const q = typed.toLowerCase();
+  return allMethods.map((o) => (
+    { ...o, boost: rankWith(Math.floor(matchBoost(o.label, q) / 2), mine.has(o.label)) }));
+}
+
 // ─── Completion source ───────────────────────────────────────────────────────
 
 /**
@@ -289,11 +324,17 @@ export function fixtureIdOptions(): Completion[] {
       type: 'enum',
       detail: def ? `${def.channelCount} ch` : undefined,
       info: def?.name,
+      // The string holds one id, so whatever is left of the old one goes.
+      apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+        const line = view.state.doc.lineAt(to);
+        const rest = /^[\w.-]*/.exec(view.state.sliceDoc(to, line.to))![0].length;
+        view.dispatch({ changes: { from, to: to + rest, insert: id }, selection: { anchor: from + id.length } });
+      },
     };
   });
 }
 
-function goboCompletions(context: CompletionContext): CompletionResult | null {
+export function goboCompletions(context: CompletionContext): CompletionResult | null {
   // Case 0: the second argument of fixture(), the fixture id.
   const idMatch = context.matchBefore(/\bfixture\s*\(\s*[^,()'"`]*,\s*['"`][\w.-]*$/);
   if (idMatch) {
@@ -310,21 +351,30 @@ function goboCompletions(context: CompletionContext): CompletionResult | null {
     return null;
   }
 
-  // Case 1: method context, where the text before the cursor ends in
-  // `.word` (the word may be empty). Show the merged pattern + fixture
-  // method pool; the autocomplete UI handles prefix filtering.
-  const dotMatch = context.matchBefore(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.(\w*)$/);
+  // Case 1: method context, where a dot comes before the word at the cursor
+  // (the word may be empty). Show the merged pattern + fixture method pool; the
+  // autocomplete UI handles prefix filtering.
+  const dotMatch = context.matchBefore(/\.\w*$/);
   if (dotMatch) {
-    // Split at the LAST dot: the match runs back over a whole chain so that
-    // `bar.pixels.` can be recognised as a strip, and everything before that
-    // dot is the receiver.
-    const cut = dotMatch.text.lastIndexOf('.');
-    const methodStart = dotMatch.from + cut + 1;
-    const typed = context.state.sliceDoc(methodStart, context.pos);
-    // No validFor: the ranking depends on what has been typed so far, so the
-    // list has to be rebuilt as it grows rather than filtered in place.
     const doc = context.state.doc.toString();
-    return { from: methodStart, options: methodsAfter(doc, dotMatch.text.slice(0, cut), typed) };
+    // A chain can carry on from the line above, so space before the dot is
+    // skipped. So is the ? of ?. which changes nothing here.
+    const before = doc.slice(0, dotMatch.from).trimEnd().replace(/\?$/, '');
+    // 0.5 and 1. are numbers. wash2. is a name.
+    if (/(^|[^\w$])\d[\w]*$/.test(before) || /(^|[^\w$)\]'"`.])$/.test(before)) return null;
+    if (!before.endsWith('.')) {
+      const methodStart = dotMatch.from + 1;
+      const typed = dotMatch.text.slice(1);
+      // The whole chain of names, so that `bar.pixels.` can be recognised as a
+      // strip. One that itself follows a call is not a name to look up.
+      const receiver = /(^|[^\w$.])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/.exec(before)?.[2];
+      // No validFor: the ranking depends on what has been typed so far, so the
+      // list has to be rebuilt as it grows rather than filtered in place.
+      return {
+        from: methodStart,
+        options: receiver === undefined ? methodsOnValue(before, typed) : methodsAfter(doc, receiver, typed),
+      };
+    }
   }
 
   // Case 2: bare identifier. Commands plus user-declared light names.

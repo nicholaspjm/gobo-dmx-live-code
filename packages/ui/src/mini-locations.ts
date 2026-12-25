@@ -14,8 +14,8 @@
  * placed against.
  *
  * Anything it is not sure about is left alone: a call whose argument is not a
- * plain single-quoted or double-quoted literal, a string carrying an escape, a
- * call inside a comment or inside another string. A missed call costs an
+ * plain quoted literal, a string carrying an escape or an interpolation, a call
+ * inside a comment or inside another string. A missed call costs an
  * outline. A wrong rewrite costs the scene, and this runs on the path that
  * guarantees a mistyped paren leaves the rig as it was.
  */
@@ -59,6 +59,22 @@ interface Call {
 }
 
 /**
+ * The quote that closes the literal opened at `quote`, or -1 when it is not a
+ * plain one: an escape, an interpolation, or a line that ends first.
+ */
+function closingQuote(source: string, quote: number): number {
+  const q = source[quote];
+  for (let i = quote + 1; i < source.length; i++) {
+    const c = source[i];
+    if (c === q) return i;
+    if (c === '\\') return -1;
+    if (c === '\n' && q !== '`') return -1;
+    if (c === '$' && q === '`' && source[i + 1] === '{') return -1;
+  }
+  return -1;
+}
+
+/**
  * Find `mini('…')` calls in code.
  *
  * The search runs over stripped source, where comment bodies and string
@@ -83,17 +99,9 @@ function findMiniCalls(source: string): Call[] {
     let i = open + 1;
     while (i < source.length && (source[i] === ' ' || source[i] === '\t')) i++;
     const q = source[i];
-    if (q !== "'" && q !== '"') continue;          // not a plain literal
+    if (q !== "'" && q !== '"' && q !== '`') continue;   // not a plain literal
     const quote = i;
-    i++;
-    let closed = -1;
-    while (i < source.length) {
-      const c = source[i];
-      if (c === '\\') break;                        // an escape: leave it alone
-      if (c === '\n') break;                        // unterminated
-      if (c === q) { closed = i; break; }
-      i++;
-    }
+    const closed = closingQuote(source, quote);
     if (closed === -1) continue;
     // Only a single-argument call. A second argument means someone is already
     // passing an offset, or doing something this does not understand.
@@ -174,22 +182,101 @@ function miniEdits(source: string): Edit[] {
  * Setters whose one argument is a level or a colour, where a quoted string is
  * mini-notation (string-patterns.ts in core). Only these: a method that takes
  * a plain name, .viz('strip') or .slots('color'), must be handed its string
- * untouched, so this is a list of what is known to take a pattern rather than
+ * untouched, so these are lists of what is known to take a pattern rather than
  * a guess at what does not.
  */
 const PATTERN_SETTERS = [
   'dim', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'lime', 'cyan', 'color', 'mono', 'strobe',
   'pan', 'tilt', 'zoom', 'focus', 'speed', 'direction', 'struct', 'mask', 'velocity', 'gain',
-  'across', 'each',
+  'across', 'each', 'fill',
 ];
-const SETTER_WITH_STRING = new RegExp(`\\.(${PATTERN_SETTERS.join('|')})\\s*\\(`, 'g');
+
+/** Chain methods that take a pattern wherever they take a number. */
+const PATTERN_METHODS = [
+  'fast', 'slow', 'early', 'late', 'add', 'sub', 'mul', 'div', 'range', 'segment', 'ply', 'euclid',
+  'euclidRot', 'when',
+];
+
+/** Methods that choose between the patterns in a list, or in an object of them. */
+const CHOOSERS = [
+  'pick', 'pickmod', 'pickOut', 'pickmodOut', 'pickRestart', 'pickmodRestart', 'pickReset', 'pickmodReset',
+  'pickSqueeze', 'pickmodSqueeze', 'inhabit', 'inhabitmod', 'squeeze',
+];
+
+/** Free functions whose string arguments are patterns. */
+const PATTERN_FUNCTIONS = [
+  'stack', 'cat', 'seq', 'sequence', 'fastcat', 'slowcat', 'arrange', 'xfade', 'polymeter', 'pm', 'polyrhythm', 'pr',
+  'ch', 'uni', 'dim', 'rgb', 'fast', 'slow', 'early', 'late', 'mul', 'add', 'sub', 'struct',
+];
+
+const PATTERN_CALLS = new RegExp(
+  `\\.(?<setter>${PATTERN_SETTERS.join('|')})\\s*\\(`
+  + `|\\.(?<method>${[...PATTERN_METHODS, ...CHOOSERS].join('|')})\\s*\\(`
+  + `|\\b(?<fn>${PATTERN_FUNCTIONS.join('|')})\\s*\\(`,
+  'g',
+);
+
+/** A quoted string that is a whole argument, or a whole entry of a list in one. */
+interface StringArg {
+  quote: number;
+  close: number;
+  /** Nothing else is in the call. */
+  only: boolean;
+}
+
+/**
+ * The strings handed straight to the call that opens at `open`.
+ *
+ * Lists and objects are looked into, for `arrange([2, '1 0'])` and
+ * `.pick({ a: '1 0' })`. Anything inside a nested call belongs to that call.
+ * `stripped` is stripNonCode() output, so a bracket in a comment or a string
+ * is not there to be counted.
+ */
+function stringArgs(source: string, stripped: string, open: number): StringArg[] {
+  const found: StringArg[] = [];
+  const stack = ['('];
+  /** Whether a string here would be a whole argument, not part of one. */
+  let fresh = true;
+  let commas = 0;
+  let i = open + 1;
+  for (; i < stripped.length && stack.length > 0; i++) {
+    const c = stripped[i];
+    const inside = stack[stack.length - 1];
+    if (/\s/.test(c)) continue;
+    if (c === "'" || c === '"' || c === '`') {
+      const close = closingQuote(source, i);
+      // An escape or an interpolation. The rest of the call cannot be measured
+      // from here, so what was found before it stands.
+      if (close === -1) return found.map((f) => ({ ...f, only: false }));
+      const ends = /^\s*[,)\]}]/.test(stripped.slice(close + 1));
+      if (fresh && ends && !stack.slice(1).includes('(')) found.push({ quote: i, close, only: false });
+      i = close;
+      fresh = false;
+    } else if (c === '(' || c === '[' || c === '{') {
+      stack.push(c);
+      fresh = c === '[';
+    } else if (c === ')' || c === ']' || c === '}') {
+      stack.pop();
+      fresh = false;
+    } else if (c === ',') {
+      if (stack.length === 1) commas++;
+      fresh = inside !== '{';
+    } else {
+      fresh = c === ':' && inside === '{';
+    }
+  }
+  const whole = found.length === 1 && commas === 0
+    && stripped.slice(open + 1, found[0].quote).trim() === ''
+    && stripped.slice(found[0].close + 1, i - 1).trim() === '';
+  return found.map((f) => ({ ...f, only: whole }));
+}
 
 /**
  * `wash.dim('1 - 1 -')` becomes `wash.dim(m('1 - 1 -', offsetOfTheQuote))`, so
- * a bare string gets the same live outline as mini('…'). Same rules as a mini
- * call: one argument, a plain literal, no escapes.
+ * a bare string gets the same live outline as mini('…'), and so do the strings
+ * in stack('1 0', '0 1'), sine.fast('<1 2>') and '<0 1>'.pick(['1 0', '0 1']).
  */
-function setterStringEdits(source: string): Edit[] {
+function patternStringEdits(source: string): Edit[] {
   let stripped: string;
   try {
     stripped = stripNonCode(source).join('\n');
@@ -197,31 +284,24 @@ function setterStringEdits(source: string): Edit[] {
     return [];
   }
   const edits: Edit[] = [];
-  for (const match of stripped.matchAll(SETTER_WITH_STRING)) {
-    const open = (match.index ?? 0) + match[0].length - 1;
-    let i = open + 1;
-    while (i < source.length && (source[i] === ' ' || source[i] === '\t')) i++;
-    const q = source[i];
-    if (q !== "'" && q !== '"') continue;
-    const quote = i;
-    i++;
-    let closed = -1;
-    while (i < source.length) {
-      const c = source[i];
-      if (c === '\\' || c === '\n') break;
-      if (c === q) { closed = i; break; }
-      i++;
+  for (const match of stripped.matchAll(PATTERN_CALLS)) {
+    const at = match.index ?? 0;
+    // thing.stack('…') is somebody else's method.
+    if (match.groups?.fn !== undefined && /[.$]/.test(stripped[at - 1] ?? '')) continue;
+    // JavaScript's own Array(4).fill('x') puts the string in a list.
+    if (match.groups?.setter === 'fill' && /(\bArray\s*\([^()]*\)|\])\s*$/.test(stripped.slice(Math.max(0, at - 80), at))) continue;
+    const open = at + match[0].length - 1;
+    for (const arg of stringArgs(source, stripped, open)) {
+      // With anything beside the string, a setter means something else.
+      if (match.groups?.setter !== undefined && !arg.only) continue;
+      const literal = source.slice(arg.quote, arg.close + 1);
+      const body = literal.slice(1, -1);
+      // A quoted number is that raw value ('128' is 128 of 255), not a step of
+      // a pattern, and a slash that is not a speed ('red/blue', a wheel slot)
+      // would not parse: both are left for the engine to read as written.
+      if (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(body) || /\/(?!\s*[\d.<[])/.test(body) || /^\s*#/.test(body)) continue;
+      edits.push({ from: arg.quote, to: arg.close + 1, text: `m(${literal}, ${arg.quote})` });
     }
-    if (closed === -1) continue;
-    let j = closed + 1;
-    while (j < source.length && (source[j] === ' ' || source[j] === '\t')) j++;
-    if (source[j] !== ')') continue;
-    const body = source.slice(quote + 1, closed);
-    // A quoted number is that raw value ('128' is 128 of 255), not a step of
-    // a pattern, and a slash that is not a speed ('red/blue', a wheel slot)
-    // would not parse: both are left for the engine to read as written.
-    if (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(body) || /\/(?!\s*[\d.<[])/.test(body) || /^\s*#/.test(body)) continue;
-    edits.push({ from: quote, to: closed + 1, text: `m(${source.slice(quote, closed + 1)}, ${quote})` });
   }
   return edits;
 }
@@ -266,20 +346,23 @@ function receiverEdits(source: string): Edit[] {
 }
 
 /** The pattern-level viz methods, which take no arguments of their own. */
-const VIZ_METHODS = new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(\\s*\\)`, 'g');
+const PATTERN_VIZ = new RegExp(`\\.(${PATTERN_VIZ_METHOD_NAMES.join('|')})\\s*\\(\\s*\\)`, 'g');
+
+/** The picture of a whole light, which takes the names of what to draw. */
+const LIGHT_VIZ = /\.viz\s*\(/g;
 
 /**
- * `.glow()` becomes `.glow(offsetOfTheDot)`.
+ * `.glow()` becomes `.glow(offsetOfTheDot)`, and `.viz('meter')` becomes
+ * `.viz(offsetOfTheDot, 'meter')`.
  *
- * These have no name to be matched on the way slider() and pick() do, and no
- * argument either, so the offset is the only thing that can tie a registration
- * to the line it was written on. Without it the UI pairs them by counting, and
- * a `.flash()` inside a look that did not run shifts every later widget onto
- * the wrong line.
+ * These have no name to be matched on the way slider() and pick() do, so the
+ * offset is the only thing that can tie a registration to the line it was
+ * written on. Without it the UI pairs them by counting, and a call inside a
+ * look that did not run shifts every later widget onto the wrong line.
  *
- * Only an EMPTY argument list is rewritten. The methods take no arguments, so
- * anything inside the parens is something this does not understand, and a call
- * left alone falls back to counting.
+ * A pattern viz is rewritten only with an EMPTY argument list. Those methods
+ * take no arguments, so anything inside the parens is something this does not
+ * understand, and a call left alone falls back to counting.
  */
 function vizEdits(source: string): Edit[] {
   let stripped: string;
@@ -289,13 +372,18 @@ function vizEdits(source: string): Edit[] {
     return [];
   }
   const edits: Edit[] = [];
-  for (const match of stripped.matchAll(VIZ_METHODS)) {
+  for (const match of stripped.matchAll(PATTERN_VIZ)) {
     const dot = match.index ?? 0;
     edits.push({
       from: dot,
       to: dot + match[0].length,
       text: `.${match[1]}(${dot})`,
     });
+  }
+  for (const match of stripped.matchAll(LIGHT_VIZ)) {
+    const dot = match.index ?? 0;
+    // A trailing comma is allowed in a call, so .viz() needs no case of its own.
+    edits.push({ from: dot, to: dot + match[0].length, text: `.viz(${dot}, ` });
   }
   return edits;
 }
@@ -309,5 +397,5 @@ function vizEdits(source: string): Edit[] {
  * already shifted.
  */
 export function tagLocations(source: string): Rewritten {
-  return applyEdits(source, [...miniEdits(source), ...setterStringEdits(source), ...sliderEdits(source), ...receiverEdits(source), ...vizEdits(source)]);
+  return applyEdits(source, [...miniEdits(source), ...patternStringEdits(source), ...sliderEdits(source), ...receiverEdits(source), ...vizEdits(source)]);
 }

@@ -86,6 +86,13 @@ describe('tagMiniLocations', () => {
   });
 });
 
+describe('.viz() on a light', () => {
+  it('is stamped with where it is written, ahead of its own arguments', () => {
+    const src = "wash.viz('color')\nbar.viz()";
+    expect(tagLocations(src).code).toBe(`wash.viz(4, 'color')\nbar.viz(${src.lastIndexOf('.')}, )`);
+  });
+});
+
 describe("Strudel's names for the inline visuals", () => {
   it('tags them with their offset the same way', () => {
     const src = "wash.dim(sine._scope())";
@@ -101,13 +108,37 @@ describe('a bare string handed to a setter', () => {
   });
 
   it('leaves a string that is a name, not a pattern, alone', () => {
-    const src = "wash.viz('color')\nhead.slots('color')\nconst w = fixture(1, 'rgb')";
+    const src = "head.slots('color')\nconst w = fixture(1, 'rgb')";
     expect(tagLocations(src).code).toBe(src);
   });
 
   it('leaves a call with more than the string in it alone', () => {
     const src = "wash.set('dim', 0.5)";
     expect(tagLocations(src).code).toBe(src);
+  });
+});
+
+describe('strings among the arguments of a pattern function', () => {
+  it('are each tagged with where they are, in lists and objects too', () => {
+    const src = "arrange([2, '1 0'], [1, \"0 1\"])\n'<a b>'.pick({ a: '1 0', b: `0 1` })";
+    const { code } = tagLocations(src);
+    for (const s of ["'1 0'", '"0 1"', "'<a b>'", '`0 1`']) {
+      expect(code).toContain(`m(${s}, ${src.indexOf(s)})`);
+    }
+  });
+
+  it('are left alone inside another call, a comment or a longer expression', () => {
+    for (const src of [
+      "stack(load('1 0'))",
+      "stack(1 /* '1 0' */, 2)",
+      "ch(1, '1 0' + x)",
+      "ch(1, on ? '1 0' : '0 1')",
+      'ch(1, `${a} 0`)',
+      "ch(1, '1 0'",
+      "rig.stack('1 0')",
+    ]) {
+      expect(tagLocations(src).code).toBe(src);
+    }
   });
 });
 
@@ -134,7 +165,7 @@ describe('a chain that starts on a quoted pattern', () => {
 
 describe('strings the editor leaves for the engine', () => {
   it('a quoted number, a slash that is not a speed, a hex colour, and Array fill', () => {
-    for (const src of ["w.dim('128')", "h.color('red/blue')", "p.color('#ff8800')", "Array(4).fill('1')"]) {
+    for (const src of ["Array(4).fill('1 0')", "Array.from([1, 2]).map(f).concat([3]).fill('red', 1)", "w.dim('128')", "h.color('red/blue')", "p.color('#ff8800')", "Array(4).fill('1')"]) {
       expect(tagLocations(src).code).toBe(src);
     }
   });

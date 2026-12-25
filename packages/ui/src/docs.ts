@@ -725,7 +725,7 @@ export const DOCS: DocSection[] = [
         name: 'supported strings',
         signature: "'1 0 1 0' or mini('1 0 1 0'), not mini(someString)",
         description:
-          "The offsets come from reading the source, which only handles simple cases: a single quoted literal written straight into a setter, at the start of a chain, or into a mini() call. A string built from a variable, one carrying a backslash escape, or a call already given a second argument gets no outline, and the scene runs normally.",
+          "The offsets come from reading the source, so the string has to be written where it is used: in a setter, at the start of a chain, in mini(), or among the arguments of a pattern function such as stack(), cat(), .fast() or .pick(). A string held in a variable, one carrying a backslash escape, a chase and the pattern that chooses a look in cue() get no outline, and the scene runs normally.",
       },
     ],
   },
@@ -852,7 +852,7 @@ export const DOCS: DocSection[] = [
         name: 'color',
         signature: ".viz('color')",
         description:
-          "Mixed-output colour swatch. For RGB/RGBW fixtures, mixes the red/green/blue/white channels additively and glows at the resulting colour. Best for wash fixtures.",
+          "Mixed-output colour swatch. Adds up the colour channels, scales them by the dimmer and glows at the result. A light with only a dimmer is drawn white. Best for wash fixtures.",
       },
       {
         name: 'wave',

@@ -1738,11 +1738,10 @@ export function fixture(
       return def.channels.map((c) => c.name);
     },
 
-    viz(...kinds: VizKind[]): FixtureInstance {
-      const list: VizKind[] = kinds.length > 0 ? kinds : ['color'];
+    viz(...args: VizKind[]): FixtureInstance {
       const { rgbw, dim } = lightLayout(def);
       _vizRegistry.push({
-        kinds: list,
+        ...vizCall(args, 'color'),
         universe,
         startChannel,
         channelCount: def.channelCount,
@@ -2696,10 +2695,9 @@ export function rgbStrip(
       }
     },
 
-    viz(...kinds: VizKind[]): StripInstance {
-      const list: VizKind[] = kinds.length > 0 ? kinds : ['strip'];
+    viz(...args: VizKind[]): StripInstance {
       _vizRegistry.push({
-        kinds: list,
+        ...vizCall(args, 'strip'),
         universe,
         startChannel,
         channelCount,
@@ -2956,9 +2954,9 @@ export function monoStrip(
       return chaseWithHandle(inst, null, opts);
     },
 
-    viz(...kinds: VizKind[]): MonoStripInstance {
+    viz(...args: VizKind[]): MonoStripInstance {
       _vizRegistry.push({
-        kinds: kinds.length > 0 ? kinds : ['strip'],
+        ...vizCall(args, 'strip'),
         universe,
         startChannel,
         channelCount,
@@ -3423,10 +3421,9 @@ export function rgbwStrip(
     blue(...a)  { const v = channelValue(a, '.blue()');  for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE + 2, v); },
     white(...a) { const v = channelValue(a, '.white()'); for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE + 3, v); },
 
-    viz(...kinds: VizKind[]): RgbwStripInstance {
-      const list: VizKind[] = kinds.length > 0 ? kinds : ['strip'];
+    viz(...args: VizKind[]): RgbwStripInstance {
       _vizRegistry.push({
-        kinds: list,
+        ...vizCall(args, 'strip'),
         universe,
         startChannel,
         channelCount,
@@ -4469,10 +4466,10 @@ function rainbowChaseImpl(
 
 // ─── Inline visualization registry ────────────────────────────────────────────
 // `.viz(kind)` on a fixture or strip opts into an inline editor widget. This
-// module only stores the runtime-derived channel layout; it has no idea
-// where in the source the call lives. The UI-side extension scans the doc
-// text for `.viz(...)` occurrences in the same top-to-bottom order the eval
-// pushes entries and zips them 1:1, which avoids fragile stack-trace parsing.
+// module only stores the runtime-derived channel layout. Where the call is
+// written comes from the editor, which puts the offset in as a first argument
+// on the way to eval; in a scene run without it the UI pairs entries with
+// `.viz(...)` calls by counting.
 
 /** Kinds of inline visualization a fixture/strip can opt into. */
 export type VizKind = 'color' | 'wave' | 'strip' | 'meter';
@@ -4484,6 +4481,8 @@ export type VizKind = 'color' | 'wave' | 'strip' | 'meter';
  */
 export interface VizEntry {
   kinds: VizKind[];
+  /** Where the call was written, as an offset into the source that ran. */
+  at?: number;
   universe: number;
   startChannel: number;     // 1-based DMX address
   channelCount: number;
@@ -4501,6 +4500,13 @@ export interface VizEntry {
 }
 
 const _vizRegistry: VizEntry[] = [];
+
+/** What a .viz() call asked for, with the editor's offset taken off the front. */
+function vizCall(args: readonly unknown[], fallback: VizKind): { kinds: VizKind[]; at?: number } {
+  const at = typeof args[0] === 'number' ? args[0] : undefined;
+  const kinds = (at === undefined ? args : args.slice(1)) as VizKind[];
+  return { kinds: kinds.length > 0 ? [...kinds] : [fallback], at };
+}
 
 /** Called by eval.ts before running new user code. */
 export function clearVizRegistry(): void {

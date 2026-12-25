@@ -51,7 +51,7 @@ import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
 } from './looks.js';
-import { setStringPatternParser, stringPattern, withPatternErrors } from './string-patterns.js';
+import { setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -479,7 +479,7 @@ export async function initStrudel(): Promise<void> {
     // repeats or alternation.
     try {
       const miniMod = await import('@strudel/mini');
-      const parseMini = withPatternErrors(miniMod.mini as (s: string) => PatternLike);
+      const parseMini = withPatternErrors(withoutOffsets(miniMod.mini as (...strings: unknown[]) => unknown) as (s: string) => PatternLike);
       _strudelCtx.mini = parseMini;
       // m() is what the editor turns a quoted setter argument into, for its
       // outlines. The source rides along on the pattern, so a wheel slot whose

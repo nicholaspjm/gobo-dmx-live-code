@@ -17,16 +17,18 @@
  *                       site only: `wash` in `const wash = fixture(…)`
  *   gobo-fixture-ref    every later use of that same name: `wash` in
  *                       `wash.red(…)`, `bar` in `bar.pixels.fill(…)`
- *   gobo-factory        fixture/type constructors: fixture, rgbStrip,
- *                       rgbwStrip, defineFixture, listFixtures
- *   gobo-output         wire configuration: artnet, sacn, osc, mock. Loudest
- *                       token in the buffer; it decides where light goes
- *   gobo-clock          setBPM. One call retimes the whole show
- *   gobo-pattern        waveform/sequence SOURCES: sine, cosine, square, saw,
- *                       rand, mini, m, sequence, cat, stack
- *   gobo-pattern-chain  pattern TRANSFORMS: .slow .fast .early .late .range
- *                       .add .mul, plus bare `register` (it defines a new
- *                       chain method, so it belongs to this family)
+ *   gobo-factory        fixture/type constructors: fixture, rgbStrip, group
+ *   gobo-output         wire configuration: artnet, sacn, osc, usb, td, mock.
+ *                       Loudest token in the buffer; it decides where light
+ *                       goes
+ *   gobo-clock          setBPM, setcps, setcpm and cue. One call changes the
+ *                       whole show
+ *   gobo-pattern        where movement comes from: the waveforms, mini, cat,
+ *                       stack and their kin, and the values moved by hand,
+ *                       slider and midi
+ *   gobo-pattern-chain  pattern TRANSFORMS: .slow .fast .range .every .mul,
+ *                       plus bare `register` (it defines a new chain method,
+ *                       so it belongs to this family)
  *   gobo-color          .color, the multi-channel setter with no single hue,
  *                       plus bare mix and pick, which return a colour that
  *                       is not fixed in advance
@@ -41,16 +43,17 @@
  *   gobo-color-magenta  magenta         |  only, because no fixture has a
  *   gobo-color-pink     pink            |  magenta emitter to drive
  *   gobo-color-white    .white, white  /
- *   gobo-intensity      .dim .strobe .full .off: how much light. Bare `dim`
- *                       is the low-level DMX function and takes gobo-dmx;
- *                       only `.dim` is intensity
+ *   gobo-intensity      .dim .strobe .full .off .solo, and all and hush for
+ *                       the whole rig: how much light. Bare `dim` is the
+ *                       low-level DMX function and takes gobo-dmx; only `.dim`
+ *                       is intensity
  *   gobo-move           beam aim and optics: .pan .tilt .panFine .tiltFine
  *                       .speed .zoom .focus .gobo .colorWheel .prism
  *                       .direction
  *   gobo-pixel          strip/pixel addressing: .pixel .pixelGrid .each .fill
- *                       .rainbowChase and the pixelGrid fill modes .repeat
+ *                       .chase .row .column and the pixelGrid fill modes .repeat
  *                       .hold .mirror
- *   gobo-viz            editor-only decorations: .viz .flash .glow .wave.
+ *   gobo-viz            editor-only decorations: .viz .flash .glow .wave .log.
  *                       These change nothing on the rig
  *   gobo-dmx            raw channel writes that bypass the fixture layer:
  *                       bare ch, uni, dim, rgb, plus the method .set
@@ -84,7 +87,8 @@
  *   5. Otherwise, no decoration. It is a user identifier and stays var(--text).
  *
  * Within each table the names are unique, which buildTable() asserts at module
- * load, so table order carries no meaning. Across the two they need not be:
+ * load, so table order carries no meaning. Every name in the reference
+ * (help-data.ts) has a colour, which the tests check. Across the two they need not be:
  * five colours are in both, because `.red` drives the red channel and bare
  * `red` is the colour of that name, and the dot has already decided which
  * table is consulted before either is looked in.
@@ -118,6 +122,8 @@ import { ViewPlugin, EditorView, Decoration, type DecorationSet, type ViewUpdate
 import { RangeSetBuilder } from '@codemirror/state';
 import { findLights } from './declared-lights.js';
 import { stripNonCode } from './source-scan.js';
+// The module on its own: the package index reads `window` at import time.
+import { PATTERN_VIZ_METHOD_NAMES } from '@gobo/core/pattern-viz';
 
 // One Decoration instance per class, created once. CodeMirror compares
 // decorations by identity when diffing sets, so reusing these keeps redraws
@@ -174,10 +180,21 @@ function buildTable(groups: readonly (readonly [Decoration, readonly string[]])[
  * packages/core/src/eval.ts is the authoritative list.
  */
 const BARE_TOKENS = buildTable([
-  [factoryMark,      ['fixture', 'rgbStrip', 'rgbwStrip', 'defineFixture', 'listFixtures']],
-  [outputMark,       ['artnet', 'sacn', 'osc', 'mock']],
-  [clockMark,        ['setBPM']],
-  [patternMark,      ['sine', 'cosine', 'square', 'saw', 'rand', 'mini', 'm', 'sequence', 'cat', 'stack']],
+  [factoryMark,      ['fixture', 'rgbStrip', 'rgbwStrip', 'monoStrip', 'screen', 'group', 'defineFixture', 'listFixtures']],
+  [outputMark,       ['artnet', 'sacn', 'osc', 'usb', 'td', 'mock']],
+  // `cue` changes what the whole rig is doing, as a tempo does.
+  [clockMark,        ['setBPM', 'setcps', 'setcpm', 'cue']],
+  [patternMark,      [
+    'sine', 'cosine', 'square', 'saw', 'isaw', 'tri', 'rand', 'perlin', 'irand', 'brand', 'brandBy',
+    'mini', 'm', 'pure', 'silence', 'run', 'sequence', 'seq', 'cat', 'fastcat', 'slowcat', 'timeCat', 'stepcat',
+    'randcat', 'wrandcat', 'choose', 'wchoose', 'chooseCycles', 'stack', 'arrange', 'xfade',
+    'polymeter', 'pm', 'polyrhythm', 'pr',
+    'pulse', 'strobe', 'flash', 'flicker', 'adsr',
+    // Values moved by hand, read as patterns.
+    'slider', 'midi', 'mouseX', 'mouseY',
+  ]],
+  // The whole rig's level.
+  [intensityMark,    ['all', 'hush']],
   // `register` defines a new chain method, so it reads as part of the chain
   // family rather than as a fixture factory.
   [patternChainMark, ['register']],
@@ -213,23 +230,33 @@ const BARE_TOKENS = buildTable([
  * `.dim` (intensity) can disagree about their category.
  */
 const METHOD_TOKENS = buildTable([
-  [patternChainMark, ['slow', 'fast', 'early', 'late', 'range', 'add', 'mul']],
-  [colorMark,        ['color']],
+  [patternChainMark, [
+    'slow', 'fast', 'early', 'late', 'range', 'rangex', 'add', 'sub', 'mul', 'div', 'segment', 'rev', 'palindrome',
+    'iter', 'ply', 'linger', 'chunk', 'shuffle', 'scramble', 'swingBy', 'euclid', 'euclidRot', 'struct', 'mask',
+    'every', 'when', 'sometimesBy', 'degradeBy', 'superimpose', 'jux', 'stut', 'echoWith', 'fan', 'across',
+    'pick', 'pickmod', 'pickRestart', 'pickSqueeze', 'squeeze',
+    'fadeIn', 'fadeOut', 'settle', 'clip', 'legato',
+  ]],
+  [colorMark,        ['color', 'mono', 'temp', 'palette']],
   [colorRedMark,     ['red']],
   [colorGreenMark,   ['green']],
   [colorBlueMark,    ['blue']],
   [colorWhiteMark,   ['white']],
   [colorAmberMark,   ['amber']],
-  [intensityMark,    ['dim', 'strobe', 'full', 'off']],
+  [intensityMark,    ['dim', 'strobe', 'full', 'off', 'solo']],
   // panFine/tiltFine/speed/zoom/gobo/colorWheel/prism/focus are channels
   // on moving-head-spot; `direction` reaches no built-in but is honoured by
   // collectMovement() in packages/core/src/fixtures.ts for defineFixture users.
   [moveMark,         ['pan', 'tilt', 'panFine', 'tiltFine', 'speed', 'zoom', 'focus', 'gobo', 'colorWheel', 'prism', 'direction']],
   // .repeat/.hold/.mirror are the pixelGrid fill modes (FillMode in fixtures.ts).
-  [pixelMark,        ['pixel', 'pixelGrid', 'each', 'fill', 'rainbowChase', 'repeat', 'hold', 'mirror']],
-  [vizMark,          ['viz', 'flash', 'glow', 'wave']],
+  [pixelMark,        [
+    'pixels', 'pixel', 'pixelXY', 'pixelGrid', 'row', 'column', 'each', 'eachXY', 'fill', 'chase', 'rainbowChase',
+    'repeat', 'hold', 'mirror',
+  ]],
+  // .log prints to the log panel, so it changes nothing on the rig either.
+  [vizMark,          ['viz', 'log', ...PATTERN_VIZ_METHOD_NAMES]],
   [dmxMark,          ['set']],
-  [metaMark,         ['channels', 'def', 'universe', 'startChannel', 'channelCount', 'pixelCount']],
+  [metaMark,         ['channels', 'slots', 'def', 'universe', 'startChannel', 'channelCount', 'pixelCount', 'width', 'height']],
 ]);
 
 /** Every JS identifier occurrence, in document order. */

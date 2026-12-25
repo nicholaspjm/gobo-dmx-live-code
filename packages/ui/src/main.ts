@@ -96,10 +96,10 @@ import { encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSh
 import { getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
 import { OPEN_PANEL_EVENT, renderDocs } from './docs.js';
-import { refreshViz } from './inline-viz.js';
+import { drawDark, refreshViz } from './inline-viz.js';
 import { mountLibraryPanel } from './library.js';
 import { registerPublicFixtures } from './public-fixtures.js';
-import { formatGoboCode } from './formatter.js';
+import { formatEditor } from './formatter.js';
 import { getSettings, mountSettingsPanel, onSettingsChange } from './settings.js';
 import type { EditorPrefs } from './editor.js';
 import { captureConsole, mountConsolePanel } from './console-log.js';
@@ -223,8 +223,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   let result = evalCode(tagged.code);
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
-  // untouched source, and only when tagging rewrote something, so a scene with
-  // its own error still reports that error and is not run twice.
+  // untouched source, and only when tagging rewrote something.
   if (!result.success && tagged.tagged > 0) {
     const plain = evalCode(toRun);
     if (plain.success) {
@@ -233,8 +232,10 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
         + `viz calls produced code that would not run (${result.error ?? 'unknown error'}). `
         + 'The scene itself ran.',
       );
-      result = plain;
     }
+    // Either way the untagged run is the one to report: its error quotes the
+    // scene as it was typed.
+    result = plain;
   }
   if (result.success) {
     showErrorLine(editorView, null);
@@ -278,8 +279,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // in the new code. Widgets animate from the live universe buffer; this
     // call only (re)places them in the editor at the right lines. The
     // inlineViz setting opts out for big scenes or screen recordings.
-    if (getSettings().inlineViz) refreshViz(editorView);
-    else refreshViz(editorView, { disabled: true });
+    refreshViz(editorView, { disabled: !getSettings().inlineViz, running: session });
     // Rebuild the sim panel: one fixture-unit per SimFixture registered by
     // the new code.
     rebuildSimPanel();
@@ -366,6 +366,7 @@ function runStop(): void {
     sendUniverseState(getAllUniverses());
     if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
     updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
+    drawDark();
   }
   _stoppedAlready = true;
   // The blackout hint shows only while the rig is holding a frame.
@@ -455,21 +456,20 @@ function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void 
 }
 
 /**
- * Format the current editor buffer via Prettier. Replaces the whole
- * document with the formatted result and restores the cursor to the line it
- * was on (approximate, but less jarring than snapping to the top).
+ * Format the current editor buffer via Prettier. See formatEditor() for what
+ * happens to text typed while it works.
  *
  * Returns the formatted string if changes were applied, or null if no change
- * was needed or the format failed. `silent: true` suppresses status-bar
- * updates so format-on-run doesn't overwrite the imminent eval status.
+ * was needed or the format failed. `silent: true` is a run waiting on the
+ * result: it suppresses status-bar updates so format-on-run doesn't overwrite
+ * the imminent eval status, and leaves a buffer that has moved on alone.
  */
 async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | null> {
-  const src = editorView.state.doc.toString();
-  const lineBefore = editorView.state.doc.lineAt(editorView.state.selection.main.head).number;
   if (!opts.silent) setStatus('', 'formatting…');
-  let formatted: string;
   try {
-    formatted = await formatGoboCode(src);
+    const outcome = await formatEditor(editorView, { once: opts.silent });
+    if (!opts.silent) setStatus('ok', outcome === 'unchanged' ? 'already formatted' : 'formatted');
+    return outcome === 'formatted' ? editorView.state.doc.toString() : null;
   } catch (err) {
     if (!opts.silent) {
       const msg = (err as Error).message ?? 'format failed';
@@ -477,20 +477,6 @@ async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | n
     }
     return null;
   }
-  if (formatted === src) {
-    if (!opts.silent) setStatus('ok', 'already formatted');
-    return null;
-  }
-  // Replace the document, cursor on the same line number when possible.
-  const newLineCount = formatted.split('\n').length;
-  const targetLine = Math.min(lineBefore, newLineCount);
-  const linePos = formatted.split('\n').slice(0, targetLine - 1).join('\n').length + (targetLine > 1 ? 1 : 0);
-  editorView.dispatch({
-    changes: { from: 0, to: editorView.state.doc.length, insert: formatted },
-    selection: { anchor: linePos },
-  });
-  if (!opts.silent) setStatus('ok', 'formatted');
-  return formatted;
 }
 
 /** Manual Ctrl+Shift+F handler. Surfaces format errors and "already
