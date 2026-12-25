@@ -39,7 +39,9 @@ import {
   stagedChannels,
   valueSoFar,
   withoutOverwriteNotice,
+  applyMissingDimmers,
   commitStaging,
+  unsetLevel,
   abortStaging,
   ch,
   uni,
@@ -52,14 +54,14 @@ import {
   type PatternLike,
   type PatternOrValue,
 } from './dmx.js';
-import { COLORS, colorFromToken, isColor, makeColor, mix, toColorValue, type Color } from './colors.js';
+import { COLORS, MORE_COLORS, colorFromToken, hueColor, isColor, makeColor, mix, toColorValue, type Color } from './colors.js';
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
 import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, callsAny, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
 } from './looks.js';
-import { setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors } from './string-patterns.js';
+import { setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors, withSteps } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -73,6 +75,7 @@ import {
   getSimFixtures,
   keepSimFixtures,
   clearFixtureActivity,
+  raiseDimmedPixels,
   raiseImpliedDimmers,
   raiseImpliedEmitters,
   spreadFinePositions,
@@ -540,13 +543,13 @@ export async function initStrudel(): Promise<void> {
     // repeats or alternation.
     try {
       const miniMod = await import('@strudel/mini');
-      const parseMini = withPatternErrors(withoutOffsets(miniMod.mini as (...strings: unknown[]) => unknown) as (s: string) => PatternLike);
+      const parseMini = withSteps(withPatternErrors(withoutOffsets(miniMod.mini as (...strings: unknown[]) => unknown) as (s: string) => PatternLike));
       _strudelCtx.mini = parseMini;
       // m() is what the editor turns a quoted setter argument into, for its
       // outlines. The source rides along on the pattern, so a wheel slot whose
       // name has a space in it ('light blue') still finds its slot rather than
       // being read as two steps. See resolveSlots in fixtures.ts.
-      const rawM = withPatternErrors((miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>);
+      const rawM = withSteps(withPatternErrors((miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>));
       _strudelCtx.m = (src: string, ...rest: unknown[]) => {
         const p = rawM(src, ...rest);
         if (p && typeof p === 'object' && typeof src === 'string') p._goboSource = src;
@@ -1531,6 +1534,7 @@ function cueBySelector(
       // Inside the capture, so each look gets the brightness it would have if
       // its button were pressed. Worked out over the merged looks instead, one
       // look setting a dimmer would leave it at zero in all the others.
+      _impliedColour.push(...raiseDimmedPixels());
       _implied.push(...raiseImpliedDimmers());
       _impliedColour.push(...raiseImpliedEmitters());
     } catch (err) {
@@ -1559,7 +1563,7 @@ function cueBySelector(
       queryArc(begin: number, end: number) {
         const pick = selectedIndex(selector, names, begin, end);
         const value = pick === null ? undefined : perLook[pick];
-        if (value === undefined) return [{ value: 0 }];
+        if (value === undefined) return [{ value: unsetLevel(where.universe) }];
         // A pattern's own haps are passed straight through, so anything
         // riding on them (the source locations the editor outlines, a gain
         // from a Strudel control object) survives the choice.
@@ -1665,25 +1669,18 @@ const FACTORY_NAMES = new Set([
 /**
  * Methods a scene reaches for on a light that no light has.
  *
- * Each one is a mistake scenes make. `.dim()` and `.white()` are the first
- * words anyone tries on a colour strip, and a strip has neither channel:
- * brightness lives in the colour, and white is the three emitters together.
- * Neither is aliased onto `.mono()`, because the two are not the same call:
- * `.dim(0.5)` on a fixture with a dimmer leaves
- * the colour alone, and on a strip there is nothing to leave alone, so a
- * silent alias would turn a blue wash white and report success.
+ * Each one is a mistake scenes make. `.white()` is one of the first words
+ * anyone tries on a colour strip, and a strip has no white emitter: white is
+ * the three together.
  *
  * LIGHT stands for the name the scene called it on.
  */
 const METHOD_HINTS: Record<string, string> = {
-  dim:
-    '.dim() drives a dimmer channel, and this light has none: its brightness is the colour itself. '
-    + 'To dim a colour, set it and put a level over it: LIGHT.color(red), then group(LIGHT).each(0.5). '
-    + 'LIGHT.mono(0.5) is white at half.',
+  dim: ".dim() is the brightness of a light, so it goes on the light itself, ahead of a chase: strip.dim(0.5).chase(red).",
   each: '.each() belongs to a group or a strip, and runs a pattern along it. group(LIGHT).each(0.5) puts a level on one light.',
-  brightness: 'brightness is spelled .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
-  intensity: 'intensity is spelled .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
-  level: 'a level is .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
+  brightness: 'brightness is spelled .dim(), as in LIGHT.dim(0.5).',
+  intensity: 'intensity is spelled .dim(), as in LIGHT.dim(0.5).',
+  level: 'a level is .dim(), as in LIGHT.dim(0.5).',
   white:
     '.white() drives a dedicated white emitter, which an rgb strip does not have. '
     + '.mono(v) is white on one: all three emitters at the same level.',
@@ -1692,10 +1689,10 @@ const METHOD_HINTS: Record<string, string> = {
   reverse: "a pattern runs backwards with .rev(), as in '1 0 0'.rev().",
   on: '.full() turns a light on at full, and .dim(1) sets its dimmer.',
   blackout: '.off() turns one light off, and hush() stops every light.',
-  gain: 'on a light the level is .dim(), or .mono(v) on a colour strip. On a pattern it is .gain() or .mul().',
-  velocity: 'on a light the level is .dim(), or .mono(v) on a colour strip. On a pattern it is .velocity() or .mul().',
-  hue: "a light takes a colour: LIGHT.color('<red amber blue>') changes each bar, and LIGHT.color(mix(red, blue, sine.slow(4))) glides from one to the other.",
-  rainbow: 'on a strip it is .rainbowChase().',
+  gain: 'on a light the level is .dim(). On a pattern it is .gain() or .mul().',
+  velocity: 'on a light the level is .dim(). On a pattern it is .velocity() or .mul().',
+  hue: 'hue() is a colour, so it goes in .color(): LIGHT.color(hue(saw.slow(8))) goes round the colour wheel once in eight bars.',
+  rainbow: 'LIGHT.color(hue(saw.slow(8))) goes round the colour wheel, and on a strip .rainbowChase() sends it along the pixels.',
   rgb: 'the three numbers go straight in .color(), as in LIGHT.color(1, 0, 0.5).',
   move: 'a moving head is aimed with .pan() and .tilt(), each from 0 to 1.',
   position: 'a moving head is aimed with .pan() and .tilt(), each from 0 to 1.',
@@ -1726,10 +1723,9 @@ const MUSIC_NAMES: Record<string, string> = {
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
   cc: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
   bpm: 'setBPM(120) sets the tempo, and so does setcpm(30): 30 bars a minute.',
-  hue: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
-  hsl: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
-  hsv: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
-  rainbow: 'a rainbow along a strip is strip.rainbowChase().',
+  hsl: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
+  hsv: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
+  rainbow: 'wash.color(hue(saw.slow(8))) goes round the colour wheel, and strip.rainbowChase() sends it along a strip.',
   midin: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
   midikeys: 'gobo reads MIDI faders and program changes, not keys. A fader is midi(number), as in wash.dim(midi(1)).',
   gamepad: 'gobo does not read a gamepad. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
@@ -1892,8 +1888,7 @@ export function methodHint(
     const call = signal ? method : `${method}()`;
     const where = method in COLORS
       ? `${receiver}.color(${method})`
-      : `${receiver}.dim(${call}) on a fixture with a dimmer, or `
-        + `${receiver}.mono(${call}) on a colour strip`;
+      : `${receiver}.dim(${call})`;
     return (
       `${message}. ${method} is one of gobo's own, not something a light answers to. `
       + `It is a value, so it goes inside a setter: ${where}.`
@@ -2074,12 +2069,40 @@ const OPTIONAL_SIGNALS = [
   'per', 'perx', 'perCycle', 'sper', 'cyclesPer', 'secondsPer',
 ] as const;
 
+/**
+ * The colour wheel as a value: 0 is red, a third of the way round is green, two
+ * thirds is blue, and 1 is red again.
+ *
+ * A number gives one colour. A pattern gives a pattern of colours, for .color()
+ * or .each(), so wash.color(hue(saw.slow(8))) goes round once in eight bars and
+ * strip.each(hue(saw.slow(4))) is a rainbow travelling along a strip.
+ */
+function hue(...args: unknown[]): unknown {
+  const at = typeof args[0] === 'string' ? stringPattern(args[0], 'hue()') : args[0];
+  if (typeof at === 'number') {
+    if (!Number.isFinite(at) || Math.abs(at) > 1) {
+      throw new Error(`hue(${at}): the colour wheel goes round once from 0 to 1, so an angle is divided by 360, as in hue(120 / 360).`);
+    }
+    return hueColor(at);
+  }
+  const pattern = at as { fmap?: (f: (v: unknown) => unknown) => unknown } | null | undefined;
+  if (typeof pattern?.fmap !== 'function') {
+    throw new Error("hue(): needs a place on the colour wheel from 0 to 1, or a pattern of them, as in wash.color(hue(saw.slow(8))).");
+  }
+  return pattern.fmap((v) => {
+    const level = levelOf(v);
+    return level === null ? v : hueColor(level);
+  });
+}
+
 /** Those names with their values, filled in once Strudel has loaded. */
 const _optionalCtx: Record<string, unknown> = {};
 
 /** The names a scene may shadow: Strudel's, and what the scene registers. */
 function optionalNames(code: string): Record<string, unknown> {
   const names: Record<string, unknown> = {
+    ...MORE_COLORS,
+    hue,
     ..._optionalCtx,
     // The other spellings Strudel's editor knows.
     setCps: setcps,
@@ -2452,8 +2475,10 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
     // Inside the try and before the commit, so raised dimmers belong to the
     // same transaction: a scene that throws after this rolls them back with
     // everything else rather than leaving a rig lit by a run that failed.
+    _impliedColour.push(...raiseDimmedPixels());
     _implied.push(...raiseImpliedDimmers());
     _impliedColour.push(...raiseImpliedEmitters());
+    applyMissingDimmers();
     spreadFinePositions();
     // Last, so the grand master also scales a dimmer gobo raised for the
     // scene. Still inside the run, so it commits or rolls back with it.

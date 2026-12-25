@@ -150,6 +150,7 @@ function messageOf(fn: () => unknown): string {
 
 /** Written out rather than joined from COLOR_NAMES, so a reordered or renamed
  *  table shows up here as a failure instead of quietly rewriting the message. */
+const MORE_LIST = 'coral, peach, gold, lime, mint, teal, sky, indigo, violet, lavender, rose';
 const NAME_LIST = 'red, orange, amber, yellow, green, cyan, blue, purple, magenta, pink, white';
 
 // ─── The value layer ──────────────────────────────────────────────────────────
@@ -361,19 +362,19 @@ describe('colorFromToken', () => {
   it('lists the colours when the token is not one of them', () => {
     expect(messageOf(() => colorFromToken('puce', '.chase()'))).toBe(
       `.chase(): "puce" is not a colour. Write one of ${NAME_LIST}, ` +
-      'or a prefix that names only one of them.',
+      `${MORE_LIST}, or a hex colour like #ff6600.`,
     );
   });
 
   it('refuses an empty token', () => {
     expect(messageOf(() => colorFromToken('', '.chase()'))).toBe(
       `.chase(): "" is not a colour. Write one of ${NAME_LIST}, ` +
-      'or a prefix that names only one of them.',
+      `${MORE_LIST}, or a hex colour like #ff6600.`,
     );
     // Whitespace is trimmed to nothing, and the message quotes what was written.
     expect(messageOf(() => colorFromToken('   ', '.chase()'))).toBe(
       `.chase(): "   " is not a colour. Write one of ${NAME_LIST}, ` +
-      'or a prefix that names only one of them.',
+      `${MORE_LIST}, or a hex colour like #ff6600.`,
     );
   });
 
@@ -383,7 +384,7 @@ describe('colorFromToken', () => {
     for (const key of ['constructor', 'toString', 'valueOf', '__proto__']) {
       expect(messageOf(() => colorFromToken(key, '.chase()'))).toBe(
         `.chase(): "${key}" is not a colour. Write one of ${NAME_LIST}, ` +
-        'or a prefix that names only one of them.',
+        `${MORE_LIST}, or a hex colour like #ff6600.`,
       );
     }
   });
@@ -434,7 +435,7 @@ describe('colorPattern', () => {
   it('throws while the scene is being evaluated when a token is a typo', () => {
     expect(messageOf(() => colorPattern(fakePattern('puce'), '.color()'))).toBe(
       `.color(): "puce" is not a colour. Write one of ${NAME_LIST}, ` +
-      'or a prefix that names only one of them.',
+      `${MORE_LIST}, or a hex colour like #ff6600.`,
     );
   });
 
@@ -452,7 +453,7 @@ describe('colorPattern', () => {
       expect(errors).toHaveBeenCalledTimes(1);
       expect(errors.mock.calls[0][0]).toBe(
         `[gobo] .color(): "puce" is not a colour. Write one of ${NAME_LIST}, ` +
-        'or a prefix that names only one of them.',
+        `${MORE_LIST}, or a hex colour like #ff6600.`,
       );
     } finally {
       errors.mockRestore();
@@ -552,13 +553,13 @@ describe('readColorStops', () => {
     // A quoted string is mini-notation now, so the message no longer asks for
     // the quotes to go: it names the word and the colours there are.
     expect(messageOf(() => readColorStops(['puce'], '.chase()'))).toBe(
-      `.chase(): "puce" is not a colour. Write one of ${NAME_LIST}, or a prefix that names only one of them.`,
+      `.chase(): "puce" is not a colour. Write one of ${NAME_LIST}, ${MORE_LIST}, or a hex colour like #ff6600.`,
     );
     // This rung looks the token up in the same table, so it needs the same
     // guard: 'constructor' is a property of every object and not a colour, and
     // reading it through the prototype chain sent the wrong message of the two.
     expect(messageOf(() => readColorStops(['constructor'], '.chase()'))).toBe(
-      `.chase(): "constructor" is not a colour. Write one of ${NAME_LIST}, or a prefix that names only one of them.`,
+      `.chase(): "constructor" is not a colour. Write one of ${NAME_LIST}, ${MORE_LIST}, or a hex colour like #ff6600.`,
     );
   });
 

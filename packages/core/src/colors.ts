@@ -15,7 +15,7 @@
  */
 
 import { levelOf } from './dmx.js';
-import { stringPattern } from './string-patterns.js';
+import { isStep, stringPattern } from './string-patterns.js';
 
 /**
  * A colour, as an r/g/b mix with each component 0 to 1.
@@ -164,6 +164,37 @@ export const COLORS: Readonly<Record<string, Color>> = Object.freeze({
   white:   makeColor(1, 1, 1),
 });
 
+/**
+ * More colours, mixed to read as their name on a light rather than on a screen.
+ *
+ * Apart from the eleven above, which a scene cannot declare: these are words
+ * somebody may well have given a light or a look, so a scene may take one for
+ * itself. They have no short form either, since g is green.
+ */
+export const MORE_COLORS: Readonly<Record<string, Color>> = Object.freeze({
+  coral:    makeColor(1, 0.25, 0.15),
+  peach:    makeColor(1, 0.5, 0.25),
+  gold:     makeColor(1, 0.7, 0.05),
+  lime:     makeColor(0.6, 1, 0),
+  mint:     makeColor(0.35, 1, 0.55),
+  teal:     makeColor(0, 1, 0.55),
+  sky:      makeColor(0.2, 0.7, 1),
+  indigo:   makeColor(0.25, 0, 1),
+  violet:   makeColor(0.7, 0, 1),
+  lavender: makeColor(0.65, 0.45, 1),
+  rose:     makeColor(1, 0, 0.35),
+});
+
+/**
+ * A place on the colour wheel: 0 red, 1/3 green, 2/3 blue, and 1 red again.
+ * Past either end it goes round.
+ */
+export function hueColor(at: number): Color {
+  const turn = (at - Math.floor(at)) * 6;
+  const part = (from: number): number => clamp01(Math.abs(((turn + from) % 6) - 3) - 1);
+  return makeColor(part(0), part(4), part(2));
+}
+
 /** The predefined colour names, in the order they are documented. */
 export const COLOR_NAMES: readonly string[] = Object.freeze(Object.keys(COLORS));
 
@@ -303,7 +334,7 @@ const NOT_COLOURS: Readonly<Record<string, string | undefined>> = Object.freeze(
  */
 export function colorFromToken(token: string, what: string): Color {
   const key = token.trim().toLowerCase();
-  const exact = namedColor(key) ?? hexColor(key);
+  const exact = namedColor(key) ?? (Object.hasOwn(MORE_COLORS, key) ? MORE_COLORS[key] : hexColor(key));
   if (exact !== undefined) return exact;
   const other = NOT_COLOURS[key];
   if (other !== undefined) throw new Error(`${what}: "${token}" is not a colour here. ${other}`);
@@ -318,7 +349,7 @@ export function colorFromToken(token: string, what: string): Color {
   }
   throw new Error(
     `${what}: "${token}" is not a colour. Write one of ${COLOR_NAMES.join(', ')}, ` +
-    `or a prefix that names only one of them.`,
+    `${Object.keys(MORE_COLORS).join(', ')}, or a hex colour like #ff6600.`,
   );
 }
 
@@ -558,7 +589,9 @@ export function readColorStops(args: readonly unknown[], what: string): Color[] 
     // checked now, so a misspelt colour is an error on the run instead of a
     // dark step later. colorFromToken throws the specific message for a word
     // it cannot read, including a short form that could be two colours.
-    for (const word of first.match(/#[0-9a-z]+|[A-Za-z]+/gi) ?? []) colorFromToken(word, what);
+    const words = first.match(/#[0-9a-z]+|[a-z]+/gi) ?? [];
+    // 'x - x -' is on and off, as it is for a level.
+    if (!words.every(isStep)) for (const word of words) colorFromToken(word, what);
     const parsed = stringPattern(first, what);
     if (parsed !== null) return [colorPattern(parsed, what)];
   }

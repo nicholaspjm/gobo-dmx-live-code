@@ -188,20 +188,8 @@ describe('a method a light does not have', () => {
     }
   });
 
-  it('answers .dim on a strip with the call that works', () => {
-    const error = hint('wash.dim is not a function');
-    expect(error).toContain('.mono(');
-    // And says why it is not simply an alias, since .mono() would recolour.
-    expect(error).toContain('the colour itself');
-  });
-
-  it('gives a light with no dimmer a line that dims its colour', () => {
-    // .each() is not on a single fixture, so advice to call it there would be
-    // the next error.
-    const error = hint('par.dim is not a function');
-    expect(error).toContain('par.color(red), then group(par).each(0.5)');
-    expect(error).not.toContain('par.each(');
-    expect(hint('fixture(...).dim is not a function')).toContain('group(par).each(0.5)');
+  it('says what .dim() is for on something that is not a light', () => {
+    expect(hint('wash.dim is not a function')).toContain('the brightness of a light');
     expect(hint('par.each is not a function')).toContain('group(par).each(0.5)');
   });
 
@@ -219,7 +207,7 @@ describe('a method a light does not have', () => {
   it('sends a gobo function into a setter rather than onto a light', () => {
     const error = hint('wash.flash is not a function');
     expect(error).toContain('wash.dim(flash())');
-    expect(error).toContain('wash.mono(flash())');
+    expect(error).not.toContain('.mono(');
   });
 
   it('sends a colour to a colour setter, not a level one', () => {
@@ -249,7 +237,7 @@ describe('a method a light does not have', () => {
       GLOBALS,
     );
     expect(error).toMatch(/^line 2: /);
-    expect(error).toContain('.mono(');
+    expect(error).toContain('the brightness of a light');
   });
 });
 
@@ -288,8 +276,8 @@ describe('a misspelt name', () => {
   });
 
   it('keeps the more specific answers ahead of a spelling', () => {
-    // .dim on a strip is a real method elsewhere, and the strip answer wins.
-    expect(methodHint('wash.dim is not a function', GLOBALS, METHODS)).toContain('.mono(');
+    // .white is a real method elsewhere, and the strip answer wins.
+    expect(methodHint('wash.white is not a function', GLOBALS, METHODS)).toContain('.mono(');
   });
 });
 

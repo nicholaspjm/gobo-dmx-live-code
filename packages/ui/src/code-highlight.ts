@@ -199,27 +199,30 @@ const BARE_TOKENS = buildTable([
   // family rather than as a fixture factory.
   [patternChainMark, ['register']],
   [dmxMark,          ['ch', 'uni', 'dim', 'rgb']],
-  // `mix` and `pick` return a colour that is no single hue, which is what
+  // `mix`, `pick` and `hue` return a colour that is no single hue, which is what
   // gobo-color already means for `.color`. Both are safe in the BARE table and
   // would not be in METHOD_TOKENS: neither is a call gobo has after a dot, and
   // painting them there would colour any user method named that.
-  [colorMark,        ['mix', 'pick']],
+  [colorMark,        ['mix', 'pick', 'hue']],
   // The eleven predefined colours, each painted as the colour it names. They
   // are values rather than calls, and they are reserved in the sandbox, so a
   // scene cannot bind one: `const red = 1` is a SyntaxError, and painting the
   // name is what says so before the run does. Listed in the order of
   // COLOR_NAMES in packages/core/src/colors.ts, which is the list this must
   // match.
-  [colorRedMark,     ['red']],
-  [colorOrangeMark,  ['orange']],
-  [colorAmberMark,   ['amber']],
-  [colorYellowMark,  ['yellow']],
-  [colorGreenMark,   ['green']],
-  [colorCyanMark,    ['cyan']],
-  [colorBlueMark,    ['blue']],
-  [colorPurpleMark,  ['purple']],
+  // The names after the first in each row are the ones a scene may take for
+  // itself, painted as the nearest of the eleven. A light by that name is
+  // painted as a light: see classifyTokens.
+  [colorRedMark,     ['red', 'coral']],
+  [colorOrangeMark,  ['orange', 'peach']],
+  [colorAmberMark,   ['amber', 'gold']],
+  [colorYellowMark,  ['yellow', 'lime']],
+  [colorGreenMark,   ['green', 'mint']],
+  [colorCyanMark,    ['cyan', 'teal', 'sky']],
+  [colorBlueMark,    ['blue', 'indigo']],
+  [colorPurpleMark,  ['purple', 'violet', 'lavender']],
   [colorMagentaMark, ['magenta']],
-  [colorPinkMark,    ['pink']],
+  [colorPinkMark,    ['pink', 'rose']],
   [colorWhiteMark,   ['white']],
 ]);
 

@@ -35,9 +35,9 @@ function chans(n: number): number[] {
 }
 
 describe('.mono()', () => {
-  it('lights a par that has no dimmer, which .dim() cannot', () => {
-    const par = fixture(1, 'rgb') as unknown as { mono(v: number): void; dim?: unknown };
-    expect(typeof par.dim).toBe('undefined');   // the gap it fills
+  it('is white on a par that has no dimmer, whatever colour it had', () => {
+    const par = fixture(1, 'rgb');
+    par.color(1, 0, 0);
     par.mono(1);
     expect(chans(3)).toEqual([255, 255, 255]);
   });

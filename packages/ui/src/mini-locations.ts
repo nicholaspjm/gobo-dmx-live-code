@@ -208,7 +208,7 @@ const CHOOSERS = [
 const PATTERN_FUNCTIONS = [
   'stack', 'cat', 'seq', 'sequence', 'fastcat', 'slowcat', 'arrange', 'xfade', 'polymeter', 'pm', 'polyrhythm', 'pr',
   'smooth', 'stackLeft', 'stackRight', 'stackCenter', 'stackCentre', 'stackRepeat',
-  'ch', 'uni', 'dim', 'rgb', 'fast', 'slow', 'early', 'late', 'mul', 'add', 'sub', 'struct',
+  'ch', 'uni', 'dim', 'rgb', 'hue', 'fast', 'slow', 'early', 'late', 'mul', 'add', 'sub', 'struct',
 ];
 
 const PATTERN_CALLS = new RegExp(

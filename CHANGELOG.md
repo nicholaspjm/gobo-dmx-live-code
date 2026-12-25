@@ -10,6 +10,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - **Settings chain.** `wash.color('red').dim('1 - 1 -')` works on one line, as in
   Strudel, on fixtures, strips and groups. One setting to a line still works.
+- **`.dim()` on every light.** On an rgb par, a strip or a screen it scales the
+  colour, whether the colour comes before it or after. It was an error on a
+  light with no dimmer, and a group skipped those lights: `rig.dim(0.5)` now
+  dims all of them.
+- **`hue()`** is the colour wheel as a value: `wash.color(hue(saw.slow(8)))` goes
+  round once in eight bars, and `strip.each(hue(saw.slow(4)))` is a rainbow
+  along a strip.
+- **`'x - x -'` is on and off**, as in a drum pattern.
+- **Eleven more colour names**: coral, peach, gold, lime, mint, teal, sky,
+  indigo, violet, lavender and rose. A scene can still use those words for its
+  own lights.
 - **Follow a MIDI clock.** The lights take their tempo and beat from a DJ mixer,
   Ableton, a drum machine or a Strudel tab. Turn it on under inputs in the
   outputs panel. If the clock stops, gobo carries on at the last tempo.

@@ -469,7 +469,7 @@ export const DOCS: DocSection[] = [
         name: 'notes → levels and colours',
         signature: "note('c e g')  →  '1 0.5 0'  ·  '<red blue>'",
         description:
-          "A step is a level from 0 to 1, or a colour name where a colour is taken. A quoted string is mini-notation, as in Strudel, and - or ~ is a rest. It is a pattern wherever one is taken, .fast('<1 2>') included, and a chain can start on it: '1 - 1 -'.fadeOut(2).",
+          "A step is a level from 0 to 1, x for on, or a colour name where a colour is taken. A quoted string is mini-notation, as in Strudel, and - or ~ is a rest. It is a pattern wherever one is taken, .fast('<1 2>') included, and a chain can start on it: '1 - 1 -'.fadeOut(2).",
         example: "wash.dim('1 [1 1] - 0.5')\nwash.color('<red amber blue>')",
       },
       {
@@ -895,7 +895,7 @@ export const DOCS: DocSection[] = [
         description:
           'A hardware fader as a value. midi(74) is continuous controller 74 on channel 1, read live at query time, so the fader moves the light on the next tick rather than on the next run. Values arrive 0..127 and are handed on as 0..1. Continuous controllers only. Turn it on under inputs in the outputs panel first, where the browser asks permission once. That panel then names each controller as you move it, which is how you find out what your box sends.',
         example:
-          "const level = midi(74)\nspot.dim(level)\n\nconst hue = midi(1, { channel: 2, start: 0.5 })\nwash.red(hue)",
+          "const level = midi(74)\nspot.dim(level)\n\nconst warmth = midi(1, { channel: 2, start: 0.5 })\nwash.red(warmth)",
       },
       {
         name: 'midi clock',
@@ -1158,11 +1158,11 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'mixed rig brightness',
-        signature: 'a single-value .each()',
+        signature: 'group.dim(v) · group.each(v)',
         description:
-          "A number from .each() means brightness, and each element expresses that its own way: a fixture with a dimmer moves the dimmer and keeps its colour, and a fixture without one, a pixel bar included, scales the colour and white, amber or uv it already has. With nothing set it comes up white. A pixel does the same. So a fade across a mixed rig keeps every light's colour.",
+          "A number from .dim() or .each() means brightness, and each element expresses that its own way: a fixture with a dimmer moves the dimmer and keeps its colour, and a fixture without one, a pixel bar included, scales the colour and white, amber or uv it already has. With nothing set it comes up white. A pixel does the same. So a fade across a mixed rig keeps every light's colour.",
         example:
-          "washA.color(1, 0, 0)                 // dim-rgb par, red\ngroup(washA, bar.pixels).each(0.5)   // par half-bright, still red",
+          "washA.color(1, 0, 0)                 // dim-rgb par, red\nconst pair = group(washA, bar.pixels)\npair.dim(0.5)                       // half-bright, still red\npair.each('1 - - -')                // the same, one light after another",
       },
     ],
   },
@@ -1269,9 +1269,9 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'colours',
-        signature: 'red · orange · amber · yellow · green · cyan · blue · purple · magenta · pink · white',
+        signature: 'red · orange · amber · yellow · green · cyan · blue · purple · magenta · pink · white · coral · peach · gold · lime · mint · teal · sky · indigo · violet · lavender · rose',
         description:
-          'A colour is a value. Two ways to say one: a predefined name from this list, or a mix of three numbers from 0 to 1. Both reach every call that takes a colour. In quotes a name is mini-notation, as in Strudel, so \'red\' is red and \'<red blue>\' changes each bar; a word that is not a colour is named when the scene runs. White here is the r,g,b mix; on a fixture with a dedicated white emitter, use .full() to light every emitter. Slot names on a wheel stay quoted, because they are the manufacturer\'s labels for mechanical positions rather than colours you can mix.',
+          'A colour is a value. Two ways to say one: a predefined name from this list, or a mix of three numbers from 0 to 1. Both reach every call that takes a colour. In quotes a name is mini-notation, as in Strudel, so \'red\' is red and \'<red blue>\' changes each bar; a word that is not a colour is named when the scene runs. The names from coral on can also be used for something else in a scene, as in const gold = fixture(1, \'rgb\'). White here is the r,g,b mix; on a fixture with a dedicated white emitter, use .full() to light every emitter. Slot names on a wheel stay quoted, because they are the manufacturer\'s labels for mechanical positions rather than colours you can mix.',
         example: 'wash.pixels.chase(red)\nwash.color(1, 0.4, 0)\nwash.pixels.chase(1, 0.4, 0, { cycles: 2 })',
       },
       {
@@ -1350,7 +1350,7 @@ export const DOCS: DocSection[] = [
         name: 'colour values',
         signature: 'wash.color(red)  ·  wash.color(1, 0.4, 0)',
         description:
-          "Two ways to write a colour: one of the eleven predefined names, or three numbers from 0 to 1. A bare name is an identifier, so a misspelling is a scene error at the point you typed it rather than a light that reads dark; in quotes it is mini-notation, and a word that is not a colour is named when the scene runs. Either form is one value, and every call that takes a colour takes both, so a colour can be lifted into a const and reused.",
+          "Two ways to write a colour: a predefined name, or three numbers from 0 to 1. A bare name is an identifier, so a misspelling is a scene error at the point you typed it rather than a light that reads dark; in quotes it is mini-notation, and a word that is not a colour is named when the scene runs. Either form is one value, and every call that takes a colour takes both, so a colour can be lifted into a const and reused.",
         example:
           "wash.color(red)\nwash.color(1, 0.4, 0)\n\nconst house = amber\nwash.color(house)\nstrip.fill(house)",
       },
@@ -1371,18 +1371,18 @@ export const DOCS: DocSection[] = [
           "strip.fill(warm)                  // amber at one end, red at the other\nstrip.fill(red, blue)             // two stops\nstrip.fill(red)                   // every pixel\nstrip.fill(sine, 0, cosine)   // per component, as before",
       },
       {
-        name: '.mono · brightness on any light',
+        name: '.mono · white at any level',
         signature: 'light.mono(v)  ·  light.mono(pulse(4))',
         description:
-          'Every emitter at one level, which gives white at that brightness. Unlike .dim(), it works on any light: .dim() is a channel setter, so it exists only where the definition has a dimmer, and a bare rgb par keeps its brightness in its colour. .mono() drives whatever the light uses to make light, whether that is a master, three colours, four, or a strip of pixels. It takes a pattern, so .mono(pulse(4)) breathes.',
-        example: 'par.mono(0.5)          // half, in white\npar.mono(pulse(4))     // breathing, on a par with no dimmer\nbar.mono(0.2)          // a whole strip, evenly\nrig.mono(flicker())    // a mixed rig, together',
+          'Every emitter at one level, which gives white at that brightness. It replaces the colour; .dim() is the brightness of the colour a light already has. .mono() drives whatever the light uses to make light, whether that is a master, three colours, four, or a strip of pixels. It takes a pattern, so .mono(pulse(4)) breathes.',
+        example: 'par.mono(0.5)          // half, in white\npar.mono(pulse(4))     // breathing\nbar.mono(0.2)          // a whole strip, evenly\nrig.mono(flicker())    // a mixed rig, together',
       },
       {
         name: '.temp · white in Kelvin',
         signature: 'wash.temp(3200)',
         description:
-          'White at a colour temperature. 2000 is candlelight, 2700 a domestic lamp, 3200 tungsten, 5600 daylight, 6500 neutral, and past that it goes blue. Warmer is a smaller number. It sets what colour the white is, not how bright: that is .dim(), or a level from .each() on a light with no dimmer. .mono() after it is a plain white again, since that sets every emitter alike. It takes a pattern too. Works on a fixture, a group and a colour strip. A single-channel strip has no colour to set.',
-        example: 'wash.temp(3200)              // tungsten\nwash.temp(5600)              // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low\npar.temp(2700); group(par).each(0.4)   // the same with no dimmer\nwash.temp(sine.slow(8).range(2700, 6500))\nrig.temp(4000)               // the whole rig matched',
+          'White at a colour temperature. 2000 is candlelight, 2700 a domestic lamp, 3200 tungsten, 5600 daylight, 6500 neutral, and past that it goes blue. Warmer is a smaller number. It sets what colour the white is, not how bright: that is .dim(). .mono() after it is a plain white again, since that sets every emitter alike. It takes a pattern too. Works on a fixture, a group and a colour strip. A single-channel strip has no colour to set.',
+        example: 'wash.temp(3200)              // tungsten\nwash.temp(5600)              // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low\nwash.temp(sine.slow(8).range(2700, 6500))\nrig.temp(4000)               // the whole rig matched',
       },
       {
         name: '.solo · one light only',
@@ -1440,6 +1440,14 @@ export const DOCS: DocSection[] = [
           "wash.color(mix(red, amber, 0.3))          // mostly red\nwash.color(mix(red, blue, sine.slow(4)))  // crossfade, four bars",
       },
       {
+        name: 'hue',
+        signature: 'hue(turn)',
+        description:
+          "A place on the colour wheel: 0 is red, a third of the way round is green, two thirds is blue, and 1 is red again. An angle in degrees is divided by 360. It takes a pattern, so hue(saw.slow(8)) goes round once in eight bars, and hue(sine.slow(8).range(0.5, 0.8)) drifts between cyan and violet. It is a colour at full, so .dim() says how bright.",
+        example:
+          "wash.color(hue(0.6))                 // a blue\nwash.color(hue(saw.slow(8)))         // round the wheel, eight bars\nstrip.each(hue(saw.slow(4)))         // a rainbow along a strip",
+      },
+      {
         name: 'bands',
         signature: 'strip.pixelGrid([[…], […]]).repeat()',
         description:
@@ -1451,7 +1459,7 @@ export const DOCS: DocSection[] = [
         name: 'colour tokens',
         signature: "mini('r - g - b')",
         description:
-          'A mini string works in a colour position, so colours sequence with the same notation as levels. A token is one of the eleven names, matched in full or by any prefix that names only one colour: \'r\' is red, \'cy\' is cyan, \'ma\' is magenta. Every name but purple and pink is reachable by its first letter. \'p\' is refused because it could be either, and the message offers \'pu\' and \'pi\'. A token that is not a colour throws while the scene is evaluated, and the whole run rolls back. The exception is a token behind an alternation, where only the first cycle is checked: mini(\'<red bluu>\') passes that check, reports to the console when its cycle comes round, and reads dark on it.',
+          'A mini string works in a colour position, so colours sequence with the same notation as levels. A token is a colour name, or a hex colour like #ff6600. The first eleven names can be cut to any prefix that names only one of them: \'r\' is red, \'cy\' is cyan, \'ma\' is magenta. Each of the eleven but purple and pink is reachable by its first letter. \'p\' is refused because it could be either, and the message offers \'pu\' and \'pi\'. A token that is not a colour throws while the scene is evaluated, and the whole run rolls back. The exception is a token behind an alternation, where only the first cycle is checked: mini(\'<red bluu>\') passes that check, reports to the console when its cycle comes round, and reads dark on it.',
         example:
           "wash.color(mini('r - g - b'))\nwash.color(mini('cy ma ye'))\nstrip.fill(mini('<red blue>'))    // one colour, alternating per bar",
       },
@@ -1539,7 +1547,7 @@ export const DOCS: DocSection[] = [
         name: 'mini',
         signature: "mini('1 - 0.5 -')",
         description:
-          "Parse mini-notation into a Pattern<number>. Each space-separated token is one step; tokens split one scheduler cycle equally. Numeric tokens ('1', '0.5', '0') are levels, which gives per-step brightness. A word is not a level: on a dimmer that step stays dark and the status bar names the word. Colour names go to .color(), as in wash.color(mini('<red blue>')). Aliased as m(). Returns a regular Pattern, so .slow / .fast / .range / .glow / .flash all chain afterwards. Anywhere a level or a colour is taken, a quoted string on its own reads as mini-notation too, as in Strudel: wash.dim('1 - 1 -'), wash.color('<red blue>'). A chain can start on one, as in Strudel: wash.dim('1 0'.fast(2)), in single or double quotes.",
+          "Parse mini-notation into a Pattern<number>. Each space-separated token is one step; tokens split one scheduler cycle equally. Numeric tokens ('1', '0.5', '0') are levels, which gives per-step brightness, and an x is on, as in 'x - x -'. Any other word is not a level: on a dimmer that step stays dark and the status bar names the word. Colour names go to .color(), as in wash.color(mini('<red blue>')). Aliased as m(). Returns a regular Pattern, so .slow / .fast / .range / .glow / .flash all chain afterwards. Anywhere a level or a colour is taken, a quoted string on its own reads as mini-notation too, as in Strudel: wash.dim('1 - 1 -'), wash.color('<red blue>'). A chain can start on one, as in Strudel: wash.dim('1 0'.fast(2)), in single or double quotes.",
         example:
           "spot.dim(mini('1 - 1 -'))\nwash.red(mini('1 0.5 0 0.5'))\nstrb.strobe(m('1 - 1 -').flash())",
       },
@@ -1548,7 +1556,7 @@ export const DOCS: DocSection[] = [
         signature: "'-' or '~'",
         description:
           "A rest: nothing is written for that step. The two are interchangeable; most gobo examples use '-' for grid alignment.",
-        example: "wash.dim('1 - 1 -')      // hits on beats 1 and 3",
+        example: "wash.dim('1 - 1 -')      // hits on beats 1 and 3\nwash.dim('x - x -')      // the same, with x for on",
       },
       {
         name: 'subdivisions',

@@ -94,6 +94,28 @@ function patternTextError(source: string, err: unknown): unknown {
   return say(`${shown} has a ${found} where a step, a rest (-) or a bracket belongs`);
 }
 
+/**
+ * A parser that reads x as on.
+ *
+ * 'x - x -' is how a drum pattern is written, and on a light an x is a step at
+ * full. Only in a string whose one word is x: in '<x y>' they are names, for
+ * .pick() or cue() to look up.
+ */
+export function withSteps<A extends unknown[], T>(parse: (...args: A) => T): (...args: A) => T {
+  return (...args) => {
+    const pattern = parse(...args);
+    const words = args.flatMap((a) => (typeof a === 'string' ? a.match(/[a-z]+/gi) ?? [] : []));
+    if (words.length === 0 || !words.every(isStep)) return pattern;
+    const { fmap } = pattern as { fmap?: (f: (v: unknown) => unknown) => T };
+    return typeof fmap === 'function' ? fmap.call(pattern, (v) => (typeof v === 'string' && isStep(v) ? 1 : v)) : pattern;
+  };
+}
+
+/** Whether a word is the x of a step pattern. */
+export function isStep(word: string): boolean {
+  return word === 'x' || word === 'X';
+}
+
 /** A parser whose errors read as above. */
 export function withPatternErrors<T>(parse: (source: string, ...rest: unknown[]) => T): (source: string, ...rest: unknown[]) => T {
   return (source, ...rest) => {

@@ -346,14 +346,10 @@ describe('a level over a colour', () => {
     expect(Array.from(core.getUniverseBuffer(0).slice(0, 3))).toEqual([128, 128, 128]);
   });
 
-  it("is what the hint for .dim on a strip says to write", () => {
-    const hint = core.evalCode("const s = rgbStrip(1, 1)\ns.dim(0.5)").error ?? '';
-    expect(hint).toContain('s.color(red), then group(s).each(0.5)');
-    run("const s = rgbStrip(1, 1)\ns.color(red)\ngroup(s).each(0.5)");
+  it('is .dim() on a strip too', () => {
+    run("const s = rgbStrip(1, 1)\ns.color(red)\ns.dim(0.5)");
     core.tick(0.5);
-    const [r, g, b] = core.getUniverseBuffer(0).slice(0, 3);
-    expect(r).toBeGreaterThan(0);
-    expect(g + b).toBe(0);
+    expect(Array.from(core.getUniverseBuffer(0).slice(0, 3))).toEqual([128, 0, 0]);
   });
 
   it('is white when no colour was set', () => {

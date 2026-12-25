@@ -15,7 +15,7 @@
  * Nine labels appear twice on purpose, because each name is two things.
  * `red` is a colour value and a channel setter, and so are green, blue, white,
  * strobe and flash. The bare dim(channel, value) writes a raw DMX channel and
- * .dim() is the brightness of a fixture with a dimmer. smooth(pattern) and
+ * .dim() is the brightness of a light. smooth(pattern) and
  * .smooth() are Strudel's two spellings of one glide. pick(name) is the colour
  * wheel and .pick(list) is Strudel's choice between patterns. Both surfaces use
  * `context` to tell them apart: findHelp() at the bottom of this file picks by
@@ -329,6 +329,104 @@ export const HELP_ENTRIES: HelpEntry[] = [
     kind: 'function',
   },
 
+  {
+    label: 'hue',
+    signature: 'hue(turn | pattern)',
+    description:
+      'A place on the colour wheel: 0 is red, a third of the way round is green, two thirds is blue, and 1 is red again. '
+      + 'It is a colour at full, so .dim() says how bright.',
+    example: 'wash.color(hue(0.6))\nwash.color(hue(saw.slow(8)))   // round the wheel, eight bars\nstrip.each(hue(saw.slow(4)))   // a rainbow along a strip',
+    context: 'command',
+    kind: 'function',
+  },
+  {
+    label: 'coral',
+    signature: 'coral: Color',
+    description: 'The colour coral, as an r,g,b mix of 1, 0.25, 0.15. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(coral)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'peach',
+    signature: 'peach: Color',
+    description: 'The colour peach, as an r,g,b mix of 1, 0.5, 0.25. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(peach)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'gold',
+    signature: 'gold: Color',
+    description: 'The colour gold, as an r,g,b mix of 1, 0.7, 0.05. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(gold)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'lime',
+    signature: 'lime: Color',
+    description: 'The colour lime, as an r,g,b mix of 0.6, 1, 0. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(lime)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'mint',
+    signature: 'mint: Color',
+    description: 'The colour mint, as an r,g,b mix of 0.35, 1, 0.55. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(mint)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'teal',
+    signature: 'teal: Color',
+    description: 'The colour teal, as an r,g,b mix of 0, 1, 0.55. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(teal)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'sky',
+    signature: 'sky: Color',
+    description: 'The colour sky, as an r,g,b mix of 0.2, 0.7, 1. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(sky)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'indigo',
+    signature: 'indigo: Color',
+    description: 'The colour indigo, as an r,g,b mix of 0.25, 0, 1. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(indigo)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'violet',
+    signature: 'violet: Color',
+    description: 'The colour violet, as an r,g,b mix of 0.7, 0, 1. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(violet)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'lavender',
+    signature: 'lavender: Color',
+    description: 'The colour lavender, as an r,g,b mix of 0.65, 0.45, 1. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(lavender)',
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'rose',
+    signature: 'rose: Color',
+    description: 'The colour rose, as an r,g,b mix of 1, 0, 0.35. Written bare, or quoted as mini-notation where a pattern of colours is wanted.',
+    example: 'wash.color(rose)',
+    context: 'command',
+    kind: 'variable',
+  },
   {
     label: 'mix',
     signature: 'mix(a, b, t)',
@@ -1279,11 +1377,10 @@ rig.color(warm)             // a palette across the members of a group`,
     label: 'dim',
     signature: '.dim(value | pattern)',
     description:
-      'Brightness on a fixture that has a dimmer, as most pars and every moving head do. It is a channel setter like '
-      + '.red(), so it exists only when the definition has a channel for it. A bare rgb par has no dimmer and its brightness '
-      + 'lives in the colour, so scale the colour or use .full(). The bare dim(channel, value) is a different call: it '
-      + 'writes a raw DMX channel by number.',
-    example: 'wash.dim(0.8)\nwash.dim(sine.slow(4))\nrig.dim(0.5)      // every member that has one',
+      'The brightness of a light, whatever its colour. On a light with a dimmer it drives that; on an rgb par, a strip or '
+      + 'a screen it scales the colour, before or after the colour is set. A light with no colour yet comes up white. The '
+      + 'bare dim(channel, value) is a different call: it writes a raw DMX channel by number.',
+    example: 'wash.dim(0.8)\nwash.dim(sine.slow(4))\nrig.dim(0.5)      // every light in it',
     context: 'fixture-method',
     kind: 'method',
   },
@@ -1303,10 +1400,9 @@ rig.color(warm)             // a palette across the members of a group`,
     label: 'mono',
     signature: '.mono(value | pattern)',
     description:
-      'Sets every emitter on the light to one level, which gives white at the brightness you ask for. It works on any '
-      + 'fixture, unlike .dim(), a channel setter that exists only when the definition has that channel (a bare rgb '
-      + 'par keeps its brightness in its colour and has no dimmer). It drives a master, three colours, four, or '
-      + 'a strip of pixels, and takes a pattern like any other value. Works on a fixture, a group and a strip alike.',
+      'Sets every emitter on the light to one level, which gives white at the brightness you ask for. It replaces the '
+      + 'colour, where .dim() is the brightness of the colour a light already has. Takes a pattern like any other value. '
+      + 'Works on a fixture, a group and a strip alike.',
     example: 'par.mono(0.5)        // half, in white\npar.mono(pulse(4))   // breathing\nrig.mono(0.3)        // a whole rig, evenly',
     context: 'fixture-method',
     kind: 'method',
@@ -1317,9 +1413,9 @@ rig.color(warm)             // a palette across the members of a group`,
     description:
       'White at a colour temperature in kelvin. 2000 is candlelight, 3200 tungsten, 5600 '
       + 'daylight, 6500 neutral, and above that it goes blue; warmer means a smaller number. It sets the colour of the '
-      + 'white and leaves brightness to .dim(), or to a level from .each() on a light with no dimmer. Takes a pattern too. On a fixture, a group and a colour strip alike; '
+      + 'white and leaves brightness to .dim(). Takes a pattern too. On a fixture, a group and a colour strip alike; '
       + 'a single-channel strip has no colour to set.',
-    example: 'wash.temp(3200)      // tungsten\nwash.temp(5600)      // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low\npar.temp(2700); group(par).each(0.4)   // with no dimmer',
+    example: 'wash.temp(3200)      // tungsten\nwash.temp(5600)      // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low',
     context: 'fixture-method',
     kind: 'method',
   },

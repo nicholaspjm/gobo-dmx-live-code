@@ -27,7 +27,10 @@ import {
   claimChannels,
   markAimChannel,
   markMasterTarget,
+  hasMissingDimmer,
   levelOnColour,
+  patchAt,
+  setMissingDimmer,
   withoutOverwriteNotice,
   spreadToFine,
   clearPatchClaims,
@@ -734,6 +737,32 @@ interface FixtureActivity {
 let _fixtureActivity: FixtureActivity[] = [];
 
 /**
+ * Lights with no dimmer that .dim() was called on. See "A dimmer for a light
+ * that has none" in dmx.ts.
+ */
+interface MissingDimmer {
+  universe: number;
+  channels: readonly number[];
+  /** The ones that make white, for a light that is dimmed and never coloured. */
+  white: readonly number[];
+  name: string;
+}
+let _missingDimmers: MissingDimmer[] = [];
+
+function dimWithout(light: Omit<MissingDimmer, 'name'> & { name?: string }, value: PatternOrValue): void {
+  setMissingDimmer(light.universe, light.channels, value);
+  const patch = patchAt(light.universe, light.channels[0]);
+  _missingDimmers.push({ ...light, name: `${light.name ?? patch?.label ?? 'light'} at ${light.universe}:${patch?.start ?? light.channels[0]}` });
+}
+
+/** .full() and .mono() say how bright the whole light is, so they open a
+ *  dimmer an earlier .dim() closed, as they do on a light that has one. */
+function openMissingDimmer(universe: number, channels: readonly number[]): void {
+  if (hasMissingDimmer(universe, channels[0])) setMissingDimmer(universe, channels, 1);
+}
+
+
+/**
  * Every light this run patched, in the order it patched them.
  *
  * Kept so .solo() knows what "everything else" is. Holding the darkening call
@@ -765,6 +794,7 @@ function claim(universe: number, startChannel: number, count: number, label: str
       u !== gone.universe || channel < gone.start || channel > gone.end;
     _fixtureActivity = _fixtureActivity.filter((a) => elsewhere(a.universe, a.dimmer));
     _finePairs = _finePairs.filter((p) => elsewhere(p.universe, p.coarse));
+    _missingDimmers = _missingDimmers.filter((l) => elsewhere(l.universe, l.channels[0]));
     _patchedLights = _patchedLights.filter((l) => elsewhere(l.universe, l.startChannel));
   }
 }
@@ -830,6 +860,7 @@ export function spreadFinePositions(): void {
 export function clearFixtureActivity(): void {
   _fixtureActivity.length = 0;
   _finePairs.length = 0;
+  _missingDimmers = [];
   _patchedLights.length = 0;
   // A run re-patches everything it patches, so the claims from the last one go
   // with it. eval.ts calls this reset between runs.
@@ -945,6 +976,21 @@ export function raiseImpliedEmitters(): string[] {
     if (a.raise.length === 0) continue;
     for (const channel of a.raise) uni(a.universe, channel, 1);
     raised.push(`${a.name} at ${a.universe}:${a.dimmer}`);
+  }
+  return raised;
+}
+
+/**
+ * The same for a light whose dimmer is only in the scene. Before the other two:
+ * pixels brought up here are what says the dimmer of their fixture is wanted.
+ */
+export function raiseDimmedPixels(): string[] {
+  const raised: string[] = [];
+  for (const { universe, channels, white, name } of _missingDimmers) {
+    if (!hasMissingDimmer(universe, channels[0])) continue;
+    if (channels.some((c) => isChannelDriven(universe, c))) continue;
+    for (const channel of white) uni(universe, channel, 1);
+    raised.push(name);
   }
   return raised;
 }
@@ -1220,11 +1266,8 @@ export type FixtureInstance = {
   /**
    * Every emitter on this light at one level, whatever it is made of.
    *
-   * Works on any fixture. `.dim()` is a channel setter and exists only where
-   * the definition has that channel, so a bare rgb par (whose brightness lives
-   * in its colour) has none. This drives a master, or three colours, or four,
-   * or a strip of pixels, to the same value, and takes a pattern like anything
-   * else.
+   * That is white, in place of whatever colour it had. `.dim()` is the
+   * brightness of the colour a light already has.
    *
    * @example
    *   par.mono(0.5)          // half, in white
@@ -1237,13 +1280,12 @@ export type FixtureInstance = {
    *
    * 2000 is candlelight, 3200 tungsten, 5600 daylight, 6500 neutral; above
    * that it goes blue. Sets the colour of the white only: brightness is the
-   * dimmer, or a level over the colour on a light without one. .mono() is not
+   * .dim(). .mono() is not
    * that level: it sets every emitter alike, which is a plain white again.
    *
    * @example
    *   wash.temp(3200)                        // tungsten
    *   wash.temp(2700); wash.dim(0.4)         // a warm lamp, low
-   *   par.temp(2700); group(par).each(0.4)   // the same on a par with no dimmer
    *   wash.temp('<2700 6500>')               // warm, then cold
    */
   temp(kelvin: PatternOrValue): void;
@@ -1493,6 +1535,10 @@ function isPatternLike(v: unknown): v is PatternLike {
  */
 function driveEveryEmitter(inst: FixtureInstance, def: FixtureDef, level: PatternOrValue): number {
   let driven = 0;
+  if (level !== 0 && dimChannelsOf(def).length === 0) {
+    const { mix, others } = emitterChannels(def, inst.startChannel);
+    if (mix.length + others.length > 0) openMissingDimmer(inst.universe, [...mix, ...others]);
+  }
   const flags = flagsOf(def);
   const dimmed = flags.size > 0 && masterChannelOf(def) !== undefined;
   for (const ch of def.channels) {
@@ -1582,6 +1628,9 @@ export function fixtureCommands(def: FixtureDef): string[] {
   for (const role of stripEmitterRoles(def)) {
     if (!out.includes(`${role}(v)`)) out.push(`${role}(v)`);
   }
+  // Every light with something to dim. See .dim() in fixture().
+  if (!def.channels.some((c) => c.name === 'dim')
+    && (dimChannelsOf(def).length > 0 || (flagsOf(def).size === 0 && def.channels.some(isEmitterChannel)))) out.push('dim(v)');
   out.push('color(r,g,b)', 'mono(v)', 'temp(k)', 'full()', 'off()', 'solo()', 'set(name, v)', 'viz(kind)');
   return out;
 }
@@ -1636,7 +1685,7 @@ export function stripCommands(layout: 'rgb' | 'rgbw' | 'mono'): string[] {
   ];
   // A mono strip is levels, with no colour to name, so it gains no .color().
   if (layout !== 'mono') out.push(`color(${v})`, 'temp(k)');
-  out.push('mono(v)');
+  out.push('dim(v)', 'mono(v)');
   // Mono cells have one channel, so there is no colour to name and no rainbow
   // to chase across them.
   out.push(layout === 'mono' ? 'chase()' : 'chase(red)');
@@ -1975,13 +2024,8 @@ export function fixture(
     },
 
     mono(...v) {
-      // Brightness, on a light of any shape. .dim() is a channel setter and so
-      // exists only where the definition has that channel: a bare rgb par has
-      // no dimmer and its brightness lives in the colour, so par.dim(0.5) is
-      // "not a function" there. This drives whatever the light uses to make
-      // light (a master, three colours, four, a strip of pixels) to one level,
-      // and takes a pattern like any other value, so par.mono(pulse(4))
-      // breathes.
+      // White at a level, on a light of any shape: a master, three colours,
+      // four, a strip of pixels. .dim() keeps the colour and this replaces it.
       const level = channelValue(v, `Fixture "${def.name}".mono()`);
       if (driveEveryEmitter(inst, def, level) === 0) {
         throw new Error(
@@ -2098,6 +2142,21 @@ export function fixture(
       if (hasScalar) inst.set(role, ...args);
       for (const s of targets) (s[role] as (...a: unknown[]) => void)(...args);
     };
+  }
+
+  // .dim() on a light that calls its dimmer something else, and on one that
+  // has none, where the level goes on the colour. A CMY head with no dimmer is
+  // left out: its flags darken it by closing.
+  if (inst.dim === undefined) {
+    const dimmers = dimChannelsOf(def);
+    const { mix, others } = emitterChannels(def, startChannel);
+    const channels = [...mix, ...others];
+    if (dimmers.length > 0) {
+      inst.dim = (...args: [(PatternOrValue | string)?]): void => { for (const name of dimmers) inst.set(name, ...args); };
+    } else if (channels.length > 0 && flagsOf(def).size === 0) {
+      const light = { universe, channels, white: mix.length > 0 ? mix : others, name: def.name };
+      inst.dim = (...args: [PatternOrValue?]): void => dimWithout(light, channelValue(args, '.dim()'));
+    }
   }
 
   // ── Register with the sim panel ──
@@ -2430,6 +2489,8 @@ export interface StripInstance {
 
   /** Every emitter on this strip at full, the dedicated white included. */
   full(): void;
+  /** Brightness, over whatever colour the strip has. Omit the value for full. */
+  dim(...v: [PatternOrValue?]): void;
 
   /**
    * Every pixel at one level: white, as bright as asked for. The same word a
@@ -2590,6 +2651,9 @@ export function rgbStrip(
     );
   }
 
+  /** Every channel of the strip, for .dim(). */
+  const lamps = Array.from({ length: channelCount }, (_, i) => startChannel + i);
+
   const inst: StripInstance = {
     universe,
     startChannel,
@@ -2669,13 +2733,19 @@ export function rgbStrip(
       withoutOverwriteNotice(() => { inst.fill(0, 0, 0); });
     },
 
+    dim(...v) {
+      dimWithout({ universe, channels: lamps, white: lamps }, channelValue(v, '.dim()'));
+    },
+
     full() {
+      openMissingDimmer(universe, lamps);
       // The same rule .full() follows on a fixture: every emitter up, the
       // dedicated white included.
       inst.fill(1, 1, 1);
     },
 
     mono(...v) {
+      openMissingDimmer(universe, lamps);
       // Every emitter at one level: white, at whatever brightness was asked
       // for, the dedicated white included where there is one.
       const level = channelValue(v, '.mono()');
@@ -2858,6 +2928,8 @@ export interface MonoStripInstance {
 
   /** Every emitter on this strip at full, the dedicated white included. */
   full(): void;
+  /** Brightness, over whatever colour the strip has. Omit the value for full. */
+  dim(...v: [PatternOrValue?]): void;
 
   /**
    * Every cell at one level. A single-channel strip has no colour, so this is
@@ -2932,6 +3004,9 @@ export function monoStrip(
 
   const set = (i: number, v: PatternOrValue): void => uni(universe, startChannel + i, v);
 
+  /** Every channel of the strip, for .dim(). */
+  const lamps = Array.from({ length: channelCount }, (_, i) => startChannel + i);
+
   const inst: MonoStripInstance = {
     universe,
     startChannel,
@@ -2945,13 +3020,19 @@ export function monoStrip(
       withoutOverwriteNotice(() => { inst.fill(0); });
     },
 
+    dim(...v) {
+      dimWithout({ universe, channels: lamps, white: lamps }, channelValue(v, '.dim()'));
+    },
+
     full() {
+      openMissingDimmer(universe, lamps);
       // The same rule .full() follows on a fixture: every emitter up, the
       // dedicated white included.
       inst.fill(1);
     },
 
     mono(...v) {
+      openMissingDimmer(universe, lamps);
       // A mono strip is one level per cell, so this is fill() under the word
       // every other light answers to.
       inst.fill(...(v as [PatternOrValue?]));
@@ -3156,6 +3237,8 @@ export interface RgbwStripInstance {
 
   /** Every emitter on this strip at full, the dedicated white included. */
   full(): void;
+  /** Brightness, over whatever colour the strip has. Omit the value for full. */
+  dim(...v: [PatternOrValue?]): void;
 
   /**
    * Every pixel at one level: white, as bright as asked for. The same word a
@@ -3319,6 +3402,9 @@ export function rgbwStrip(
     );
   }
 
+  /** Every channel of the strip, for .dim(). */
+  const lamps = Array.from({ length: channelCount }, (_, i) => startChannel + i);
+
   const inst: RgbwStripInstance = {
     universe,
     startChannel,
@@ -3405,13 +3491,19 @@ export function rgbwStrip(
       withoutOverwriteNotice(() => { inst.fill(0, 0, 0, 0); });
     },
 
+    dim(...v) {
+      dimWithout({ universe, channels: lamps, white: lamps.filter((_, i) => i % 4 < 3) }, channelValue(v, '.dim()'));
+    },
+
     full() {
+      openMissingDimmer(universe, lamps);
       // The same rule .full() follows on a fixture: every emitter up, the
       // dedicated white included.
       inst.fill(1, 1, 1, 1);
     },
 
     mono(...v) {
+      openMissingDimmer(universe, lamps);
       // Every emitter at one level: white, at whatever brightness was asked
       // for, the dedicated white included where there is one.
       const level = channelValue(v, '.mono()');
@@ -3641,9 +3733,10 @@ function pixelCell(
   // role that fits it is white, so a group asking for red skips it instead of
   // lighting it a colour it cannot produce.
   if (stride === 1) {
-    const roles = new Set(['white']);
+    const roles = new Set(['white', 'dim']);
     const set = (role: string, value: PatternOrValue): void => {
       if (role === 'white') uni(universe, base, value);
+      if (role === 'dim') dimWithout({ universe, channels: [base], white: [base] }, value);
     };
     return {
       roles,
@@ -3654,12 +3747,18 @@ function pixelCell(
         uni(universe, base, value);
       },
       all(level) {
+        if (level !== 0) openMissingDimmer(universe, [base]);
         uni(universe, base, level);
       },
     };
   }
-  const roles = new Set(COLOUR_ROLES.slice(0, stride === 4 ? 4 : 3));
+  const channels = Array.from({ length: stride }, (_, i) => base + i);
+  const roles = new Set<string>([...COLOUR_ROLES.slice(0, stride === 4 ? 4 : 3), 'dim']);
   const set = (role: string, value: PatternOrValue): void => {
+    if (role === 'dim') {
+      dimWithout({ universe, channels, white: channels.slice(0, 3) }, value);
+      return;
+    }
     const offset = COLOUR_ROLES.indexOf(role as (typeof COLOUR_ROLES)[number]);
     if (offset < 0 || offset >= stride) return;
     uni(universe, base + offset, value);
@@ -3672,13 +3771,13 @@ function pixelCell(
     all(level) {
       // Every channel in the stride, the dedicated white included: this is
       // blackout or a flat level, not a colour mix, so nothing is held back.
+      if (level !== 0) openMissingDimmer(universe, channels);
       for (let i = 0; i < stride; i++) uni(universe, base + i, level);
     },
     level(value) {
       // Matches what strip.each() does with a single value: a colour
       // already set is scaled, and otherwise R = G = B with a white channel
       // held off so it does not wash out the mix.
-      const channels = stride === 4 ? [base, base + 1, base + 2, base + 3] : [base, base + 1, base + 2];
       levelOnColour(universe, channels, value, 3);
     },
   };
@@ -3717,7 +3816,7 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
   const roles = new Set(scalars);
   for (const role of byRole.keys()) roles.add(role);
   // Under the canonical name as well as its own, so group.off() finds it.
-  if (dims.length > 0) roles.add('dim');
+  if (typeof inst.dim === 'function') roles.add('dim');
   for (const s of strips) {
     roles.add('red');
     roles.add('green');
@@ -3729,8 +3828,11 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
     if (scalars.has(role)) inst.set(role, value);
     // 'dim' reaches a master called intensity or dimmer too, skipping the
     // channel already written by the line above.
+    // Once for the whole light, pixels included.
     if (role === 'dim') {
+      if (dims.length === 0) (inst.dim as (v: PatternOrValue) => void)(value);
       for (const name of dims) if (name !== role) inst.set(name, value);
+      return;
     }
     // A channel that carries the role under another spelling. Skipped when the
     // two are the same word, which the line above has already written.

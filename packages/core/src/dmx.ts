@@ -303,14 +303,24 @@ function levelAt(v: PatternOrValue, begin: number, end: number): number {
 
 /** `held` scaled by `level`, keeping the level's haps so its tokens still light up. */
 export function scaledBy(held: PatternOrValue, level: PatternOrValue): PatternOrValue {
-  if (typeof held === 'number' && typeof level === 'number') return levelAt(held, 0, 0) * levelAt(level, 0, 0);
+  if (typeof level === 'number') {
+    const by = levelAt(level, 0, 0);
+    if (typeof held === 'number') return levelAt(held, 0, 0) * by;
+    // The colour's own haps are kept, so its tokens still light up.
+    return {
+      queryArc: (begin: number, end: number) => queryOnce(held, begin, end).map((h) => {
+        const l = levelOf(h.value);
+        return l === null ? h : { ...h, value: l * by };
+      }),
+    };
+  }
   return {
     queryArc(begin: number, end: number) {
       const colour = levelAt(held, begin, end);
-      if (typeof level === 'number') return [{ value: colour * levelAt(level, begin, end) }];
       return queryOnce(level, begin, end).map((h) => {
         const l = levelOf(h.value);
-        return { ...h, value: l === null ? 0 : l * colour };
+        // Not a level: left as it is, so the frame reports it as it would on a dimmer.
+        return l === null ? h : { ...h, value: l * colour };
       });
     },
   };
@@ -410,6 +420,47 @@ export function levelOnColour(
   });
 }
 
+// ─── A dimmer for a light that has none ──────────────────────────────────────
+//
+// .dim() on a light whose brightness lives in its colour has no channel to go
+// to. It is kept beside the light's own channels, on a universe no rig has, as
+// the dimmer the light would have had, so everything that holds for a channel
+// holds for it: the last write wins, a look has its own, a failed run takes it
+// back. The end of the run multiplies it into the colour, which is why it does
+// not matter whether the colour was set before or after it.
+
+const DIMMERS = 1_000_000;
+
+/** Put a level on the dimmer these channels do not have. */
+export function setMissingDimmer(universe: number, channels: readonly number[], value: PatternOrValue): void {
+  for (const c of channels) uni(universe + DIMMERS, c, value);
+}
+
+/** Whether .dim() has set one here. */
+export function hasMissingDimmer(universe: number, channel: number): boolean {
+  return isChannelDriven(universe + DIMMERS, channel);
+}
+
+/** What a channel reads as in a look that does not set it: a dimmer that is
+ *  not there is open, and anything else is off. */
+export function unsetLevel(universe: number): number {
+  return universe >= DIMMERS ? 1 : 0;
+}
+
+/** Multiply those levels into the colours, once everything has been set. */
+export function applyMissingDimmers(): void {
+  const target = writeTarget();
+  for (const [k, def] of [...target]) {
+    if (def.universe < DIMMERS) continue;
+    target.delete(k);
+    const universe = def.universe - DIMMERS;
+    const lamp = target.get(key(universe, def.channel));
+    // Full leaves the colour as it was written.
+    if (lamp === undefined || def.value === 1) continue;
+    target.set(key(universe, def.channel), { ...lamp, value: scaledBy(lamp.value, def.value) });
+  }
+}
+
 // ─── Channels set more than once ─────────────────────────────────────────────
 //
 // A scene is imperative, so two calls to one channel are an assignment
@@ -445,6 +496,7 @@ export function withoutOverwriteNotice(write: () => void): void {
 }
 
 function noteOverwrite(universe: number, channel: number): void {
+  if (universe >= DIMMERS) universe -= DIMMERS;
   const k = key(universe, channel);
   const held = _overwritten.get(k);
   if (held) held.times++;

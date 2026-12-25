@@ -146,7 +146,7 @@ describe('a step that is not a level', () => {
   it('is reported when it is a colour, a list or a word', () => {
     expect(failure("'0 1'.palette([red, blue])")).toContain('.color()');
     expect(failure("'1:0.5'")).toContain('1:0.5 in a pattern is a list');
-    expect(failure("'1 x'.fadeOut(1)")).toContain('"x" in a pattern is not a level');
+    expect(failure("'1 on'.fadeOut(1)")).toContain('"on" in a pattern is not a level');
   });
 
   it('says nothing about a level that carries other fields', () => {
@@ -652,7 +652,7 @@ describe('what people type for a colour', () => {
     expect(errorOf(`${W}w.color('warm')`)).toContain('.temp(2700)');
     expect(errorOf(`${W}w.color('rgb(255, 0, 0)')`)).toContain('.color(1, 0.4, 0)');
     expect(errorOf(`${W}w.color(rgb(1, 0, 0))`)).toContain('the address comes first');
-    expect(errorOf(`${W}w.color('red').hue(0.5)`)).toContain('w.color(mix(red, blue');
+    expect(errorOf(`${W}w.color('red').hue(0.5)`)).toContain('w.color(hue(saw.slow(8)))');
   });
 });
 

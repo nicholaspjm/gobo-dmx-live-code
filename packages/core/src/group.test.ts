@@ -181,19 +181,19 @@ describe('cases that cannot work say so', () => {
     // Skipping members that lack a role is what makes one line portable. A
     // role NOTHING has is a different thing: it would be a silent no-op, the
     // exact failure this pass exists to remove.
-    expect(() => group(fixture(1, 'rgb'), rgbStrip(20, 2)).dim(0.5)).toThrow(
-      /no member of this group has a "dim" channel/,
+    expect(() => group(fixture(1, 'rgb'), rgbStrip(20, 2)).white(0.5)).toThrow(
+      /no member of this group has a "white" channel/,
     );
   });
 
   it('lists what the group does have', () => {
-    expect(() => group(fixture(1, 'rgb')).dim(0.5)).toThrow(/blue, green, red/);
+    expect(() => group(fixture(1, 'rgb')).white(0.5)).toThrow(/blue, dim, green, red/);
   });
 
   it('still applies a role that only some members have', () => {
     const withDim = fixture(1, 'dim-rgb');
-    group(withDim, rgbStrip(20, 2)).dim(0.5);
-    expect(read(1, 4)).toEqual([128, 0, 0, 0]);
+    group(withDim, fixture(20, 'dim')).red(0.5);
+    expect(read(1, 4)).toEqual([0, 128, 0, 0]);
     expect(read(20, 25)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
