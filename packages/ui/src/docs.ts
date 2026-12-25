@@ -10,6 +10,7 @@
 
 import { EXAMPLES } from './examples.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
+import { canTry } from './try-example.js';
 
 /** Raised by a docs link that opens another panel page; main.ts opens it. */
 export const OPEN_PANEL_EVENT = 'gobo:open-panel';
@@ -2106,15 +2107,22 @@ function linkRow(e: DocEntry, section?: DocSection): string | null {
     </button>`;
 }
 
+/** An example, with a button to put it in the scene where it can go in one. */
+function renderExample(e: DocEntry): string {
+  if (!e.example) return '';
+  const button = canTry(e.example)
+    ? '<button type="button" class="doc-try" title="Add this to the scene, with any lights it needs. Ctrl+Enter runs it.">add to scene</button>'
+    : '';
+  return `<pre class="doc-example">${escapeHtml(e.example)}</pre>${button}`;
+}
+
 function renderSection(sec: DocSection): string {
   const blurb = sec.blurb ? `<p class="doc-blurb">${escapeHtml(sec.blurb)}</p>` : '';
   const entries = sec.entries
     .map((e) => {
       const link = linkRow(e);
       if (link) return link;
-      const example = e.example
-        ? `<pre class="doc-example">${escapeHtml(e.example)}</pre>`
-        : '';
+      const example = renderExample(e);
       // data-search holds a lowercased bag of all searchable text for this entry
       const searchBag = [e.name, e.signature, e.description, e.example ?? '']
         .join(' ')
@@ -2260,9 +2268,7 @@ function scoreEntry(
 function renderResultEntry(entry: DocEntry, section: DocSection): string {
   const link = linkRow(entry, section);
   if (link) return link;
-  const example = entry.example
-    ? `<pre class="doc-example">${escapeHtml(entry.example)}</pre>`
-    : '';
+  const example = renderExample(entry);
   const desc = entry.description
     ? `<div class="doc-desc">${escapeHtml(entry.description)}</div>`
     : '';
@@ -2445,6 +2451,12 @@ export function renderDocs(body: HTMLElement): void {
     const id = btn.dataset.loadExample;
     if (!id) return;
     body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
+  });
+
+  body.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLElement>('.doc-try');
+    const code = btn?.previousElementSibling?.textContent;
+    if (code) body.dispatchEvent(new CustomEvent('gobo:try-example', { detail: code, bubbles: true }));
   });
 
   // Welcome-page link rows. Delegate on the body since they're rebuilt

@@ -172,6 +172,9 @@ setBPM(120)           // one cycle = one bar = 4 beats
 const wash  = fixture(1, 'rgbw').viz('color')     // uni 0 · ch 1-4
 const strb  = fixture(5, 'strobe').viz('meter')   // ch 5-6
 const strip = rgbStrip(7, 10).viz('strip')        // ch 7-36, 3 per pixel
+const lamp  = fixture(37, 'rgbw').viz('color')    // ch 37-40
+const glow  = fixture(41, 'rgbw').viz('color')    // ch 41-44
+const spot  = fixture(45, 'rgbw')                 // ch 45-48
 
 // any layout · 'pixels' below is a nested RGBW strip
 defineFixture('four-color-bar', {
@@ -219,25 +222,25 @@ strb.strobe(mini(\`
 \`).slow(2).flash())
 
 // ── waveforms · sine cosine square saw rand, chained left to right ─
-// swap one of these in for the two strip lines below
-// strip.red(sine.slow(4).segment(8))               // stepped
-// strip.red(sine.slow(8).rangex(0.01, 1))          // a fade the eye sees evenly
-// strip.red(sine.slow(4).range(1, 0))              // inverted
-// strip.red(sine.slow(2).mask('1 1 - -'))          // gated, keeps running
-// strip.red(sine.slow(4).struct('1 - 1 -'))        // rhythm from elsewhere
-// strip.red(sine.mul('1 0.25'))                    // one pattern scales another
-// strip.red('1 0.6 0.3 0'.iter(4))                 // rotates a step each bar
-// strip.red('1 0.6 0.3 0'.palindrome())            // there and back
-// strip.red('1 0.6 0.3 0'.linger(0.25))            // stutter on beat one
-// strip.red('1 - 1 -'.every(4, fast(2)))           // doubles every 4th bar
-// strip.red('1 1 1 1'.chunk(4, mul(0.2)))          // dip travels across
-// strip.red('1 0.5'.ply('<1 2 4 8>'))              // subdivides per bar
-// strip.red('1*8'.swingBy(1/3, 2))                 // stops marching
+lamp.red(sine.slow(4))
+// lamp.red(sine.slow(4).segment(8))               // stepped
+// lamp.red(sine.slow(8).rangex(0.01, 1))          // a fade the eye sees evenly
+// lamp.red(sine.slow(4).range(1, 0))              // inverted
+// lamp.red(sine.slow(2).mask('1 1 - -'))          // gated, keeps running
+// lamp.red(sine.slow(4).struct('1 - 1 -'))        // rhythm from elsewhere
+// lamp.red(sine.mul('1 0.25'))                    // one pattern scales another
+// lamp.red('1 0.6 0.3 0'.iter(4))                 // rotates a step each bar
+// lamp.red('1 0.6 0.3 0'.palindrome())            // there and back
+// lamp.red('1 0.6 0.3 0'.linger(0.25))            // stutter on beat one
+// lamp.red('1 - 1 -'.every(4, fast(2)))           // doubles every 4th bar
+// lamp.red('1 1 1 1'.chunk(4, mul(0.2)))          // dip travels across
+// lamp.red('1 0.5'.ply('<1 2 4 8>'))              // subdivides per bar
+// lamp.red('1*8'.swingBy(1/3, 2))                 // stops marching
 
 // ── fades · every step comes up, settles and goes out ──────────────
-// strip.red('1 - 1 -'.fadeIn(0.5))                 // swells in
-// strip.red('1 - - -'.fadeOut(2))                  // glows after the hit
-// strip.red('1 1 1 1'.settle(0.25))                // a flash per beat
+glow.blue('1 - - -'.fadeOut(2))                     // glows after the hit
+// glow.blue('1 - 1 -'.fadeIn(0.5))                 // swells in
+// glow.blue('1 1 1 1'.settle(0.25))                // a flash per beat
 
 // ── per-pixel · .each(pattern): every pixel runs it, a step later ───
 strip.color(blue)
@@ -265,9 +268,10 @@ bar.direction(sine.slow(8)); bar.speed(0.6)       // sweep
 // bar.direction(saw.slow(6)); bar.speed(0.8)     // spin
 
 // ── looks · a named block; alt+1 / alt+2 or the chips pick one ─────
-// swap these in for the wash lines at the top, where the patterns set the colour
-// verse: { wash.color(blue) }
-// chorus: { wash.color(red) }
+spot.color(amber)
+// or take that line out and give spot two looks
+// verse: { spot.color(blue) }
+// chorus: { spot.color(red) }
 // cue(verse, chorus)
 // bar.speed(0)                                   // freeze
 `,

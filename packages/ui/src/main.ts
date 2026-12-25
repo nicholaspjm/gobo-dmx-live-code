@@ -56,6 +56,7 @@ import {
   onUsbStatusChange,
   restoreLibraryFixtures,
   getSimFixtures,
+  findFixtureDef,
   getScreens,
   readScreen,
   type ScreenPanel,
@@ -108,6 +109,7 @@ import { locateSyntaxError } from './syntax-line.js';
 import { lightNamesByAddress } from './declared-lights.js';
 import { mountAppUpdate } from './app-update.js';
 import { patchInsertLine } from './patch-builder.js';
+import { planTry } from './try-example.js';
 import {
   mountOutputsPanel,
   connectionSummary,
@@ -1883,6 +1885,36 @@ function insertPatch(code: string, summary: string): void {
   setStatus('', `added ${summary} · ctrl+enter to run`);
 }
 
+/**
+ * Add a docs example to the end of the scene, and a light for each one it
+ * needs under those already there. It is one edit, so one undo takes it out.
+ */
+function tryExample(example: string): void {
+  const doc = editorView.state.doc;
+  const text = doc.toString();
+  const plan = planTry(example, text, (id) => findFixtureDef(id)?.channelCount);
+  if (!plan.ok) {
+    setStatus('error', plan.error);
+    return;
+  }
+  const line = patchInsertLine(text);
+  const atEnd = line >= doc.lines;
+  const changes = [];
+  if (plan.patch !== '' && !atEnd) {
+    changes.push({ from: doc.line(line + 1).from, insert: `${plan.patch}\n` });
+  }
+  const gap = doc.length === 0 ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+  const tail = plan.patch !== '' && atEnd ? `${plan.patch}\n\n` : '';
+  changes.push({ from: doc.length, insert: `${gap}${tail}${plan.code}\n` });
+  const end = doc.length + changes.reduce((n, c) => n + c.insert.length, 0) - 1;
+  editorView.dispatch({
+    changes,
+    selection: { anchor: end - plan.code.length, head: end },
+    scrollIntoView: true,
+  });
+  setStatus('', 'example added to the scene · ctrl+enter to run');
+}
+
 // ─── Replacing the buffer ────────────────────────────────────────────────────
 
 /** Replace the editor's document, cursor back at the top. */
@@ -2256,6 +2288,10 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
     return;
   }
   loadExample(ex);
+});
+
+docsBodyEl.addEventListener('gobo:try-example', (ev) => {
+  tryExample((ev as CustomEvent<string>).detail);
 });
 
 const libraryPanel = mountLibraryPanel({

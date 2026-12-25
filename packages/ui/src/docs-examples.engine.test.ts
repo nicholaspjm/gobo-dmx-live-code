@@ -15,6 +15,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 
 import { DOCS } from './docs.js';
 import { HELP_ENTRIES } from './help-data.js';
+import { canTry, planTry } from './try-example.js';
 
 const inert: unknown = new Proxy(function () {}, {
   get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : inert),
@@ -141,6 +142,51 @@ function moves(): boolean {
 
 /** A setter handed a quoted rhythm: more than one step, or a repeat. */
 const RHYTHM = /\.\w+\((?:mini\(|m\()?(['"`])[^'"`]*(?:[^\s'"`]\s+[^\s'"`]|\*|\()[^'"`]*\1/;
+
+describe('add to scene', () => {
+  const channelsOf = (id: string) => core.findFixtureDef(id)?.channelCount;
+  const scene = "const wash = fixture(1, 'dim-rgbw')\nconst par1 = fixture(6, 'dim-rgbw')\nwash.red('1 0')\n";
+
+  function added(example: string, doc: string): string | null {
+    const plan = planTry(example, doc, channelsOf);
+    return plan.ok ? `${doc}\n${plan.patch}\n${plan.code}\n` : null;
+  }
+
+  function runs(code: string): string | undefined {
+    core.clearDefs();
+    for (const f of library) core.defineFixture(f.id, f.def);
+    return core.evalCode(code).error;
+  }
+
+  const tryable = DOCS.flatMap((s) => s.entries).filter((e) => e.example !== undefined && canTry(e.example));
+
+  it('covers most of the examples that name a light', () => {
+    expect(tryable.length).toBeGreaterThan(100);
+  });
+
+  it('every example with the button runs from an empty scene', () => {
+    const broken = tryable
+      .map((e) => ({ name: e.name, code: added(e.example!, '')!, error: runs(added(e.example!, '')!) }))
+      .filter((e) => e.error);
+    expect(broken.map((e) => `${e.name}\n${e.code}\n    ${e.error}`)).toEqual([]);
+  });
+
+  it('patches clear of the lights already in the scene, and keeps their names', () => {
+    const code = added('pars.dim(1)', scene)!;
+    expect(code).toContain("const par2 = fixture(11, 'dim-rgbw')");
+    expect(code).toContain('const pars = group(par2, par3, par4, par5)');
+    expect(code.match(/const par1 /g)).toHaveLength(1);
+    expect(runs(code)).toBeUndefined();
+  });
+
+  it('moves a light the example patches itself', () => {
+    expect(added("const lamp = fixture(1, 'rgb')\nlamp.red(1)", scene)).toContain("const lamp = fixture(11, 'rgb')");
+  });
+
+  it('says so when the example would declare a name twice', () => {
+    expect(planTry("const wash = rgbStrip(1, 8)", scene, channelsOf)).toMatchObject({ ok: false });
+  });
+});
 
 describe('the examples in the docs and the help', () => {
   it('all run, on a rig that has the lights they name', () => {

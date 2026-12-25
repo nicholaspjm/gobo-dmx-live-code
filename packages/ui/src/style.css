@@ -2027,6 +2027,19 @@ button:focus-visible,
   font-family: inherit;
 }
 
+.doc-try {
+  display: block;
+  margin: 2px 0 0 auto;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.doc-try:hover, .doc-try:focus-visible { color: var(--accent2); }
+
 /* ─── Fixture provenance tags ──────────────────────────────────────
    Where a fixture came from, on every row that shows one. Defined
    out here rather than inside the library panel's block because the
