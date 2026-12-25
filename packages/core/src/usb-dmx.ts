@@ -49,11 +49,11 @@ function serialApi(): SerialLike | null {
 /**
  * Which universe goes out the interface, when the scene chose one.
  *
- * A DMX line carries one universe, so something has to choose it. A fixed
- * universe 0 does not work: `fixture()` patches into 0, but `ch()`, `dim()` and
- * `rgb()` write universe 1, so scenes written the way the README writes them
- * would send the interface zeros while the on-screen strip (which follows the
- * lowest active universe) animated normally.
+ * A DMX line carries one universe, so something has to choose it. Every call,
+ * `fixture()`, `ch()`, `dim()` and `rgb()` alike, writes universe 0 unless it
+ * names another. A fixed 0 would still send zeros for a scene that puts
+ * everything on uni(1), while the on-screen strip (which follows the lowest
+ * active universe) animated normally.
  *
  * null means "whichever universe the scene is driving", resolved by the
  * caller, so a scene that never mentions a universe still works.

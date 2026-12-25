@@ -1,12 +1,10 @@
 /**
  * Which universe leaves the USB box.
  *
- * A DMX line carries one universe, and the send sites named 0 unconditionally.
- * That is the universe `fixture()` patches into, so a scene built from fixtures
- * worked. `ch()`, `dim()` and `rgb()` write universe 1, so a scene written the
- * way the README writes them handed the interface 512 zeros — and said nothing,
- * because the on-screen level strip follows the universe the scene is really
- * driving rather than the one on the wire. Lit display, dark rig.
+ * A DMX line carries one universe. Every call writes universe 0 unless it names
+ * another, so sending a fixed 0 hands the interface 512 zeros for a scene that
+ * lives on uni(1), and says nothing, because the on-screen level strip follows
+ * the universe the scene drives. Lit display, dark rig.
  *
  * These pin the selection itself. Resolving it against the active universes is
  * the UI's job and lives in main.ts.
