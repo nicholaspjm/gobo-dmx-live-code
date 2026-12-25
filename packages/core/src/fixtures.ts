@@ -2643,9 +2643,9 @@ export function rgbStrip(
       // under a different fill mode.
       applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'none');
       return {
-        repeat: () => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'repeat'),
-        hold:   () => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'hold'),
-        mirror: () => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'mirror'),
+        repeat: () => withoutOverwriteNotice(() => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'repeat')),
+        hold:   () => withoutOverwriteNotice(() => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'hold')),
+        mirror: () => withoutOverwriteNotice(() => applyPixelGrid(values, 3, pixelCount, startChannel, universe, 'mirror')),
       };
     },
 
@@ -3388,9 +3388,9 @@ export function rgbwStrip(
     pixelGrid(values) {
       applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'none');
       return {
-        repeat: () => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'repeat'),
-        hold:   () => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'hold'),
-        mirror: () => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'mirror'),
+        repeat: () => withoutOverwriteNotice(() => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'repeat')),
+        hold:   () => withoutOverwriteNotice(() => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'hold')),
+        mirror: () => withoutOverwriteNotice(() => applyPixelGrid(values, 4, pixelCount, startChannel, universe, 'mirror')),
       };
     },
 
@@ -4311,8 +4311,13 @@ function chaseWithHandle(
   opts: ChaseOptions,
 ): ChaseHandle {
   chaseImpl(strip, stops, opts);
-  const next = (change: ChaseOptions): ChaseHandle =>
-    chaseWithHandle(strip, stops, { ...opts, ...change });
+  // The chain is one chase being described, so writing it again is not two
+  // looks colliding.
+  const next = (change: ChaseOptions): ChaseHandle => {
+    let handle!: ChaseHandle;
+    withoutOverwriteNotice(() => { handle = chaseWithHandle(strip, stops, { ...opts, ...change }); });
+    return handle;
+  };
   return {
     slow: (n) => next({ cycles: (opts.cycles ?? 4) * n }),
     fast: (n) => next({ cycles: (opts.cycles ?? 4) / n }),

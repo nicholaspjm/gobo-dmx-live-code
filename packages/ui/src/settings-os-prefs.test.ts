@@ -55,3 +55,9 @@ describe('the operating system as the starting point', () => {
     expect(stored['gobo-settings-v1']).toBeUndefined();
   });
 });
+
+describe('with nothing chosen yet', () => {
+  it('stop blacks out', async () => {
+    expect((await settings()).stopAction).toBe('blackout');
+  });
+});

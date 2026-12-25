@@ -12,7 +12,7 @@
  * green status bar over the top.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import {
   uni,
   beginStaging,
@@ -23,6 +23,12 @@ import {
   getOverwrittenChannels,
   patchAt,
 } from './dmx.js';
+import { rgbStrip, rgbwStrip } from './fixtures.js';
+import { COLORS } from './colors.js';
+import { initStrudel } from './eval.js';
+
+// .chase() needs the engine's sine.
+beforeAll(async () => { await initStrudel(); }, 30_000);
 
 beforeEach(() => {
   clearDefs();
@@ -109,5 +115,27 @@ describe('naming the light on a channel', () => {
     claimChannels(1, 5, 4, 'wash');
     expect(patchAt(1, 9)).toBeNull();
     expect(patchAt(2, 5)).toBeNull();
+  });
+});
+
+describe('a chain that writes the same pixels again', () => {
+  const rows = [[1, 0, 0], [0, 0, 1]];
+
+  it.each([
+    ['.chase().down()', () => { rgbStrip(1, 48, 0, { columns: 12 }).chase([COLORS.blue, COLORS.cyan]).down(); }],
+    ['.chase().reverse().width()', () => { rgbStrip(1, 8).chase(COLORS.red).reverse().width(0.2); }],
+    ['.pixelGrid().repeat()', () => { rgbStrip(1, 8).pixelGrid(rows).repeat(); }],
+    ['.pixelGrid().hold()', () => { rgbStrip(1, 8).pixelGrid(rows).hold(); }],
+    ['.pixelGrid().mirror() on rgbw', () => { rgbwStrip(1, 8).pixelGrid(rows).mirror(); }],
+  ])('%s is one look, not two', (_name, write) => {
+    write();
+    expect(collisions()).toEqual([]);
+  });
+
+  it('a second chase on the strip is still reported', () => {
+    const strip = rgbStrip(1, 8);
+    strip.chase(COLORS.red).reverse();
+    strip.fill(COLORS.blue);
+    expect(collisions().length).toBeGreaterThan(0);
   });
 });
