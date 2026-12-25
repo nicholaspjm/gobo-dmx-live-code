@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { THEME_LIST, THEME_GROUPS } from './themes.js';
+import { COLORS, THEME_LIST, THEME_GROUPS } from './themes.js';
 import { contrast } from './theme-gen.js';
 
 describe('themes', () => {
@@ -26,6 +26,14 @@ describe('themes', () => {
       expect(low).toEqual([]);
     });
   }
+
+  it('the default theme clears 4.5:1 for small text on a panel', () => {
+    // COLORS starts as the default theme with its derived colours filled in.
+    // Muted text and errors are read on `surface`, which is lighter than `bg`.
+    for (const key of ['text', 'textMuted', 'error', 'accent'] as const) {
+      expect(contrast(COLORS[key], COLORS.surface), key).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it('the high-contrast themes clear 7:1 everywhere', () => {
     for (const theme of THEME_LIST.filter((t) => t.id.startsWith('contrast'))) {

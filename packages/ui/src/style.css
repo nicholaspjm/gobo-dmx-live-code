@@ -9,11 +9,11 @@
   --surface: #211e1b;
   --border: #2e2a26;
   --text: #e8dfd0;
-  --text-muted: #8a8078;
+  --text-muted: #918780;
   --accent: #c4724a;
   --accent2: #b8956a;
   --sage: #7a8c6e;
-  --error: #c45a5a;
+  --error: #cb6e6e;
 }
 
 html,
@@ -30,6 +30,20 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* On a phone 100vh is measured with the address bar away, which puts the
+     status bar under it. */
+  height: 100dvh;
+}
+
+/* For screen readers and search engines, which get no other sentence saying
+   what this page is. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Top bar */
@@ -458,6 +472,12 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   flex-shrink: 0;
   overflow-x: auto;
 }
+/* More lamps past the edge: they fade out there, where a hard edge would
+   look like the end of the rig. */
+.fixture-panel.more-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+}
 
 .fixture-label {
   font-size: 10px;
@@ -665,7 +685,7 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   color: var(--accent);
 }
 .fixture-tooltip .tt-section {
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -779,7 +799,7 @@ body.screen-backdrop-on .editor-wrap .cm-content {
 }
 
 .fixture-name {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--text-muted);
   letter-spacing: 0.06em;
 }
@@ -872,24 +892,59 @@ body.screen-backdrop-on .editor-wrap .cm-content {
    of level bars is readable at this height, so the space goes to the
    fixture sim above it. */
 .viz-strip {
-  position: relative;
+  display: flex;
+  align-items: center;
   flex: 0 0 auto;
 }
 #visualizer {
   display: block;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 44px;
 }
-/* Which universe is on screen. Sits over the bars instead of taking a
-   row of its own, since the strip is short. */
+/* Which universe is on screen, beside the bars so that it covers none of
+   them. With more than one, each number is a button. */
 .viz-strip-label {
-  position: absolute;
-  top: 3px;
-  left: 6px;
-  font-size: 9px;
+  flex-shrink: 0;
+  max-width: 180px;
+  padding: 0 8px 0 16px;
+  font-size: 10px;
+  line-height: 1.6;
   letter-spacing: 0.06em;
   color: var(--text-muted);
-  pointer-events: none;
+}
+.viz-strip-universe {
+  padding: 1px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.viz-strip-universe:hover {
+  color: var(--text);
+}
+/* Underlined as well as coloured: some themes have one hue. */
+.viz-strip-universe[aria-pressed='true'] {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 749px) {
+  /* 512 bars need the whole width of a phone. */
+  .viz-strip {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .viz-strip-label {
+    max-width: none;
+    padding: 4px 10px 0;
+  }
+  #visualizer {
+    flex: 0 0 44px;
+    width: 100%;
+  }
 }
 
 /* Status bar */
@@ -1477,7 +1532,7 @@ button:focus-visible,
   height: 13px;
   border: 1px solid currentColor;
   border-radius: 50%;
-  font-size: 9px;
+  font-size: 10px;
   font-style: italic;
   flex-shrink: 0;
 }
@@ -1804,37 +1859,19 @@ button:focus-visible,
   font-style: italic;
 }
 
-/* Tab strip under the search bar. Strudel-style: tabs are prominent and
-   clickable, and the scroll slider matches the theme. Scrolls
-   horizontally on narrow panels instead of wrapping. */
+/* Tab strip under the search bar. It wraps, like the panel's own: a strip
+   that scrolls hides the last tab at the panel's normal width. */
 .doc-tabs {
   position: sticky;
   top: 50px;
   z-index: 2;
   background: var(--surface);
   display: flex;
-  gap: 4px;
-  padding: 2px 0 12px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--accent2) transparent;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  padding: 2px 0 8px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 6px;
-}
-.doc-tabs::-webkit-scrollbar {
-  height: 6px;
-}
-.doc-tabs::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 0 4px;
-}
-.doc-tabs::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
-  transition: background 0.15s;
-}
-.doc-tabs::-webkit-scrollbar-thumb:hover {
-  background: var(--accent2);
 }
 
 .doc-tab {
@@ -1844,7 +1881,7 @@ button:focus-visible,
   color: var(--text-muted);
   font: inherit;
   font-size: 13px;
-  padding: 8px 14px;
+  padding: 8px 9px;
   border-radius: 0;
   letter-spacing: 0.05em;
   text-transform: lowercase;
@@ -1877,7 +1914,7 @@ button:focus-visible,
   padding: 2px 8px;
   background: color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 10px;
-  font-size: 9px;
+  font-size: 10px;
   color: var(--text-muted);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1897,7 +1934,7 @@ button:focus-visible,
   align-items: center;
   gap: 8px;
   margin: 4px 0 14px;
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -1935,6 +1972,8 @@ button:focus-visible,
 }
 
 .doc-section-title {
+  /* Clear of the search box and tabs, which stay at the top. */
+  scroll-margin-top: 110px;
   font-size: 10px;
   font-weight: 600;
   color: var(--accent);
@@ -2065,7 +2104,7 @@ a.doc-link {
   padding: 1px 7px;
   background: color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 10px;
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;

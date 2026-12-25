@@ -291,6 +291,18 @@ describe('lightNamesByAddress', () => {
     expect(names.get('0:7')).toBe('strip');
   });
 
+  it('reads an address given by a const', () => {
+    const names = lightNamesByAddress([
+      'const U1 = 0',
+      'const U2 = 1   // the second node',
+      'const par = 295;',
+      "const bar1 = fixture(17, 'moving-bar-8', U1)",
+      "const par1 = fixture(par, 'par-rgbw-7ch', U2).viz('color')",
+      "const lost = fixture(1, 'rgb', U3)",
+    ].join('\n'));
+    expect([...names]).toEqual([['0:17', 'bar1'], ['1:295', 'par1']]);
+  });
+
   it('leaves out an address it cannot read, and one claimed twice', () => {
     const names = lightNamesByAddress([
       "const a = fixture(start, 'rgb')",

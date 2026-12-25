@@ -421,7 +421,7 @@ export function mountLibraryPanel(opts: {
   function channelSummary(def: FixtureDef): string {
     const pieces: string[] = [];
     const manufacturer = def.manufacturer && def.manufacturer !== 'Generic' ? `${def.manufacturer} · ` : '';
-    pieces.push(`${manufacturer}${def.channelCount} channels`);
+    pieces.push(`${manufacturer}${def.channelCount} channel${def.channelCount === 1 ? '' : 's'}`);
     const stripChs = def.channels.filter((c) => c.type === 'strip');
     for (const sc of stripChs) {
       const layout = sc.pixelLayout ?? 'rgb';

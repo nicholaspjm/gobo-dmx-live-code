@@ -250,11 +250,11 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     vars: {
       bg: '#1a1714',
       text: '#e8dfd0',
-      textMuted: '#8a8078',
+      textMuted: '#918780',
       accent: '#c4724a',
       accent2: '#b8956a',
       sage: '#7a8c6e',
-      error: '#c45a5a',
+      error: '#cb6e6e',
       selection: '#2e2a2680',
       cursor: '#c4724a',
       selectionBg: '#3a342e',

@@ -73,6 +73,16 @@ export function mountPanel(opts: {
     tabsEl.appendChild(tab);
     page.bodyEl.setAttribute('role', 'tabpanel');
   }
+  // Left and right move along the strip, as in any row of tabs.
+  tabsEl.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const at = pages.findIndex((page) => page.id === current);
+    const next = pages[(at + step + pages.length) % pages.length];
+    show(next.id);
+    tabs.get(next.id)?.focus();
+  });
 
   /** Put `id` on screen, opening the panel if it is not already. */
   function show(id: string): void {
@@ -88,7 +98,12 @@ export function mountPanel(opts: {
 
   function render(): void {
     shellEl.classList.toggle('open', open);
-    shellEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    // Read before the panel goes inert, which drops the focus on the page.
+    const hadFocus = !open && shellEl.contains(document.activeElement);
+    // Closed is only slid off the edge, so without this Tab would walk
+    // through controls nobody can see.
+    shellEl.inert = !open;
+    if (hadFocus) toggleEl.focus();
     toggleEl.classList.toggle('active', open);
     toggleEl.setAttribute('aria-expanded', open ? 'true' : 'false');
     for (const page of pages) {

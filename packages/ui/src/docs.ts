@@ -2536,6 +2536,8 @@ export function renderDocs(body: HTMLElement): DocsPanel {
   // pages, so its open state alone does not say this one is showing; the
   // shell raises PANEL_OPEN_EVENT on the page it shows.
   body.addEventListener(PANEL_OPEN_EVENT, () => {
+    // Not from under somebody moving along the panel's tabs with the keys.
+    if (document.activeElement?.matches('.panel-tab:focus-visible')) return;
     // Deferred so the slide-in transition does not fight the focus.
     setTimeout(() => input.focus({ preventScroll: true }), 50);
   });

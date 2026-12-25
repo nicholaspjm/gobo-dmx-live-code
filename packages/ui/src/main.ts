@@ -83,6 +83,7 @@ import {
 import { BufferSaver } from './buffer-saver.js';
 import { placeScene, readArrival } from './scene-arrival.js';
 import { ask } from './ask.js';
+import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 import { DeliveryStatus } from './delivery-status.js';
 import { firstVisitLine, readyHint, runKeys, stopKeys } from './hints.js';
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
@@ -478,9 +479,9 @@ function reportDelivery(out: { text: string; short: string; delivered: boolean }
 
 function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void {
   // Errors are marked with × in the text as well as the colour. The two status
-  // colours, --sage #7a8c6e and --error #c45a5a, sit at 1.17:1 against each
-  // other for normal vision and 1.05:1 simulated for deuteranopia, and people
-  // read this bar at a glance in a dark room. Ok messages carry a ✓.
+  // colours, --sage #7a8c6e and --error #cb6e6e, are the same brightness, which
+  // is all that is left of them for somebody who does not see red from green,
+  // and people read this bar at a glance in a dark room. Ok messages carry a ✓.
   //
   // _statusMsg keeps the unmarked text, because the tick loop compares it
   // against the pattern-failure warning to know whether that warning is still
@@ -514,6 +515,7 @@ function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void 
  */
 async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | null> {
   const src = editorView.state.doc.toString();
+  const lineBefore = editorView.state.doc.lineAt(editorView.state.selection.main.head).number;
   if (!opts.silent) setStatus('', 'formatting…');
   let formatted: string;
   try {
@@ -525,17 +527,10 @@ async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | n
     }
     return null;
   }
-  // The first format downloads the formatter, which takes seconds on a slow
-  // network. Anything typed meanwhile is newer than what was formatted.
-  if (editorView.state.doc.toString() !== src) {
-    if (!opts.silent) setStatus('', 'not formatted: the scene changed while it was working');
-    return null;
-  }
   if (formatted === src) {
     if (!opts.silent) setStatus('ok', 'already formatted');
     return null;
   }
-  const lineBefore = editorView.state.doc.lineAt(editorView.state.selection.main.head).number;
   // Replace the document, cursor on the same line number when possible.
   const newLineCount = formatted.split('\n').length;
   const targetLine = Math.min(lineBefore, newLineCount);
@@ -842,34 +837,36 @@ function blackoutOnTheWayOut(): void {
 
 // ─── Visualizer ──────────────────────────────────────────────────────────────
 
-/**
- * Which universe the 512-channel level strip shows.
- *
- * The lowest universe the scene drives, falling back to 0 when nothing is
- * running so the strip keeps its shape. A strip fixed on universe 0 would draw
- * empty for a scene addressing anything else, and look broken while the rig
- * ran correctly.
- *
- * Screen lights are skipped: they render themselves as panels, and their
- * universe is an implementation detail nobody patched a fixture to.
- */
+/** The universe picked on the level strip, or null to follow the scene. */
+let _pickedUniverse: number | null = null;
+
+/** Every universe the strip can show. Screen lights are left out: they render
+ *  themselves as panels, and nobody patched a fixture to their universe. */
+function offeredUniverses(): number[] {
+  return stripUniverses(
+    getActiveUniverses(),
+    getSimFixtures().map((f) => f.universe),
+    SCREEN_UNIVERSE,
+  );
+}
+
+/** Which universe the 512-channel level strip shows. See level-strip.ts. */
 function visualizedUniverse(): number {
-  const active = getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE);
-  return active.length > 0 ? active[0] : 0;
+  return shownUniverse(offeredUniverses(), _pickedUniverse);
 }
 
 /**
  * Which universe the USB interface is fed.
  *
- * A DMX line carries one universe, so one of them has to be chosen. It follows
- * whatever the level strip is showing, so the picture and the light agree, and
- * usb(n) overrides it for a rig that needs a fixed one.
+ * A DMX line carries one universe, so one of them has to be chosen: the lowest
+ * the scene drives, or the one usb(n) names. Looking at another universe on
+ * the level strip does not move it, since that would change the lights.
  *
  * Every call defaults to universe 0, so a scene reaches two universes only by
  * naming one, and a run that does says which are not being sent.
  */
 function usbUniverse(): number {
-  return getUsbUniverse() ?? visualizedUniverse();
+  return getUsbUniverse() ?? shownUniverse(getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE), null);
 }
 
 /**
@@ -894,13 +891,36 @@ function undeliveredUniverseNote(): string | null {
   );
 }
 
-/** Update the strip's label to name the universe on screen. */
+/** What the label was last built from, so the timer can leave it alone. */
+let _labelFor = '';
+
+/** Name the universe on the strip, with one button each when there are more. */
 function refreshVisualizerLabel(): void {
-  const u = visualizedUniverse();
-  const others = getActiveUniverses().filter((x) => x !== SCREEN_UNIVERSE && x !== u);
-  visualizerLabelEl.textContent = others.length > 0
-    ? `universe ${u} (+${others.length} more)`
-    : `universe ${u}`;
+  const offered = offeredUniverses();
+  const shown = visualizedUniverse();
+  const key = `${shown}:${offered.join()}`;
+  if (key === _labelFor) return;
+  _labelFor = key;
+  visualizerEl.setAttribute('aria-label', `levels of the 512 channels of universe ${shown}`);
+  visualizerLabelEl.textContent = offered.length > 1 ? 'universe' : `universe ${shown}`;
+  if (offered.length <= 1) return;
+  for (const u of offered) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'viz-strip-universe';
+    btn.textContent = String(u);
+    btn.title = `show the levels of universe ${u}`;
+    btn.setAttribute('aria-label', `universe ${u}`);
+    btn.setAttribute('aria-pressed', String(u === shown));
+    btn.addEventListener('click', () => {
+      _pickedUniverse = u;
+      refreshVisualizerLabel();
+      // The buttons were just rebuilt, so the one pressed is gone.
+      visualizerLabelEl.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+      updateVisualizer(getUniverseSnapshot(u));
+    });
+    visualizerLabelEl.append(' ', btn);
+  }
 }
 
 initVisualizer(visualizerEl);
@@ -980,8 +1000,8 @@ onTick((cyclePos, _delta) => {
     // Reclaim it once that message has had its moment, but never over another
     // error: stomping an eval or format error the user has not read yet would
     // hide one problem behind another. An output that is not reached gives way,
-    // because the connection light says that too. (The clock is read last, so it costs
-    // nothing on frames where no warning is pending.)
+    // because the connection light says that too. (The clock is
+    // read last, so it costs nothing on frames where no warning is pending.)
     setStatus('error', _queryFailureMsg);
   }
 
@@ -1040,13 +1060,18 @@ function refreshTransport(): void {
 let _bpmEditing = false;
 
 setInterval(() => {
-  if (!_bpmEditing) bpmValEl.textContent = String(getBPM());
+  if (!_bpmEditing) {
+    bpmValEl.textContent = String(getBPM());
+    bpmValEl.setAttribute('aria-valuenow', String(getBPM()));
+  }
   cycleFillEl.style.width = `${(getCycleFraction() * 100).toFixed(1)}%`;
   // Polled rather than pushed. A scene can stop itself, and the scheduler can
   // stop for reasons that never pass through runStop(), so reading the engine
   // on the same tick as the tempo keeps the buttons correct, where a callback
   // on each of our own entry points would miss some stops.
   refreshTransport();
+  // A cue can bring in a universe that the last run did not use.
+  refreshVisualizerLabel();
 }, 100);
 
 // ─── BPM inline edit ─────────────────────────────────────────────────────────
@@ -1089,6 +1114,13 @@ bpmValEl.addEventListener('keydown', (e) => {
     e.preventDefault();
     bpmValEl.textContent = String(getBPM());  // revert first
     bpmValEl.blur();
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    // One BPM at a time, from what is typed there now.
+    e.preventDefault();
+    const typed = parseInt(bpmValEl.textContent ?? '', 10);
+    setBPM((Number.isFinite(typed) ? typed : getBPM()) + (e.key === 'ArrowUp' ? 1 : -1));
+    bpmValEl.textContent = String(getBPM());
+    bpmValEl.setAttribute('aria-valuenow', String(getBPM()));
   }
 });
 
@@ -1384,6 +1416,14 @@ function refreshSimEmpty(): void {
     : isRunning() ? 'no fixtures in this scene' : `nothing running · ${runKeys()} to run`;
 }
 
+const simPanelEl = simContainerEl.parentElement as HTMLElement;
+/** Fade the right edge of the sim while there are lamps past it. */
+function refreshSimEdge(): void {
+  simPanelEl.classList.toggle('more-right', hasMoreRight(simPanelEl));
+}
+simPanelEl.addEventListener('scroll', refreshSimEdge, { passive: true });
+new ResizeObserver(refreshSimEdge).observe(simPanelEl);
+
 /** Wipe the sim panel and recreate one unit per registered sim fixture.
  *  Called after every successful evalCode(). */
 function rebuildSimPanel(): void {
@@ -1482,6 +1522,7 @@ function rebuildSimPanel(): void {
     _renderedSim.push(rendered);
     bindTooltip(rendered);
   }
+  refreshSimEdge();
 }
 
 /** Single-dimmer globe: fixed white tint scaled by the dimmer value. */

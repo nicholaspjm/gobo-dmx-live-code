@@ -73,6 +73,9 @@
               inputmode="numeric"
               title="click to edit · double-click to select"
               role="spinbutton"
+              tabindex="0"
+              aria-label="tempo in beats per minute"
+              aria-valuenow="120"
               aria-valuemin="1"
               aria-valuemax="400"
             >120</span>
@@ -98,9 +101,7 @@
             class="ws-status"
             id="output-status"
             title="where output is going"
-            aria-haspopup="dialog"
-            aria-controls="outputs-panel"
-            aria-expanded="false"
+            aria-controls="panel"
           >
             <span class="ws-dot disconnected" id="ws-dot"></span>
             <span id="ws-label">disconnected</span>
@@ -167,7 +168,7 @@
 
            The tabs are built in panel.ts from the page list, so one place
            decides what the panel holds. -->
-      <aside class="panel" id="panel" aria-hidden="true">
+      <aside class="panel" id="panel" aria-label="docs, fixtures, log, outputs and settings" inert>
         <div class="panel-header">
           <div class="panel-tabs" id="panel-tabs" role="tablist"></div>
           <button type="button" class="panel-close" id="panel-close" title="close" aria-label="close">×</button>
@@ -243,7 +244,7 @@
         </div>
         <div class="viz-strip">
           <span class="viz-strip-label" id="visualizer-label">universe 0</span>
-          <canvas id="visualizer"></canvas>
+          <canvas id="visualizer" role="img" aria-label="levels of the 512 channels of universe 0"></canvas>
         </div>
       </div>
 
