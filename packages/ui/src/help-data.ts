@@ -844,7 +844,7 @@ rig.each(sine.slow(4), 4)`,
     label: 'register',
     signature: 'register(name, change)',
     description:
-      'Name a change of your own, so it chains like the built-in ones on every pattern. The change is written the way .every() takes one: range(-4, 1), fast(2), mul(0.5).',
+      'Name a change of your own, so it chains like the built-in ones on every pattern. The change is written the way .every() takes one: range(-4, 1), fast(2), mul(0.5). Afterwards the name is a change too, as in .every(2, punch). Strudel\'s form with arguments, (amount, pat) => …, works as well.',
     example: `register('punch', range(-4, 1))
 spot.white(mini('1 - - -').punch())`,
     context: 'command',
