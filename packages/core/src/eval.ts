@@ -47,7 +47,10 @@ import {
 import { COLORS, colorFromToken, mix, toColorValue, type Color } from './colors.js';
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
-import { danglingPatternLines, quotedReceivers, rewriteLooks } from './looks.js';
+import {
+  danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, quotedReceivers, rewriteLooks, unrunLooks,
+  type LookRewrite,
+} from './looks.js';
 import { setStringPatternParser, stringPattern } from './string-patterns.js';
 import {
   fixture,
@@ -1061,6 +1064,11 @@ const SOUND_CONTROLS = [
   'postgain', 'detune',
 ] as const;
 
+/** Names in a sentence: "a", "a and b", "a, b and c". */
+function listOf(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** The sound controls this run called, for its status line. */
 let _soundNotes = new Set<string>();
 
@@ -1712,6 +1720,15 @@ export function locatedError(
   return line === null ? message : `line ${line}: ${message}`;
 }
 
+/** The error of a scene that does not compile, with its line where it is known. */
+function syntaxMessage(message: string, code: string, reserved: string[]): string {
+  const awaited = awaitHint(message, code);
+  if (awaited !== null) return awaited;
+  const known = explainSyntaxError(code, message);
+  if (known === null) return reservedNameHint(message, reserved);
+  return `line ${known.line}: ${reservedNameHint(known.message, reserved)}`;
+}
+
 /**
  * Strudel scenes await samples() before they play. A gobo scene runs straight
  * through and loads fixtures, not sounds. Returns the message with its line,
@@ -1838,16 +1855,17 @@ export function evalCode(code: string): EvalResult {
   // bit-for-bit unchanged: a mistyped paren is a status-bar message, not a
   // blackout.
   let fn: (...args: unknown[]) => unknown;
+  let rewritten: LookRewrite;
   try {
     // new Function is intentional: this is the eval sandbox
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     // Labelled blocks become looks and _labels mute, before anything else
     // reads the code. See looks.ts.
-    const rewritten = rewriteLooks(code);
+    rewritten = rewriteLooks(code);
     _mutedLooks = new Set(rewritten.mutedLooks);
     fn = new Function(...keys, `"use strict";\n${chainOnStrings(rewritten.code)}`) as (...args: unknown[]) => unknown;
   } catch (err) {
-    return { success: false, error: awaitHint(errorMessage(err), code) ?? reservedNameHint(errorMessage(err), keys) };
+    return { success: false, error: syntaxMessage(errorMessage(err), code, keys) };
   }
 
   // The code parses, so it is worth building a scene from. Channel writes go to
@@ -1946,11 +1964,20 @@ export function evalCode(code: string): EvalResult {
       const danglingNote = dangling.length === 0
         ? null
         : `line ${dangling.join(', ')}: a pattern on its own reaches no light. Hand it to one, as in wash.dim(…) or rig.each(…).`;
+      const unrun = unrunLooks(code, rewritten.looks);
+      const unrunNote = unrun.length === 0
+        ? null
+        : `${unrun.length === 1 ? `${unrun[0]} is a look, and nothing runs it` : `${listOf(unrun)} are looks, and nothing runs them`}. `
+          + `Add cue(${unrun.join(', ')}) at the end.`;
+      const soloNote = rewritten.solo.length === 0
+        ? null
+        : `solo: of the labelled lines, only ${rewritten.solo.length === 1 ? 'line' : 'lines'} `
+          + `${listOf(rewritten.solo.map((at) => String(lineOf(code, at))))} ${rewritten.solo.length === 1 ? 'runs' : 'run'}.`;
       const soundNote = _soundNotes.size === 0
         ? null
         : `${[..._soundNotes].map((n) => `.${n}()`).join(', ')} ${_soundNotes.size === 1 ? 'shapes' : 'shape'} sound in Strudel and `
           + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`;
-      const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, danglingNote, soundNote, ..._cueNotes]
+      const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
         .filter((w) => w !== null).join(' ') || null;
       if (warning !== null) {
         // The status line is the UI's to write, and it may be showing something

@@ -192,3 +192,37 @@ describe('a look chosen by a pattern', () => {
     expect([at(0.1), at(1.1)]).toEqual([51, 51]);
   });
 });
+
+describe('looks and labels', () => {
+  it('says so when nothing runs any of them', () => {
+    expect(run(`${RIG}verse: { w.dim(1) }\nchorus: { w.dim(0) }`).warning)
+      .toContain('verse and chorus are looks, and nothing runs them. Add cue(verse, chorus) at the end.');
+    expect(run(`${RIG}verse: { w.dim(1) }\ncue(verse)`).warning).toBeUndefined();
+  });
+
+  it('mutes a line inside a look', () => {
+    run(`${RIG}verse: {\n  _$: w.dim(1)\n  x.dim(1)\n}\ncue(verse)`);
+    expect([at(0.1), at(0.1, 2)]).toEqual([0, 255]);
+  });
+
+  it('runs a look whose old version is muted beside it', () => {
+    run(`${RIG}_verse: { w.dim(1) }\nverse: { w.dim(0.2) }\ncue(verse)`);
+    expect(at(0.1)).toBe(51);
+  });
+
+  it('solos S$:, and says so', () => {
+    const { warning } = run(`${RIG}S$: w.dim(1)\n$: x.dim(1)`);
+    expect([at(0.1), at(0.1, 2)]).toEqual([255, 0]);
+    expect(warning).toContain('solo: of the labelled lines, only line 3 runs.');
+  });
+
+  it('warns about a labelled pattern that reaches no light', () => {
+    expect(run(`${RIG}$: '1 0'`).warning).toContain('line 3: a pattern on its own reaches no light');
+  });
+
+  it('puts a line on a scene that does not parse', () => {
+    expect(errorOf(`${RIG}const w = 1`)).toMatch(/^line 3: w is already declared on line 1\./);
+    expect(errorOf(`${RIG}const strobe = 1`)).toMatch(/^line 3: Identifier 'strobe' has already been declared\. "strobe" is already one of gobo's own/);
+    expect(errorOf(`${RIG}verse: {\n  w.dim(1)\n\nchorus: {\n  w.dim(0)\n}\ncue(verse, chorus)`)).toMatch(/^line 3: the look verse opens/);
+  });
+});
