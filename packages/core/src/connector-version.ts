@@ -20,7 +20,7 @@
  * connector-version.test.ts checks it against the package files on disk so it
  * cannot drift from what shipped.
  */
-export const APP_VERSION = '0.7.5';
+export const APP_VERSION = '0.8.0';
 
 /**
  * The first connector that announces itself.
