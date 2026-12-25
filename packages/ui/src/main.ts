@@ -69,6 +69,7 @@ import {
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
 import { RunSession } from './run-session.js';
+import { isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
@@ -514,21 +515,13 @@ document.addEventListener('keydown', (e) => {
   const cueDigit = /^[1-9]$/.test(e.key) ? e.key : macDigit >= 0 ? String(macDigit + 1) : null;
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && cueDigit !== null) {
     e.preventDefault();
-    selectCueIndex(Number(cueDigit));
+    if (!e.repeat) selectCueIndex(Number(cueDigit));
     return;
   }
   // Ctrl+Shift+F formats the current buffer via prettier (lazy-loaded).
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
     e.preventDefault();
     handleFormat();
-    return;
-  }
-  // Ctrl+Space is the global panic-stop alias. Inside the editor the
-  // CodeMirror keymap catches it first (see editor.ts); this listener covers
-  // focus on the sim panel, top bar and elsewhere.
-  if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space')) {
-    e.preventDefault();
-    runStop();
     return;
   }
 });
@@ -709,14 +702,17 @@ onCueChange((_name, previous) => {
 // anything it handles never reaches the editor's own keymap. That is why the
 // focus checks below matter.
 document.addEventListener('keydown', (e) => {
-  // Literal Ctrl, matching the editor's 'Ctrl-' bindings rather than 'Mod-':
-  // on a Mac these are ctrl, not cmd, and cmd+enter must stay free. Alt as
-  // well, for Strudel's Alt+Enter and Alt+., but never both: Windows sends
-  // ctrl+alt for AltGr, which types characters.
-  const alt = e.altKey && !e.ctrlKey;
-  if (e.metaKey || (!e.ctrlKey && !alt) || (e.ctrlKey && e.altKey)) return;
+  // A held key is one press. Before the check below, so a repeat does not
+  // reach the editor's keymap either.
+  if (isHeldRunKey(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  const chord = runKey(e);
+  if (chord === null) return;
 
-  if (e.key === 'Enter') {
+  if (chord === 'run') {
     // Inside the editor, its keymap owns both Enter chords, including the
     // swap the "block on ctrl+enter" setting makes. Handling them here
     // as well would leave the editor's bindings unreachable, and the setting
@@ -737,15 +733,6 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Space is read off `code` as well, because a keyboard layout can put a
-  // different character on that key. Alt+Space is not a stop: it is the
-  // window menu on Windows and a non-breaking space on a Mac.
-  // Option+. types ≥ on a US Mac, so that is read as a period. The physical
-  // key is not used: on other layouts it types something a scene may need.
-
-  const period = e.key === '.' || (alt && e.key === '≥');
-  const space = e.key === ' ' || e.code === 'Space';
-  if (!period && (alt || !space)) return;
   e.preventDefault();
   e.stopPropagation();
   runStop();
@@ -1776,15 +1763,11 @@ setInterval(() => {
 
 // ─── Stop from anywhere ──────────────────────────────────────────────────────
 //
-// The panic key has to work wherever focus is: the sim panel, a toolbar button
-// or the page background. The editor binding stays (it can stop autocomplete
-// taking Ctrl+Space); this catches the rest of the page.
+// Cmd+. and cmd+space, the Mac spellings of the stop keys. The ctrl and alt
+// ones are bound with run, above; its capture listener also drops the repeats
+// of a held key before they get here.
 document.addEventListener('keydown', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
-  if (e.key !== '.' && e.key !== ' ' && e.code !== 'Space') return;
-  // The editor already dealt with it and called preventDefault. Running again
-  // would be harmless, but this keeps one keypress to one stop.
-  if (e.defaultPrevented) return;
+  if (!isMetaStop(e) || e.defaultPrevented) return;
   e.preventDefault();
   runStop();
 });

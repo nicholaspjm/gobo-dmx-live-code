@@ -1,0 +1,55 @@
+/**
+ * Which key presses mean run and which mean stop.
+ *
+ * Kept apart from the listeners in main.ts so the rules can be tested: they
+ * decide whether a rig goes dark, and they differ by platform and layout.
+ */
+
+/** The parts of a KeyboardEvent the rules read. */
+export interface KeyPress {
+  key: string;
+  code: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  repeat: boolean;
+}
+
+/**
+ * 'run' is either Enter chord; the listener reads shift to tell them apart.
+ *
+ * Literal ctrl, matching the editor's 'Ctrl-' bindings: on a Mac cmd+enter
+ * stays free. Alt as well, for Strudel's alt+enter and alt+., but never both,
+ * because Windows sends ctrl+alt for AltGr, which types characters.
+ */
+export function runKey(e: KeyPress): 'run' | 'stop' | null {
+  const alt = e.altKey && !e.ctrlKey;
+  if (e.metaKey || (!e.ctrlKey && !alt) || (e.ctrlKey && e.altKey)) return null;
+  if (e.key === 'Enter') return 'run';
+  // Space is read off `code` as well, because a keyboard layout can put a
+  // different character on that key. Alt+Space is not a stop: it is the
+  // window menu on Windows and a non-breaking space on a Mac.
+  // Option+. types ≥ on a US Mac, so that is read as a period. The physical
+  // key is not used: on other layouts it types something a scene may need.
+  if (e.key === '.' || (alt && e.key === '≥')) return 'stop';
+  if (!alt && (e.key === ' ' || e.code === 'Space')) return 'stop';
+  return null;
+}
+
+/** Cmd+. and cmd+space, which stop too, on a Mac. */
+export function isMetaStop(e: KeyPress): boolean {
+  if (!e.metaKey) return false;
+  return e.key === '.' || e.key === ' ' || e.code === 'Space';
+}
+
+/**
+ * Whether this is the keyboard repeating a held run or stop key.
+ *
+ * Held keys repeat after half a second or so. Under 'freeze' a second stop is
+ * the blackout, so a repeat counted as a press would darken a rig somebody
+ * meant to hold, and a held ctrl+enter would run the scene thirty times a
+ * second.
+ */
+export function isHeldRunKey(e: KeyPress): boolean {
+  return e.repeat && (runKey(e) !== null || isMetaStop(e));
+}
