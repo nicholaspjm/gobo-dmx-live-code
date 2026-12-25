@@ -673,12 +673,12 @@ async function runBlock(view: EditorView): Promise<void> {
   // every line as edited.
   const ok = await runEval(spliced.source, { format: false, remaining: spliced.remaining });
   if (!ok) return;                                  // the rig is untouched; the edits stay pending
-  // An output that is not reached matters more than which block went out.
-  const out = describeOutput();
-  if (out !== null && !out.delivered) return;
+  // An output that is not reached, or a browser that will not save, matters
+  // more than which block went out.
+  if (_statusKind === 'error') return;
   const left = spliced.remaining.length;
   setStatus('ok', left === 0
-    ? `✓ ran that block · ${out?.text ?? 'no output chosen'}`
+    ? `✓ ran that block · ${describeOutput()?.text ?? 'no output chosen'}`
     : `✓ ran that block · ${left} edit${left === 1 ? '' : 's'} elsewhere not running`);
 }
 

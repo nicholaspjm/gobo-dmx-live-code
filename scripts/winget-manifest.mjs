@@ -115,7 +115,7 @@ PublisherSupportUrl: https://github.com/${REPO}/issues
 PackageName: gobo connector
 PackageUrl: https://github.com/${REPO}
 License: MIT
-LicenseUrl: https://github.com/${REPO}/blob/main/LICENSE
+LicenseUrl: https://github.com/${REPO}/blob/main/packages/bridge/LICENSE
 ShortDescription: Sends DMX from the gobo browser app to Art-Net, sACN or OSC.
 Description: |-
   gobo is a browser based live coding environment for DMX lighting. A browser
