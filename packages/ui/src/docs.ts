@@ -41,6 +41,9 @@ function renderTiers(tiers: readonly FixtureTier[] | undefined): string {
     .join('');
 }
 
+/** What a row under "your scene" does. main.ts, which owns the editor, does it. */
+export type SceneAction = 'new';
+
 interface DocEntry {
   name: string;
   signature: string;
@@ -67,6 +70,9 @@ interface DocEntry {
   tabLink?: DocCategory;
   /** Opens a panel page instead of a docs tab (the live outputs panel). */
   panelLink?: string;
+  /** Does something with the scene in the editor. Announced as an event, the
+   *  way loadExample is. */
+  sceneAction?: SceneAction;
   /** Opens an address in a new tab. */
   href?: string;
 }
@@ -103,13 +109,24 @@ const DEFAULT_TAB: DocCategory = 'welcome';
 
 export const DOCS: DocSection[] = [
   // ─── examples ───────────────────────────────────────────────────────────
+  // Everything that puts a scene in the editor is on this tab, so your own come
+  // first and the bundled ones after.
+  {
+    category: 'examples',
+    title: 'your scene',
+    blurb:
+      'Opening or starting another scene leaves the lights on the last one until you run it, so you can write the next one while this one plays. "loading a scene" in settings can start the examples straight away or stop the lights first.',
+    entries: [
+      { name: 'new scene', signature: 'an empty editor', description: '', sceneAction: 'new' },
+    ],
+  },
   // Built from the bundled scenes rather than written out, so a scene added
   // or removed in examples.ts appears or disappears here with no second edit.
   {
     category: 'examples',
     title: 'bundled scenes',
     blurb:
-      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Loading one replaces what is in the editor, and asks first if you have edited the scene that is there. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
+      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Loading one asks first if you have edited the scene that is in the editor. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
     entries: EXAMPLES.map((ex) => ({
       name: ex.label,
       signature: `${ex.code.split('\n').length} lines`,
@@ -132,7 +149,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. It has no name, because it is the only one. share copies a link carrying the whole scene, and that link is the durable copy. The share dialog also gives you the code as text, which is the copy to keep for a long scene. Bundled demos are on the examples tab here. Anything that replaces your scene arrives stopped, and asks first if you have edited it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. share copies a link carrying the whole scene, and that link is the durable copy. The share dialog also gives you the code as text, which is the copy to keep for a long scene. New scene and the bundled demos are on the examples tab here. Putting another scene in the editor asks first if you have edited the one that is there, and leaves the lights as they are until you run it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
     entries: [],
   },
   {
@@ -2116,9 +2133,10 @@ function escapeHtml(s: string): string {
  */
 function linkRow(e: DocEntry, section?: DocSection): string | null {
   const target = e.loadExample ? `data-load-example="${escapeHtml(e.loadExample)}"`
-    : e.panelLink ? `data-panel-link="${escapeHtml(e.panelLink)}"`
-      : e.tabLink ? `data-tab-link="${escapeHtml(e.tabLink)}"`
-        : null;
+    : e.sceneAction ? `data-scene-action="${e.sceneAction}"`
+      : e.panelLink ? `data-panel-link="${escapeHtml(e.panelLink)}"`
+        : e.tabLink ? `data-tab-link="${escapeHtml(e.tabLink)}"`
+          : null;
   if (target === null) return null;
   const about = e.loadExample ? e.description : e.signature;
   const bag = [e.name, e.signature, e.loadExample ? e.description : e.tabLink ?? e.panelLink].join(' ').toLowerCase();
@@ -2514,6 +2532,13 @@ export function renderDocs(body: HTMLElement): DocsPanel {
     const id = btn.dataset.loadExample;
     if (!id) return;
     body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
+  });
+
+  // The same for a new scene.
+  body.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scene-action]');
+    const action = btn?.dataset.sceneAction as SceneAction | undefined;
+    if (action) body.dispatchEvent(new CustomEvent('gobo:scene-action', { detail: action, bubbles: true }));
   });
 
   body.addEventListener('click', (ev) => {

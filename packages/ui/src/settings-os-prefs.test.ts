@@ -60,4 +60,8 @@ describe('with nothing chosen yet', () => {
   it('stop blacks out', async () => {
     expect((await settings()).stopAction).toBe('blackout');
   });
+
+  it('loading a scene leaves the last one running', async () => {
+    expect((await settings()).onLoad).toBe('keep');
+  });
 });

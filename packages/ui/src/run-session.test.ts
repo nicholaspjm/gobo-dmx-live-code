@@ -127,10 +127,70 @@ describe('finding running code in the editor', () => {
     expect(e.session.rangeToBuffer(7, 8)).toBeNull();
   });
 
+  it('has no line for a running line once the whole document is replaced', () => {
+    const e = editing('one\ntwo\nthree');
+    e.change(0, e.text.length, '// another scene\n// with two lines');
+    expect(e.session.lineToBuffer(2, e.doc)).toBeNull();
+  });
+
   it('gives the line a running line has moved to', () => {
     const e = editing('one\ntwo\nthree');
     e.type(0, 'a\nb\n');
     expect(e.session.lineToBuffer(2, e.doc)).toBe(4);
     expect(new RunSession().lineToBuffer(2, Text.of(['x']))).toBeNull();
+  });
+});
+
+describe('knowing that the editor holds another scene', () => {
+  it('is true once one is loaded over the running one, and stays true as it is edited', () => {
+    const e = editing('wash.dim(1)\n');
+    expect(e.session.replaced).toBe(false);
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    expect(e.session.replaced).toBe(true);
+    e.type(4, 'x');
+    expect(e.session.replaced).toBe(true);
+  });
+
+  it('is true when the editor is cleared to write something new', () => {
+    const e = editing('wash.dim(1)\n');
+    e.change(0, e.text.length, '');
+    expect(e.session.replaced).toBe(true);
+    // A blank line left behind is not the old scene.
+    const f = editing('wash.dim(1)\n');
+    f.change(0, 11, '');
+    expect(f.text).toBe('\n');
+    expect(f.session.replaced).toBe(true);
+  });
+
+  it('is false while any of the running scene is left', () => {
+    const e = editing('wash.dim(1)\nwash.red(1)\n');
+    e.change(0, 12, 'bar.blue(1)\n');
+    expect(e.session.replaced).toBe(false);
+  });
+
+  it('is false again once an undo brings the running scene back', () => {
+    const e = editing('wash.dim(1)\n');
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.change(0, e.text.length, 'wash.dim(1)\n');
+    expect(e.session.replaced).toBe(false);
+    expect(e.session.hunks()).toEqual([]);
+  });
+
+  it('is false again once the new scene runs', () => {
+    const e = editing('wash.dim(1)\n');
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.session.ran(e.text, e.text);
+    expect(e.session.replaced).toBe(false);
+  });
+
+  it('is false before anything has run', () => {
+    expect(new RunSession().replaced).toBe(false);
+  });
+
+  it('is still true after a look is picked from the scene that is running', () => {
+    const e = editing('wash.dim(1)\n');
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.session.ran('wash.dim(1)\n', e.text);
+    expect(e.session.replaced).toBe(true);
   });
 });

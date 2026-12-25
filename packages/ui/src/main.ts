@@ -21,6 +21,7 @@ import {
   getAllUniverses,
   getUniverseSnapshot,
   setLocationCollection,
+  beginCues,
   getCues,
   getSelectedCue,
   isCueDrivenByPattern,
@@ -87,7 +88,7 @@ import type { ChangeSet } from '@codemirror/state';
 import {
   BUFFER_KEY,
   loadBuffer, saveBuffer, saveExample,
-  isUnsavedSinceFileSave,
+  isUnsavedSinceFileSave, markSavedToFile,
   listLegacyScenes, legacyNoticeDismissed, dismissLegacyNotice,
 } from './buffer.js';
 import { BufferSaver } from './buffer-saver.js';
@@ -96,11 +97,12 @@ import { ask } from './ask.js';
 import { isHandheld } from './platform.js';
 import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 import { DeliveryStatus } from './delivery-status.js';
-import { firstVisitLine, readyHint, runKeys, stopKeys } from './hints.js';
+import { firstVisitLine, isTouchOnly, readyHint, runKeys as keysToRun, stopKeys } from './hints.js';
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
 // Only the legacy-scene notice writes files: it offers scenes saved under the
 // pre-0.3 model as downloads, the only way to recover them.
 import { downloadScene, sceneFilename } from './scene-file.js';
+import { fateOfRunning, landedLine, planLoad, type RigNow, type SceneSource } from './scene-loading.js';
 import { mountPanel, type PanelHost } from './panel.js';
 import {
   BLOCKED_BY_BROWSER,
@@ -115,9 +117,9 @@ import {
   encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload,
   isOwnHash, writeOwnHash,
 } from './share.js';
-import { getExample, type Example } from './examples.js';
+import { exampleWithCode, getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
-import { OPEN_PANEL_EVENT, renderDocs } from './docs.js';
+import { OPEN_PANEL_EVENT, renderDocs, type SceneAction } from './docs.js';
 import { drawDark, refreshViz } from './inline-viz.js';
 import { mountLibraryPanel } from './library.js';
 import { registerPublicFixtures } from './public-fixtures.js';
@@ -283,6 +285,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // run says what it left behind.
     if (opts.remaining) session.ranSplice(toRun, opts.remaining);
     else session.ran(toRun, editorView.state.doc.toString());
+    _replaced = session.replaced;
     // Live again, so the next stop is a first stop and honours the setting.
     _stoppedAlready = false;
     refreshPendingMarks();
@@ -335,8 +338,11 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     const elsewhere = toRun === compiled.source && toRun !== editorView.state.doc.toString();
     const message = locateSyntaxError(result.error ?? 'unknown error', toRun)
       .replace(/^line (\d+):/, (whole, line: string) => {
-        const here = elsewhere ? compiled.lineToBuffer(Number(line), editorView.state.doc) : null;
-        return here === null ? whole : `line ${here}:`;
+        if (!elsewhere) return whole;
+        const here = compiled.lineToBuffer(Number(line), editorView.state.doc);
+        // A look picked from the last scene while another is in the editor.
+        // The line is not on screen, so none is marked.
+        return here === null ? `in the scene that is running, ${whole}` : `line ${here}:`;
       });
     // The bar is one line and clips, and the useful part of an error (the line
     // number, the suggested rename, the channel name) is usually at the end.
@@ -369,6 +375,12 @@ function flashRun(): void {
     editorWrapEl.classList.remove('run-flash');
     _flashTimer = null;
   }, 180);
+}
+
+/** What runs the whole scene, for a hint. The "block on ctrl+enter" setting
+ *  moves it to the shifted chord. */
+function runKeys(): string {
+  return keysToRun(isTouchOnly(), getSettings().blockEval);
 }
 
 /**
@@ -444,11 +456,37 @@ let _runNote: string | null = null;
 /** Whether what the bar says about the output may be replaced, and by what. */
 const _delivery = new DeliveryStatus();
 
+/** The status line of the running scene, which may not be the one on screen. */
+function runningLine(): ReturnType<typeof runningStatus> {
+  return runningStatus(outputLinks(), _runNote, undeliveredHint(), session.replaced ? runKeys() : null);
+}
+
 /** Write the status line of a running scene. */
 function showRunning(): void {
-  const { kind, msg, full } = runningStatus(outputLinks(), _runNote, undeliveredHint());
+  const { kind, msg, full } = runningLine();
   setStatus(kind, msg, full);
   _delivery.wrote(msg);
+}
+
+/** Write it if it says something new and there is no error waiting to be read. */
+function refreshRunningLine(): void {
+  if (!isRunning()) return;
+  if (_delivery.shouldWrite(runningLine().msg, { kind: _statusKind, msg: _statusMsg })) showRunning();
+}
+
+/** How long another message has the bar before the line about the last scene
+ *  takes it back: long enough to read one. */
+const LAST_SCENE_RECLAIM_MS = 4000;
+
+/**
+ * While the lights are a scene that is not in the editor, the bar is the only
+ * thing that says so, and a "saved" or a "resynced" must not take that away
+ * for good. An error stays until something is done about it.
+ */
+function reclaimRunningLine(): void {
+  if (!_replaced || _statusKind === 'error' || !isRunning()) return;
+  if (_delivery.owns({ kind: _statusKind, msg: _statusMsg })) return;
+  if (performance.now() - _statusAtMs >= LAST_SCENE_RECLAIM_MS) showRunning();
 }
 
 function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void {
@@ -573,6 +611,11 @@ const saver = new BufferSaver({
  */
 const session = new RunSession();
 
+/** Whether the editor holds a scene other than the one running, as of the last
+ *  edit or run. Kept so the status line is written when that changes, and for
+ *  the clock to read without working it out. */
+let _replaced = false;
+
 /**
  * Show which lines are not in the source that is running.
  *
@@ -586,6 +629,10 @@ function refreshPendingMarks(): void {
 function onEditorChange(_code: string, changes: ChangeSet): void {
   session.edited(changes);
   refreshPendingMarks();
+  if (session.replaced !== _replaced) {
+    _replaced = !_replaced;
+    refreshRunningLine();
+  }
   // Any edit differs from the last file, so the flag flips immediately
   // rather than waiting out the debounce.
   _dirtySinceFileSave = true;
@@ -610,6 +657,11 @@ function onEditorChange(_code: string, changes: ChangeSet): void {
 async function runBlock(view: EditorView): Promise<void> {
   if (session.source === null) {
     setStatus('', `nothing is running yet · ${runKeys()} runs the whole file first`);
+    return;
+  }
+  // The block would go into a scene it has nothing to do with.
+  if (session.replaced) {
+    setStatus('', `none of this scene has run yet · ${runKeys()} runs the whole file first`);
     return;
   }
   const { state } = view;
@@ -684,6 +736,13 @@ const editorView = goboEditor.view;
 // press put an unfinished look on stage and reformat the document on the way.
 // Falls back to the buffer only before anything has run.
 onCueChange((_name, previous) => {
+  // Stopped, with another scene in the editor since: the look is the old
+  // scene's, and running it would light the rig from code nobody can see.
+  if (!isRunning() && session.replaced) {
+    restoreCue(previous);
+    setStatus('', `that look belongs to the last scene · ${runKeys()} runs this one`);
+    return;
+  }
   void (async (): Promise<void> => {
     const source = session.source ?? editorView.state.doc.toString();
     const ok = await runEval(source, { format: false });
@@ -1029,6 +1088,7 @@ setInterval(() => {
   keepAwake(isRunning());
   // A cue can bring in a universe that the last run did not use.
   refreshVisualizerLabel();
+  reclaimRunningLine();
 }, 100);
 
 // ─── BPM inline edit ─────────────────────────────────────────────────────────
@@ -1267,9 +1327,7 @@ function refreshOutputIndicator(): void {
  */
 function refreshOutputStatus(): void {
   refreshOutputIndicator();
-  if (!isRunning() || !describeOutput()) return;
-  const { msg } = runningStatus(outputLinks(), _runNote, undeliveredHint());
-  if (_delivery.shouldWrite(msg, { kind: _statusKind, msg: _statusMsg })) showRunning();
+  if (describeOutput()) refreshRunningLine();
 }
 
 /** Problems already in the log, so each is written once while it lasts. */
@@ -1828,9 +1886,9 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Scene bar ───────────────────────────────────────────────────────────────
 // One button: share. Bundled examples are on the docs panel, beside the
-// reference that explains them. There is no scene list and no name, because
-// the browser holds one working buffer: it is the document on screen, and
-// nothing else exists for a name to tell it apart from.
+// reference that explains them, with a new scene above them. There is no scene
+// list and no name, because the browser holds one working buffer: it is the
+// document on screen, and nothing else exists for a name to tell it apart from.
 
 /** Shorten a name for a status line. A legal filename can still be too long
  *  to read in a one-line status message. */
@@ -1966,40 +2024,78 @@ function loadCodeIntoEditor(code: string): void {
  * Ask before throwing away work that exists nowhere else.
  *
  * Resolves true when it is safe to proceed. Called by every path that replaces
- * the whole buffer: a share link or an example.
+ * the whole buffer: a share link, an example or a new scene.
  */
-async function confirmReplace(title: string): Promise<boolean> {
-  if (!_dirtySinceFileSave) return true;
+async function confirmReplace(title: string, source: SceneSource): Promise<boolean> {
+  if (!_dirtySinceFileSave || editorView.state.doc.toString().trim() === '') return true;
+  const plan = planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() });
   return ask({
     title,
     body: 'It replaces the scene in the editor, which has changes saved nowhere else. '
       + 'Undo brings them back until you reload the page.'
-      + (isRunning() ? ' What is running now stops.' : ''),
+      + (isRunning() ? ` ${fateOfRunning(plan)}` : ''),
     yes: 'replace my scene',
     no: 'keep my scene',
   });
 }
 
+/** What the rig is doing. Stopped with something still lit is a look held by
+ *  "freeze last frame". */
+function rigNow(): RigNow {
+  if (isRunning()) return 'running';
+  const lit = [...getAllUniverses().values()].some((buf) => buf.some((level) => level !== 0));
+  return lit ? 'holding' : 'dark';
+}
+
 /**
- * Swap the whole buffer for something else: an example or a shared scene.
- * Always lands stopped, so new code runs only when the operator asks for it.
+ * Swap the whole buffer for another scene.
  *
- * `message` goes on the status bar. `example` is the id of a bundled scene;
- * any other text exists nowhere outside this browser, so whatever would
- * replace it next has to ask.
+ * What becomes of the one that is running is up to the "loading a scene"
+ * setting, and by default it is left alone: see scene-loading.ts. The new code
+ * runs only when the operator asks for it.
+ *
+ * `what` says on the status bar what has landed.
  */
-function replaceBuffer(code: string, message: string, example?: string): void {
+function replaceBuffer(code: string, what: string, source: SceneSource): void {
+  const plan = planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() });
+  // A run still waiting for the formatter was asked for on the scene that is
+  // going, and would pick up this one instead.
+  _runTurn++;
   loadCodeIntoEditor(code);
-  // After the dispatch above, whose change event set the flag true.
-  _dirtySinceFileSave = example === undefined;
-  runStop();
-  setStatus('', message);
+  // A link can hold an untouched bundled scene, so this goes by the text. The
+  // browser copy has to know which one was opened on purpose, or the next
+  // refresh takes it for an old opening scene and swaps it for the new.
+  const text = editorView.state.doc.toString();
+  const bundled = exampleWithCode(text);
+  // After the dispatch above, whose change event set the flag true. A scene
+  // out of a link exists nowhere outside this browser, so whatever would
+  // replace it next has to ask. The others do, or hold nothing.
+  _dirtySinceFileSave = source === 'link' && bundled === undefined;
+  if (plan.stop) runStop();
+  if (!isRunning()) {
+    // The looks on the bar were the last scene's.
+    beginCues();
+    rebuildCueBar();
+  }
+  setStatus('', landedLine(what, runKeys(), rigNow()));
   // Persist immediately, and regardless of the autosave setting: the editor
-  // is showing the new scene, so the browser copy has to be it too. An example
-  // records first that it was opened on purpose, so a refresh keeps it. Last,
-  // so a browser that refuses gets the final word on the status bar.
-  if (example !== undefined) saveExample(example, code);
+  // is showing the new scene, so the browser copy has to be it too. Last, so a
+  // browser that refuses gets the final word on the status bar.
+  if (bundled) saveExample(bundled.id, text);
   saver.save();
+  if (!_dirtySinceFileSave) markSavedToFile();
+  if (plan.run) void runEval(text);
+}
+
+/** An empty editor to write in. The last scene keeps the lights until this one
+ *  runs, which is what makes it a way to build the next thing during a set. */
+async function handleNewScene(): Promise<void> {
+  if (!await confirmReplace('Start a new scene?', 'new')) {
+    setStatus('', 'new scene not started · nothing replaced');
+    return;
+  }
+  replaceBuffer('', 'new scene', 'new');
+  editorView.focus();
 }
 
 // ─── Share link ──────────────────────────────────────────────────────────────
@@ -2133,24 +2229,23 @@ sceneShareEl.addEventListener('click', () => { void handleShare(); });
 // their own, so the scenes sit next to the reference that explains them. The
 // panel announces a click; deciding what that does to the buffer is here.
 
-/** Load a bundled scene into the working buffer, warning about unsaved work. */
-async function loadExample(ex: Example): Promise<void> {
+/** Load a bundled scene into the working buffer, warning about unsaved work.
+ *  `source` is 'link' for a short link to one, which never starts it. */
+async function loadExample(ex: Example, source: 'example' | 'link' = 'example'): Promise<void> {
   // Opening the link again, or a refresh that still carries it, finds the
   // scene already there and possibly running.
   if (ex.code === editorView.state.doc.toString()) {
     saveExample(ex.id, ex.code);
     _dirtySinceFileSave = false;
     setStatus('', `example: ${ex.label} is already in the editor · ${runKeys()} to run`);
+    if (planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() }).run) void runEval(ex.code);
     return;
   }
-  if (!await confirmReplace(`Load the "${ex.label}" example?`)) {
+  if (!await confirmReplace(`Load the "${ex.label}" example?`, source)) {
     setStatus('', 'example not loaded · nothing replaced');
     return;
   }
-  // Untouched example text is ours, not the user's work, so the next replace
-  // has nothing to warn about. buffer.ts seeds a brand-new browser from
-  // EXAMPLES[0] on the same reasoning.
-  replaceBuffer(ex.code, `example: ${ex.label} · ${runKeys()} to run`, ex.id);
+  replaceBuffer(ex.code, `example: ${ex.label}`, source);
 }
 
 // ─── Shared scenes ───────────────────────────────────────────────────────────
@@ -2178,7 +2273,8 @@ async function handleArrival(loading: boolean): Promise<void> {
   if (arrival === null) return;
 
   // A short link to a bundled scene, gobolive.cc/#example=showcase: the same
-  // as picking it in the docs panel's examples tab.
+  // as picking it in the docs panel's examples tab, except that it never runs
+  // by itself.
   if (arrival.kind === 'example') {
     clearShareFromLocation();
     const ex = getExample(arrival.id);
@@ -2187,7 +2283,7 @@ async function handleArrival(loading: boolean): Promise<void> {
       setStatus('error', `no bundled example called "${arrival.id}"`);
       return;
     }
-    await loadExample(ex);
+    await loadExample(ex, 'link');
     return;
   }
 
@@ -2224,7 +2320,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   }
 
   _openedFromLink = true;
-  if (!await confirmReplace('Open the shared scene?')) {
+  if (!await confirmReplace('Open the shared scene?', 'link')) {
     // The link stays in the address bar. It is the only copy of somebody
     // else's scene the page has, and keeping it lets the user secure their own
     // work first and open the link afterwards. A refresh asks again, which is
@@ -2235,7 +2331,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   // Stripped only once it has been taken, so a refresh does not offer to
   // replace the scene with itself.
   clearShareFromLocation();
-  replaceBuffer(shared.code, `shared scene loaded · read it, then ${runKeys()} to run`);
+  replaceBuffer(shared.code, 'shared scene · read it first', 'link');
 }
 
 // ─── Legacy scenes notice ────────────────────────────────────────────────────
@@ -2354,6 +2450,10 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
     return;
   }
   void loadExample(ex);
+});
+
+docsBodyEl.addEventListener('gobo:scene-action', (ev) => {
+  if ((ev as CustomEvent<SceneAction>).detail === 'new') void handleNewScene();
 });
 
 docsBodyEl.addEventListener('gobo:try-example', (ev) => {
@@ -2590,7 +2690,7 @@ initStrudel().then(() => {
   // whichever order the network decides, and its message, that the code on
   // screen came from a link, says more than the generic hint.
   if (!_openedFromLink) {
-    setStatus('', readyHint());
+    setStatus('', readyHint(isTouchOnly(), getSettings().blockEval));
   }
 });
 

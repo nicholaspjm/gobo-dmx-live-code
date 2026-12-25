@@ -36,6 +36,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   key to press. They are gone after the first run.
 - **About and privacy** sections in the docs, with the version, the licence, the
   source of this version and the notices for every package gobo ships.
+- **A new scene** row at the top of the docs panel's examples tab empties the
+  editor to write in.
+- **"loading a scene" in settings** picks what the lights do when another scene
+  goes in the editor: stay on the last one, start a bundled example straight
+  away, or stop first.
 - **Links to the docs**: `#docs=fixtures` opens a tab, `#docs=fadeOut` looks up
   a word.
 - **A button per universe** on the level strip.
@@ -44,6 +49,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Changed
 
+- **Opening another scene leaves the lights on.** The last scene runs until you
+  run the new one, as in Strudel, and the status bar says so. It used to stop
+  the rig, which put the stage in the dark. A scene from a link still never runs
+  by itself.
 - **Changing the output moves the show.** The old output goes dark and is let
   go. It used to hold its last look. A run that names no output keeps the one it
   has.
@@ -82,6 +91,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **A refresh keeps what you typed since the last run**, an old tab no longer
   writes over newer work from another, and a browser that will not store the
   scene says so.
+- **An example you opened is still there after a refresh**, and so is one that
+  came in a link. Until it was edited, a refresh put the opening scene back.
 - **Share links made on this machine point at gobolive.cc.**
 - **Holding the stop key counts as one press.** In freeze mode the repeats
   blacked the rig out.
@@ -101,11 +112,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - Sliders, swatches and meters stay with their line as you type.
 - Formatting keeps what you type while it works.
 - Search results in the docs for scenes and panels can be clicked.
+- The hints name the right keys when "block on ctrl+enter" is on.
 - **The docs examples do what they say.** Several left a light simply on, one
   failed, and the TouchDesigner recipe for `td()` named an operator that cannot
   accept a connection. It uses the Web Server DAT now.
-- The README no longer describes saving and opening files, which gobo does not
-  have.
+- **Opening a scene no longer blacks out a rig that stop had left holding a
+  look.** It counted as the second press of stop.
+- **A look button cannot start a scene that is no longer in the editor.** After
+  opening another scene, it ran the old one.
 
 ## [0.7.5] - 2026-09-27
 

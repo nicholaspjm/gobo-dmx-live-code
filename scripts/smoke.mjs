@@ -8,9 +8,10 @@
  *
  * The unit tests cover the parts. This covers what they cannot: that the
  * production bundle boots, that a run reaches the connector, that the connector
- * puts the right bytes in an Art-Net packet, and that the rig goes dark when
- * the scene is stopped and when the program is closed. Light left on after a
- * program closes has nothing running that could turn it off.
+ * puts the right bytes in an Art-Net packet, that opening another scene leaves
+ * the light alone, and that the rig goes dark when the scene is stopped and when
+ * the program is closed. Light left on after a program closes has nothing
+ * running that could turn it off.
  *
  * Everything goes to 127.0.0.1 on a spare port. No packet leaves the machine.
  * It needs port 3001 free and stops everything it starts.
@@ -242,5 +243,19 @@ async function throughEditor() {
   await retype(5, 0, ')');
   await press('Enter', 'Enter', 13, CTRL);
   await until(lit(1, 102), 'channel 1 at 102 again');
+
+  // Another scene over this one. It has been typed in, so the page asks.
+  await evaluate("location.hash = '#example=colours'");
+  await until(() => evaluate("document.getElementById('ask-dialog').open"), 'the page to ask before replacing the scene');
+  await evaluate("document.getElementById('ask-yes').click()");
+  await until(() => evaluate("document.querySelector('.cm-content').textContent.includes('colours in time')"),
+    'the other scene to be in the editor');
+  await sleep(300);
+  check(last[0] === 102 && last[1] === 153, 'opening another scene leaves the lights on the last one');
+
+  await press('Enter', 'Enter', 13, CTRL);
+  await until(() => last[1] === 0, 'channel 2 to go out with the last scene');
+  check(!dark(), 'ctrl+enter swaps the new scene in');
+
   check(problems.length === 0, `no uncaught errors in the page${problems.length ? `: ${problems.join('; ')}` : ''}`);
 }

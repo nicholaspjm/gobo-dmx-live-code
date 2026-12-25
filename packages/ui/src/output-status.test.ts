@@ -23,6 +23,18 @@ describe('the status line of a running scene', () => {
     expect(out).toEqual({ kind: 'error', msg: 'running, but artnet() was never reached. HINT' });
   });
 
+  it('says so for as long as another scene is in the editor', () => {
+    const swapped = (links: Partial<Links>) => runningStatus({ ...none, ...links }, null, 'HINT', 'ctrl+enter');
+    expect(swapped({ connector: artnet })).toEqual({
+      kind: '',
+      msg: 'the last scene is still running · art-net 10.0.0.5:6454 · ctrl+enter swaps this one in',
+    });
+    // An output that is not reached is the more urgent of the two.
+    const lost = swapped({ connector: { ...artnet, delivered: false } });
+    expect(lost.kind).toBe('error');
+    expect(lost.msg).toMatch(/^the last scene is running, but artnet\(\) was never reached/);
+  });
+
   it('turns red when the usb interface is unplugged', () => {
     const lost = { connected: false, named: true, lost: true };
     expect(line({ usb: lost })).toMatchObject({ kind: 'error', msg: expect.stringMatching(/unplugged/) });

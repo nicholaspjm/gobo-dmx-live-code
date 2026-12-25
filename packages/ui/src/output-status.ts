@@ -90,17 +90,22 @@ function describeConnector(out: { config: Record<string, unknown>; delivered: bo
  *
  * `note` is what the run itself had to say. The bar shows a short mark for it,
  * short enough to keep the output name on the line; `full` has the text.
+ *
+ * `swapKeys` is given while the editor holds a different scene from the one on
+ * the rig, and is what swaps them. Nothing else on screen explains where the
+ * light is coming from then, so the line does.
  */
 export function runningStatus(
-  links: Links, note: string | null, hint: string,
-): { kind: 'ok' | 'error'; msg: string; full?: string } {
+  links: Links, note: string | null, hint: string, swapKeys: string | null = null,
+): { kind: '' | 'ok' | 'error'; msg: string; full?: string } {
+  const running = swapKeys === null ? 'running' : 'the last scene is running';
   const out = describeLinks(links);
   if (out && !out.delivered) {
     const msg = out.short !== 'usb()'
-      ? `running, but ${out.short} was never reached. ${hint}`
+      ? `${running}, but ${out.short} was never reached. ${hint}`
       : links.usb.lost
-        ? 'running, but the usb interface is unplugged. Plug it back in and it picks up where the scene is.'
-        : `running, but the usb interface is disconnected. ${hint}`;
+        ? `${running}, but the usb interface is unplugged. Plug it back in and it picks up where the scene is.`
+        : `${running}, but the usb interface is disconnected. ${hint}`;
     return { kind: 'error', msg };
   }
 
@@ -108,12 +113,15 @@ export function runningStatus(
   // nobody asked for is no concern of this scene's.
   const problems = links.connector ? links.problems : [];
   const failing = problems.find((p) => p.level === 'error');
-  if (failing) return { kind: 'error', msg: `running, but ${failing.text}` };
+  if (failing) return { kind: 'error', msg: `${running}, but ${failing.text}` };
 
   const full = [note, ...problems.map((p) => p.text)].filter((n) => n !== null).join(' ');
+  const where = `${out ? ` · ${out.text}` : ''}${full === '' ? '' : ' · ⚠ see log'}`;
   return {
-    kind: 'ok',
-    msg: `✓ running${out ? ` · ${out.text}` : ''}${full === '' ? '' : ' · ⚠ see log'}`,
+    kind: swapKeys === null ? 'ok' : '',
+    msg: swapKeys === null
+      ? `✓ running${where}`
+      : `the last scene is still running${where} · ${swapKeys} swaps this one in`,
     ...(full === '' ? {} : { full }),
   };
 }

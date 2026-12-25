@@ -13,9 +13,15 @@ export function isTouchOnly(): boolean {
   }
 }
 
-/** For the middle of a sentence: `press ${runKeys()} to run it`. */
-export function runKeys(touch = isTouchOnly()): string {
-  return touch ? '▶' : 'ctrl+enter';
+/**
+ * For the middle of a sentence: `press ${runKeys()} to run it`.
+ *
+ * `swapped` is the "block on ctrl+enter" setting, which moves the whole scene
+ * to the shifted chord.
+ */
+export function runKeys(touch = isTouchOnly(), swapped = false): string {
+  if (touch) return '▶';
+  return swapped ? 'ctrl+shift+enter' : 'ctrl+enter';
 }
 
 export function stopKeys(touch = isTouchOnly()): string {
@@ -23,10 +29,10 @@ export function stopKeys(touch = isTouchOnly()): string {
 }
 
 /** The line the status bar waits on once the engine is ready. */
-export function readyHint(touch = isTouchOnly()): string {
+export function readyHint(touch = isTouchOnly(), swapped = false): string {
   return touch
     ? '▶ to run  ·  ■ to stop'
-    : 'ctrl+enter to run  ·  ctrl+space / ctrl+. to stop  ·  alt+m for minimal view';
+    : `${runKeys(false, swapped)} to run  ·  ctrl+space / ctrl+. to stop  ·  alt+m for minimal view`;
 }
 
 /** What the sim says in place of lamps on somebody's first visit. */

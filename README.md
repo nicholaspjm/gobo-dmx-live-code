@@ -244,8 +244,7 @@ one idea each in a few lines: a rhythm in quotes, colours in time, fades, a chas
 pixel grid, moving heads, looks and cues, and a scene that needs no lights at all. After those come
 *four pars and a strobe* (a small real rig), *language tour* (most of the language in one file),
 *one custom fixture*, *a set that plays itself*, and *showcase* (a set to perform against a 124 BPM
-track). Most are files in `demos/`. Loading one replaces the editor, and asks first if you
-have edited the scene in it. Each has a short link of its own, such as
+track). Most are files in `demos/`. Each has a short link of its own, such as
 `https://gobolive.cc/#example=light-show`; the last word is the scene's id in
 `packages/ui/src/examples.ts`. The docs have links too: `https://gobolive.cc/#docs=fixtures` opens
 that tab, and any other word, `#docs=fadeOut`, is looked up.
@@ -254,13 +253,18 @@ that tab, and any other word, `#docs=fadeOut`, is looked up.
 > flash fast enough to trigger seizures in people with photosensitive epilepsy. Warn an audience
 > before you use them.
 
-To keep a show in a file, open **share**, press **copy the code instead** and paste it into a
-`.js` file. The code is the whole scene, so the file opens with syntax highlighting in any
-editor and diffs line by line; to load it, paste it back. A scene that lives only in this
-browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
+### Changing scenes while the lights are on
 
-A share link or an example arrives stopped and waits for `Ctrl+Enter`. It asks before it
-replaces a scene you have edited, and undo brings the old one back until you reload.
+Putting another scene in the editor does not touch the rig. The last scene runs until you press
+`Ctrl+Enter` on the new one, and the status bar says so. The same goes for **new scene**, at the top
+of the examples sub-tab, which makes it a way to write the next one during a set. The looks on the
+cue bar are still the running scene's, and stop still stops it.
+
+**loading a scene** in settings has the two other choices: start a bundled example straight away, as
+Strudel does, or stop the lights first. A scene from a link never starts by itself.
+
+gobo asks before it replaces a scene you have edited, and undo brings the old one back until you
+reload.
 
 ### Share links
 
@@ -284,8 +288,8 @@ browser, so a scene relying on a fixture you imported needs its `defineFixture()
 scene itself to work on someone else's machine.
 
 > **A shared link is someone else's code, and scene code is not sandboxed.** Opening one and
-> pressing `Ctrl+Enter` runs it on your machine. A shared scene never auto-runs: it loads
-> stopped, and asks before it replaces what you had. Read it before you run it.
+> pressing `Ctrl+Enter` runs it on your machine. A shared scene never runs by itself, and asks
+> before it replaces what you had. Read it before you run it.
 > [SECURITY.md](SECURITY.md#share-links-carry-someone-elses-code-into-your-browser) has the
 > detail.
 
@@ -448,7 +452,8 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 | Nothing arrives in TouchDesigner | Connector still in Art-Net or mock mode, or the `OSC In CHOP` port doesn't match `osc(host, port)` | See [docs/touchdesigner.md](docs/touchdesigner.md); only channels you drive are transmitted |
 | Stutter, or a saturated network | Send rate too high for the link | Drop **send rate** to 30 Hz in settings |
 | A share link opens gobo but loads no scene | The link was truncated in transit. Chat apps and mail clients cut long URLs, and half a payload cannot be decoded | Re-send it as a link, not as text that wraps, or use **copy the code instead** in the share dialog and send the text |
-| Opened a shared scene and nothing happens | Shared scenes arrive stopped on purpose, because they are someone else's code | Read the code, then `Ctrl+Enter` |
+| Opened a shared scene and nothing happens | A shared scene never runs by itself, because it is someone else's code | Read the code, then `Ctrl+Enter` |
+| The lights do not match the code | Another scene was put in the editor and has not been run, so the last one is still playing. The status bar says so | `Ctrl+Enter` swaps the new one in, `Ctrl+.` stops the old one |
 
 ---
 

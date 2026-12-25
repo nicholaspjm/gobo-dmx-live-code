@@ -52,4 +52,10 @@ describe('hints', () => {
     expect(firstVisitLine(true)).not.toContain('ctrl');
     expect(readyHint(true)).not.toMatch(/ctrl|alt/);
   });
+
+  it('name the shifted chord when the setting has swapped the two', () => {
+    expect(readyHint(false)).toMatch(/^ctrl\+enter to run/);
+    expect(readyHint(false, true)).toMatch(/^ctrl\+shift\+enter to run/);
+    expect(readyHint(true, true)).not.toMatch(/ctrl/);
+  });
 });

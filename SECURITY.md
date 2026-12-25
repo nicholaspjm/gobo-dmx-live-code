@@ -87,13 +87,16 @@ malicious scene from a harmless one.
 
 ### Mitigations
 
-In `handleSharedScene()` / `replaceBuffer()` in
-`packages/ui/src/main.ts`, and in `share.ts`:
+In `handleArrival()` / `replaceBuffer()` in `packages/ui/src/main.ts`, `planLoad()` in
+`scene-loading.ts`, and in `share.ts`:
 
-- A scene from a link never runs on arrival. It is loaded into the editor and the
-  scheduler is stopped; nothing on the load path calls `evalCode()`. Running is a deliberate
-  `Ctrl+Enter` or a press of the run button. The same holds for a link pasted into a tab
-  that already has gobo open, which is handled on `hashchange`.
+- A scene from a link never runs on arrival, whatever the "loading a scene" setting says;
+  only an example picked in the docs panel can. Running it is a deliberate `Ctrl+Enter` or a
+  press of the run button. The same holds for a link pasted into a tab that already has
+  gobo open, which is handled on `hashchange`.
+- What was running before keeps running, so what the lights do is still your own last scene.
+  Picking a look, by button, key or MIDI, picks it from that scene and does not run the new
+  one, and neither does a run that was still waiting for the formatter when the scene arrived.
 - Your own work is not replaced without asking. If you have typed anything since the buffer
   was last replaced, you are asked to confirm before the shared scene takes its place.
   Saying no leaves both your buffer and the link where they were, so you can copy your work
@@ -115,7 +118,7 @@ In `handleSharedScene()` / `replaceBuffer()` in
   restrict what a shared scene may call, because the eval
   boundary that would make such a check meaningful does not exist by design. Obfuscated or
   merely long code is code you have not read.
-- The stopped state only delays a run: one habitual `Ctrl+Enter` runs it. There
+- Waiting to be run only delays a run: one habitual `Ctrl+Enter` runs it. There
   is no banner saying where the code came from; the confirm prompt is the only moment it is
   named as a shared scene.
 - A shared scene persists once loaded. It is written into the working buffer

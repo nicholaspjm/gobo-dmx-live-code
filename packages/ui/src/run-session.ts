@@ -87,6 +87,22 @@ export class RunSession {
     return out;
   }
 
+  /**
+   * Whether the editor holds another scene altogether: nothing but space is
+   * left in it of the source that is running. True after opening a file over a
+   * running scene, and after clearing the editor to write something new.
+   */
+  get replaced(): boolean {
+    const running = this.running;
+    if (running === null || running.trim() === '') return false;
+    let at = 0;
+    for (const h of this.hunks()) {
+      if (running.slice(at, h.fromA).trim() !== '') return false;
+      at = h.toA;
+    }
+    return running.slice(at).trim() === '';
+  }
+
   /** The document to run for ctrl+shift+enter, or null if nothing there changed. */
   splice(from: number, to: number): Spliced | null {
     if (this.running === null) return null;
@@ -129,9 +145,12 @@ export class RunSession {
     return hit;
   }
 
-  /** The 1-based line of the editor that a line of the running source is on. */
+  /**
+   * The 1-based line of the editor that a line of the running source is on, or
+   * null when the editor holds another scene and has no such line.
+   */
   lineToBuffer(line: number, buffer: { lineAt(pos: number): { number: number }; length: number }): number | null {
-    if (this.running === null) return null;
+    if (this.running === null || this.replaced) return null;
     let at = 0;
     for (let n = 1; n < line; n++) {
       const nl = this.running.indexOf('\n', at);

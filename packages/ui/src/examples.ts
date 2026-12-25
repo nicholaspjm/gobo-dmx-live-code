@@ -366,3 +366,8 @@ bar.pixels.each(cosine.slow(2).range(-7, 1), 2)                      // walk
 export function getExample(id: string): Example | undefined {
   return EXAMPLES.find((e) => e.id === id);
 }
+
+/** The bundled scene this text is an untouched copy of, if it is one. */
+export function exampleWithCode(code: string): Example | undefined {
+  return EXAMPLES.find((e) => e.code === code);
+}

@@ -17,6 +17,7 @@ import { THEMES, THEME_LIST, THEME_GROUPS, LEGACY_THEME_IDS, type ThemeId } from
 import { ask } from './ask.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { migrateLegacyKey } from './storage-migration.js';
+import type { OnLoad } from './scene-loading.js';
 
 const STORAGE_KEY = 'gobo-settings-v1';
 
@@ -55,6 +56,9 @@ const LEGACY_SEND_RATES: Record<number, SendRate> = { 60: 40, 120: 44 };
 export interface Settings {
   /** What runStop() does. Default 'blackout'. */
   stopAction: StopAction;
+  /** What the lights do when another scene is put in the editor. Default
+   *  'keep'. The rules are in scene-loading.ts. */
+  onLoad: OnLoad;
   /** Whether the editor autosaves on every change. Default true. */
   autosave: boolean;
   /** Whether inline pattern viz (.flash / .glow / .wave) renders.
@@ -135,6 +139,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   stopAction: 'blackout',
+  onLoad: 'keep',
   autosave: true,
   inlineViz: true,
   simTooltips: true,
@@ -413,6 +418,16 @@ export function mountSettingsPanel(opts: {
           control: select('stopAction', s.stopAction, [
             { value: 'blackout', label: 'blackout (default)' },
             { value: 'freeze',   label: 'freeze last frame' },
+          ]),
+        })}
+        ${row({
+          key: 'onLoad',
+          label: 'loading a scene',
+          hint: 'what the lights do when you open an example or a link, or start a new scene. only the bundled examples can start by themselves: a link waits for you to run it.',
+          control: select('onLoad', s.onLoad, [
+            { value: 'keep', label: 'lights stay on (default)' },
+            { value: 'run',  label: 'start the examples' },
+            { value: 'stop', label: 'stop first' },
           ]),
         })}
         ${row({

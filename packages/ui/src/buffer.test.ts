@@ -32,7 +32,7 @@ import {
   dismissLegacyNotice,
 } from './buffer.js';
 
-import { EXAMPLES } from './examples.js';
+import { EXAMPLES, exampleWithCode } from './examples.js';
 
 // ─── localStorage stub ───────────────────────────────────────────────────────
 
@@ -182,6 +182,15 @@ describe('a chosen example', () => {
     expect(isUnsavedSinceFileSave()).toBe(false);
     saveBuffer(`${showcase.code}\nwash.dim(1)`);
     expect(isUnsavedSinceFileSave()).toBe(true);
+  });
+
+  // A link and a file carry the text and not the id, so the text finds it.
+  it('is recognised by its text, however it arrived', () => {
+    const opened = exampleWithCode(showcase.code);
+    expect(opened).toBe(showcase);
+    saveExample(opened!.id, showcase.code);
+    expect(loadBuffer().code).toBe(showcase.code);
+    expect(exampleWithCode(`${showcase.code}\n`)).toBeUndefined();
   });
 
   it('does not shelter a different bundled scene', () => {
