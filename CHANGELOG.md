@@ -31,7 +31,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   an 8-pixel RGB bar and a fogger.
 - **The connector reports its own problems** on the status bar, the outputs
   panel and the log: a refused send, a bad setting, two universes on one sACN
-  number, or a node on a network this computer is not on.
+  number, or an address that is this computer's own.
 - **First visit.** A few lines where the lights go say what gobo is and which
   key to press. They are gone after the first run.
 - **About and privacy** sections in the docs, with the version, the licence, the
