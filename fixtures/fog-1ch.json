@@ -1,0 +1,13 @@
+{
+  "goboFixture": 1,
+  "id": "fog-1ch",
+  "def": {
+    "name": "Fog Machine (1ch output)",
+    "manufacturer": "Generic",
+    "type": "generic",
+    "channelCount": 1,
+    "channels": [
+      { "offset": 0, "name": "fog", "type": "control", "description": "Fog output: 0 is off, 1 is full. It makes no light, so stop it with .fog(0) rather than .off()" }
+    ]
+  }
+}

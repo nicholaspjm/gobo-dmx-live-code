@@ -1,0 +1,18 @@
+{
+  "goboFixture": 1,
+  "id": "par-rgbwauv-6ch",
+  "def": {
+    "name": "RGBWA+UV LED PAR (6ch, no dimmer)",
+    "manufacturer": "Generic",
+    "type": "rgbw",
+    "channelCount": 6,
+    "channels": [
+      { "offset": 0, "name": "red",   "type": "color", "description": "Red" },
+      { "offset": 1, "name": "green", "type": "color", "description": "Green" },
+      { "offset": 2, "name": "blue",  "type": "color", "description": "Blue" },
+      { "offset": 3, "name": "white", "type": "color", "description": "White" },
+      { "offset": 4, "name": "amber", "type": "color", "description": "Amber" },
+      { "offset": 5, "name": "uv",    "type": "color", "description": "UV" }
+    ]
+  }
+}

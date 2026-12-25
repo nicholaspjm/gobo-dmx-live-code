@@ -43,6 +43,12 @@ Their pre-0.2 `generic-*` spellings (and `strobe-basic`) still resolve to the
 built-ins, so the validator rejects those too. Pick a manufacturer-and-model
 id.
 
+Name the master dimmer `dim`. A `uv`, `amber` or `white` channel is read as
+one more lamp whichever of `intensity` or `color` it is typed. A `position`
+channel with a partner named after it, `pan` and `panFine`, is driven as one
+16-bit value. A head with `cyan`, `magenta` and `yellow` and no red, green or
+blue is read as colour flags, where 0 is out of the beam.
+
 Two channels cannot share an offset. A strip covers every channel of every
 pixel, so an 8-pixel `rgbw` strip at offset 2 runs to offset 33 and the next
 channel goes at 34 or later.

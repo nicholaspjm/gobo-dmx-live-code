@@ -1,0 +1,16 @@
+{
+  "goboFixture": 1,
+  "id": "dimmer-pack-4ch",
+  "def": {
+    "name": "Dimmer Pack (4 outputs)",
+    "manufacturer": "Generic",
+    "type": "dimmer",
+    "channelCount": 4,
+    "channels": [
+      { "offset": 0, "name": "dim1", "type": "intensity", "description": "Output 1" },
+      { "offset": 1, "name": "dim2", "type": "intensity", "description": "Output 2" },
+      { "offset": 2, "name": "dim3", "type": "intensity", "description": "Output 3" },
+      { "offset": 3, "name": "dim4", "type": "intensity", "description": "Output 4" }
+    ]
+  }
+}
