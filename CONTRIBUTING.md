@@ -91,7 +91,7 @@ the hosted app a few minutes later.
 
 ## Dev setup
 
-Clone, `npm install`, `npm run dev`. The [README](README.md#run-it-locally)
+Clone, `npm install`, `npm run dev`. The [README](README.md#run-it-from-a-checkout)
 has the commands. `npm run dev` starts both workspaces: the UI on
 http://localhost:3000 (Vite) and the bridge on ws://localhost:3001 (`tsx watch`,
 restarts on save). It needs Node 22.12 or
@@ -110,7 +110,7 @@ The rest of the scripts:
 | `npm run dev:ui` / `npm run dev:bridge` | either half on its own |
 | `npm run build` | UI production bundle → `dist/` (what Pages deploys) |
 | `npm run preview` | serve that bundle locally |
-| `npm run bump -- 0.6.0` | set the version in all eight places it is written (five package.json files, the lockfile, `APP_VERSION`, `CONNECTOR_VERSION`). No commit, no tag; the changelog section is still yours to write |
+| `npm run bump -- 0.6.0` | set the version in all seven places it is written (four package.json files, the lockfile, `APP_VERSION`, `CONNECTOR_VERSION`). No commit, no tag; the changelog section is still yours to write |
 | `npm run record:demo` | re-record `docs/media/demo.gif` and `screenshot.png` from the current build, with headless Chrome and ffmpeg. Do it before a release that changes what the app looks like |
 | `npm run bridge:build` / `npm run bridge:start` | compile the bridge with `tsc`, then run it from `dist` |
 | `npm run bridge:selftest` | send a known ramp straight to the wire, bypassing browser and bridge; `--help` for options |
@@ -165,7 +165,7 @@ fixture, so say in the PR description what you tested against:
   unicast, 2 universes".
 - No hardware: set `"mode": "mock"` in `packages/bridge/bridge.config.json` (or
   call `mock()` in the editor) and the bridge prints the non-zero channels about
-  twice a second, which confirms frames are produced and channels land where you
+  once a second, which confirms frames are produced and channels land where you
   expect. `npm run bridge:selftest` covers the other half: it emits a known ramp
   directly, so you can point a capture or a node at it without the browser in the
   picture.

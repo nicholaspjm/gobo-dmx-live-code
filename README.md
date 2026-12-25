@@ -37,7 +37,7 @@ The pattern engine is [@strudel/core](https://strudel.cc): the same waveform and
 - Output to Art-Net 4, sACN (E1.31), OSC, a USB DMX interface over WebSerial with nothing installed, TouchDesigner directly, or mock
 - One working scene, autosaved to the browser as you type
 - A share link that holds the whole scene, with no server involved
-- Five bundled demo scenes, on the examples tab of the docs, from two lines to a full set on a real rig
+- Fifteen bundled scenes, on the examples tab of the docs, from two lines to a full set on a real rig
 - Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to rig button on any of them writes the `fixture()` lines for as many as you own, at the next free address
 - The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, and says when a scene sends somewhere the rig cannot hear
 - Errors name their line and tint it, and a misspelt name gets a "did you mean"
@@ -171,8 +171,8 @@ has the detail.
 ### Diagnostics and startup mode
 
 When nothing reaches the rig, run `npm run doctor`. It checks each link in the chain and reports
-what it measured, including the two mistakes that fail silently: sending to your own machine's IP, and the computer being
-on a different subnet from the node.
+what it measured, including a mistake that fails silently: sending to your own machine's IP. It also lists the networks
+this computer is on, so you can check the node is on one of them.
 
 `packages/bridge/bridge.config.json` sets the connector's startup output. It ships in `artnet`
 mode pointed at `127.0.0.1`, which only reaches software on the same machine. Edit the host
@@ -396,7 +396,7 @@ One WebSocket frame in, one UDP send out per universe. Wire cadence matches what
 | Art-Net | 530-byte ArtDmx (`OpOutput 0x5000`) | UDP to the configured host, port 6454; unicast or a broadcast address, your choice | Full 512-channel payload each frame; sequence 0, so receivers do not reorder |
 | sACN (E1.31) | 638-byte E1.31 packet | UDP multicast `239.255.<hi>.<lo>`, port 5568 | Random CID per connector process, source name `gobo`; a sequence counter per universe. Scene universe 0 goes out on the base universe, the first argument of `sacn()`; the others go out as numbered. Streams are ended with the terminated flag when the output changes or the connector stops |
 | OSC | `/gobo/<uni>/<ch>` float | UDP unicast | Only channels that are non-zero, plus one zero per channel transitioning off. A blackout repeats those zeros twice |
-| Mock | n/a | n/a | Logs the non-zero channels about twice a second (`mock.logIntervalFrames`) |
+| Mock | n/a | n/a | Logs the non-zero channels about once a second (every `mock.logIntervalFrames` frames) |
 
 ### Fixtures
 

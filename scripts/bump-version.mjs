@@ -5,10 +5,10 @@
  *   npm run bump -- 0.5.4
  *
  * Every package is released together on one tag, and the version lives in
- * eight places: the five package.json files, the lockfile's copies of them,
+ * seven places: the four package.json files, the lockfile's copies of them,
  * APP_VERSION in core and CONNECTOR_VERSION in the bridge. The two constants
  * exist because neither build can read a package.json at runtime (see the
- * comments beside them), and tests fail if any of the eight disagree. Editing
+ * comments beside them), and tests fail if any of the seven disagree. Editing
  * them by hand is how a release goes out half-bumped.
  *
  * It changes the files and makes no commit or tag. The changelog section is

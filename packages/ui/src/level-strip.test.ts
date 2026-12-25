@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
+import { createBoxUniverse, hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 
 const SCREEN = 99;
 
@@ -38,5 +38,16 @@ describe('hasMoreRight', () => {
     expect(hasMoreRight({ scrollWidth: 900, clientWidth: 600, scrollLeft: 0 })).toBe(true);
     expect(hasMoreRight({ scrollWidth: 900, clientWidth: 600, scrollLeft: 299 })).toBe(false);
     expect(hasMoreRight({ scrollWidth: 600, clientWidth: 600, scrollLeft: 0 })).toBe(false);
+  });
+});
+
+describe('the universe a USB box is sent', () => {
+  it('stays the scene\'s own after a stop, however often stop is pressed', () => {
+    const box = createBoxUniverse();
+    expect(box([])).toBe(0);
+    expect(box([1, 4])).toBe(1);
+    expect(box([])).toBe(1);
+    expect(box([])).toBe(1);
+    expect(box([2])).toBe(2);
   });
 });

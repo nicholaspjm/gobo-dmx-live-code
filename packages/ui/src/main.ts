@@ -98,7 +98,7 @@ import { BufferSaver } from './buffer-saver.js';
 import { placeScene, readArrival } from './scene-arrival.js';
 import { ask } from './ask.js';
 import { hasCmdKey, isHandheld } from './platform.js';
-import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
+import { createBoxUniverse, hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 import { DeliveryStatus } from './delivery-status.js';
 import { firstVisitLine, isTouchOnly, readyHint, runKeys as keysToRun, stopKeys } from './hints.js';
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
@@ -825,9 +825,10 @@ document.addEventListener('keydown', (e) => {
     // would change nothing.
     // Only the editor's own text: an inline slider or swatch sits inside the
     // editor but CodeMirror ignores keys from widgets, so "drag a fader, then
-    // run" has to be handled here or it does nothing.
+    // run" has to be handled here or it does nothing. The find bar is in there
+    // too, and would take the chord for a plain Enter and replace a match.
     const active = document.activeElement;
-    if (editorEl.contains(active) && !active?.closest('.gobo-slider, .gobo-picker')) return;
+    if (active?.closest('.cm-content') && !active.closest('.gobo-slider, .gobo-picker')) return;
     e.preventDefault();
     e.stopPropagation();
     // Outside the editor there is no caret to watch, but the editor's own
@@ -925,8 +926,12 @@ function visualizedUniverse(): number {
  * naming one, and a run that does says which are not being sent.
  */
 function usbUniverse(): number {
-  return getUsbUniverse() ?? shownUniverse(getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE), null);
+  const active = getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE);
+  const box = boxUniverse(active);
+  return getUsbUniverse() ?? box;
 }
+
+const boxUniverse = createBoxUniverse();
 
 /**
  * What a single-universe output cannot carry, or null.
@@ -1957,7 +1962,7 @@ function shortFilename(filename: string): string {
 // ─── Choosing an output from the panel ──────────────────────────────────────
 
 /** A live output call on a line of its own, trailing comment and all. */
-const OUTPUT_LINE = /^[ \t]*(?:artnet|sacn|osc|mock|usb|td)[ \t]*\(.*\)[ \t]*;?[ \t]*(?:\/\/.*)?$/m;
+const OUTPUT_LINE = /^[ \t]*(?:artnet|sacn|osc|mock|usb|td)[ \t]*\([^()]*\)[ \t]*;?[ \t]*(?:\/\/.*)?$/m;
 
 /**
  * Write an output call into the scene from the outputs panel.
@@ -2149,6 +2154,13 @@ async function handleNewScene(): Promise<void> {
   editorView.focus();
 }
 
+/** The scene being opened is the one on screen. If it is also what is playing,
+ *  the line about that stays. */
+function sayAlreadyHere(what: string): void {
+  if (isRunning() && session.source === editorView.state.doc.toString()) showRunning();
+  else setStatus('', `${what} is already in the editor · ${runKeys()} to run`);
+}
+
 /** Put a scene read from a file in the editor. */
 async function placeFile(opened: OpenedScene): Promise<void> {
   const file = shortFilename(opened.filename);
@@ -2156,7 +2168,7 @@ async function placeFile(opened: OpenedScene): Promise<void> {
     // Already here, which makes the file the copy of what is on screen.
     _home = { name: opened.name, file: null };
     markSaved();
-    setStatus('', `${file} is already in the editor · ${runKeys()} to run`);
+    sayAlreadyHere(file);
     return;
   }
   if (!await confirmReplace(`Open ${file}?`, 'file')) {
@@ -2381,7 +2393,7 @@ async function loadExample(ex: Example, source: 'example' | 'link' = 'example'):
   if (ex.code === editorView.state.doc.toString()) {
     saveExample(ex.id, ex.code);
     _dirtySinceFileSave = false;
-    setStatus('', `example: ${ex.label} is already in the editor · ${runKeys()} to run`);
+    sayAlreadyHere(`example: ${ex.label}`);
     if (planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() }).run) void runEval(ex.code);
     return;
   }

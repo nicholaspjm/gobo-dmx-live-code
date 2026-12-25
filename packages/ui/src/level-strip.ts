@@ -23,6 +23,19 @@ export function shownUniverse(offered: number[], picked: number | null): number 
   return offered[0] ?? 0;
 }
 
+/**
+ * The universe a USB box is sent, for a scene that does not name one: the
+ * lowest it drives. A stopped rig drives none, and the box goes on with the one
+ * it had, or it would be sent another universe's zeros and swing its heads.
+ */
+export function createBoxUniverse(): (active: number[]) => number {
+  let last = 0;
+  return (active) => {
+    if (active.length > 0) last = shownUniverse(active, null);
+    return last;
+  };
+}
+
 /** Whether a row that scrolls sideways has something past its right edge. The
  *  few pixels of slack absorb browser zoom, which leaves fractions behind. */
 export function hasMoreRight(el: { scrollWidth: number; clientWidth: number; scrollLeft: number }): boolean {

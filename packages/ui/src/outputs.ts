@@ -114,7 +114,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     browser: 'no',
     needs: 'connector',
     plain:
-      'A dry run. Nothing is driven; the connector prints which channels are live about twice a second.',
+      'A dry run. Nothing is driven; the connector prints which channels are live about once a second.',
   },
 ];
 
@@ -485,6 +485,7 @@ export function mountOutputsPanel(opts: {
   onUseCode?: (code: string) => void;
 }): OutputsPanel {
   const { bodyEl, isOpen, onUsbRequest, onUseCode } = opts;
+  let howToStartOpen = false;
 
   function useButton(code: string): HTMLButtonElement {
     const b = document.createElement('button');
@@ -623,6 +624,10 @@ export function mountOutputsPanel(opts: {
   function renderHowToStart(): HTMLElement {
     const wrap = document.createElement('details');
     wrap.className = 'connector-how';
+    // The panel is drawn again at every failed try at the connector, a few
+    // seconds apart, and must not fold away under someone reading it.
+    wrap.open = howToStartOpen;
+    wrap.addEventListener('toggle', () => { howToStartOpen = wrap.open; });
 
     const summary = document.createElement('summary');
     summary.className = 'connector-how-summary';
@@ -708,6 +713,7 @@ export function mountOutputsPanel(opts: {
   }
 
   function render(): void {
+    const readingHow = document.activeElement?.classList.contains('connector-how-summary') ?? false;
     bodyEl.replaceChildren();
 
     const intro = document.createElement('p');
@@ -894,6 +900,7 @@ export function mountOutputsPanel(opts: {
     }
 
     bodyEl.appendChild(foot);
+    if (readingHow) bodyEl.querySelector<HTMLElement>('.connector-how-summary')?.focus();
   }
 
   function refresh(): void {

@@ -135,6 +135,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   look.** It counted as the second press of stop.
 - **A look button cannot start a scene that is no longer in the editor.** After
   opening another scene, it ran the old one.
+- **USB: stop leaves moving heads pointing where they are on any universe.** With
+  a scene that was not on universe 0, the lamp went out and the heads swung.
+- **sACN no longer flashes black after a scene moves between universe 0 and the
+  base universe**, which go out as the same one.
+- **A failed run no longer changes a `register()` the playing scene uses.**
+- **Looks chosen by a pattern match their buttons.** A channel a look leaves
+  alone keeps what the scene set around the looks; it went dark before.
+  `hush()` inside a look darkens that look and not the whole scene, and a
+  `cue()` inside a look stays inside it.
+- **`midi()` works inside a pattern**, as in `midi(7).mul(0.5)`.
+- **Narrowing a slider's range takes effect on the run**, not when the handle is
+  next moved.
+- **`all()` with a change that gives nothing back is an error.** It darkened the
+  rig in silence.
+- **A `Set`, a list or a function of your own keeps the text you give it.** The
+  live outline could turn it into a pattern, and the scene ran wrong.
+- Ctrl+enter in the find bar runs the scene. In the replace box it used to
+  replace a match.
+- "Add to scene" on the outputs panel no longer replaces other code on the same
+  line as the output.
+- The instructions for starting the connector stay open while you read them.
+- Art-Net universes above 32767 are refused. They arrived as another universe.
+- The connector ignores a message it cannot read, where one kind could stop it.
+
 
 ## [0.7.5] - 2026-09-27
 

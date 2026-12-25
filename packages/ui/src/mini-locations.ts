@@ -20,6 +20,7 @@
  * guarantees a mistyped paren leaves the rig as it was.
  */
 
+import { lightNames } from './declared-lights.js';
 import { stripNonCode } from './source-scan.js';
 // The module on its own: the package index reads `window` at import time.
 import { PATTERN_VIZ_METHOD_NAMES } from '@gobo/core/pattern-viz';
@@ -271,6 +272,21 @@ function stringArgs(source: string, stripped: string, open: number): StringArg[]
   return found.map((f) => ({ ...f, only: whole }));
 }
 
+/** Whether what ends here is a pattern .add() belongs to: a chain, a quoted
+ *  rhythm or a waveform. A name could hold a Set. */
+function takesPatternAdd(before: string): boolean {
+  if (/\bnew\s+[\w$.]+\s*(\([^()]*\))?\s*$/.test(before)) return false;
+  return /[)'"`]\s*$/.test(before)
+    || /\b(sine|cosine|saw|isaw|tri|square|rand|perlin|irand|time|signal)2?\s*$/.test(before);
+}
+
+/** Whether what ends here is a strip or its pixels, and not a list. */
+function takesColourFill(before: string, lights: ReadonlySet<string>): boolean {
+  if (/\.pixels\s*$/.test(before) || /\b(rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\([^()]*\)\s*$/.test(before)) return true;
+  const name = /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/.exec(before);
+  return name !== null && lights.has(name[1]);
+}
+
 /**
  * `wash.dim('1 - 1 -')` becomes `wash.dim(m('1 - 1 -', offsetOfTheQuote))`, so
  * a bare string gets the same live outline as mini('…'), and so do the strings
@@ -283,17 +299,27 @@ function patternStringEdits(source: string): Edit[] {
   } catch {
     return [];
   }
+  const ownNames = new Set(
+    [...stripped.matchAll(/\b(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]),
+  );
+  const lights = lightNames(source);
   const edits: Edit[] = [];
   for (const match of stripped.matchAll(PATTERN_CALLS)) {
     const at = match.index ?? 0;
     // thing.stack('…') is somebody else's method.
-    if (match.groups?.fn !== undefined && /[.$]/.test(stripped[at - 1] ?? '')) continue;
-    // JavaScript's own Array(4).fill('x') puts the string in a list.
-    if (match.groups?.setter === 'fill' && /(\bArray\s*\([^()]*\)|\])\s*$/.test(stripped.slice(Math.max(0, at - 80), at))) continue;
+    const { fn, method, setter } = match.groups ?? {};
+    if (fn !== undefined && /[.$]/.test(stripped[at - 1] ?? '')) continue;
+    // So is one the scene wrote under the same name.
+    if (fn !== undefined && ownNames.has(fn)) continue;
+    // JavaScript has an add() and a fill() of its own, which keep what they are
+    // given, and nothing would fail: the scene would run and be wrong.
+    const before = stripped.slice(Math.max(0, at - 160), at);
+    if (method === 'add' && !takesPatternAdd(before)) continue;
+    if (setter === 'fill' && !takesColourFill(before, lights)) continue;
     const open = at + match[0].length - 1;
     for (const arg of stringArgs(source, stripped, open)) {
       // With anything beside the string, a setter means something else.
-      if (match.groups?.setter !== undefined && !arg.only) continue;
+      if (setter !== undefined && !arg.only) continue;
       const literal = source.slice(arg.quote, arg.close + 1);
       const body = literal.slice(1, -1);
       // A quoted number is that raw value ('128' is 128 of 255), not a step of

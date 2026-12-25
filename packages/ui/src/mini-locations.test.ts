@@ -170,3 +170,22 @@ describe('strings the editor leaves for the engine', () => {
     }
   });
 });
+
+describe('names JavaScript or the scene already has a use for', () => {
+  it('leaves a Set, a list held in a name and the scene\'s own function alone', () => {
+    for (const src of [
+      "const on = new Set(); on.add('front')",
+      "new Set().add('front')",
+      "const s = []; s.fill('on')",
+      "function seq(k) { return levels[k] ?? 0 }\nw.dim(seq('front'))",
+      "const add = k => k + 1; add('front')",
+    ]) expect(tagLocations(src).code).toBe(src);
+  });
+
+  it('still tags the pattern and the strip', () => {
+    for (const src of [
+      "sine.add('0 1')", "mini('0 1').add('1 0')", "s.mul(2).add('0 1')", "const s = rgbStrip(1, 8)\ns.fill('red blue')",
+      "bar.pixels.fill('red blue')", "rgbStrip(1, 8).fill('red blue')", "seq('1 0', '0 1')",
+    ]) expect(tagLocations(src).tagged, src).toBeGreaterThan(0);
+  });
+});
