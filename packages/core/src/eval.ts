@@ -229,6 +229,22 @@ function applyAllChanges(): void {
   mapLightChannels((value) => changes.reduce<unknown>((acc, change) => change(asStrudelPattern(acc)), value) as PatternOrValue);
 }
 
+/**
+ * Let an error inside a pattern reach the tick.
+ *
+ * Strudel's queryArc() catches whatever the pattern throws, logs it and
+ * answers with no steps, so the light goes dark and nothing says which one or
+ * why. The tick has a guard of its own that reports the channel, and every
+ * other reader here has one too, so the error is passed on to them.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function installThrowingQuery(proto: any, State: any, TimeSpan: any): void {
+  if (typeof State !== 'function' || typeof TimeSpan !== 'function') return;
+  proto.queryArc = function (this: { query(state: unknown): unknown[] }, begin: number, end: number, controls = {}) {
+    return this.query(new State(new TimeSpan(begin, end), controls));
+  };
+}
+
 /** Strudel's Pattern and Hap, kept once the engine loads, for asStrudelPattern(). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _patternKit: { Pattern: any; Hap: any } | null = null;
@@ -549,6 +565,7 @@ export async function initStrudel(): Promise<void> {
       if (proto) installLog(core.Pattern, proto);
       if (proto) installPalette(proto);
       _patternKit = { Pattern: core.Pattern, Hap: core.Hap };
+      if (proto) installThrowingQuery(proto, core.State, core.TimeSpan);
       if (proto) installJux(proto, core.stack as (...pats: unknown[]) => unknown);
     } catch {
       // Strudel's internals changed shape, or sample failed. Audio reactives

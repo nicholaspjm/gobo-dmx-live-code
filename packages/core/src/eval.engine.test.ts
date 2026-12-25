@@ -111,3 +111,26 @@ describe('looks on offer', () => {
     expect(core.isCueDrivenByPattern()).toBe(false);
   });
 });
+
+describe('a pattern that throws while it plays', () => {
+  it('is reported against its channel', () => {
+    run(`${RIG}w.dim('1 1'.fast('<1 a>'))\nx.dim(1)`);
+    expect(at(0.1)).toBe(255);
+    expect(core.getQueryFailures()).toEqual([]);
+    expect(at(1.1)).toBe(0);
+    expect(at(1.1, 2)).toBe(255);
+    expect(core.getQueryFailures()).toMatchObject([{ universe: 0, channel: 1, message: 'Invalid argument' }]);
+  });
+
+  it('is reported from a bare signal too', () => {
+    run("ch(1, sine.fmap(() => { throw new Error('boom') }))");
+    at(0.1);
+    expect(core.getQueryFailures()).toMatchObject([{ channel: 1, message: 'boom' }]);
+  });
+
+  it('is reported from a colour', () => {
+    run("fixture(1, 'rgb').color('<red blue>'.fast('<1 a>'))");
+    at(1.1);
+    expect(core.getQueryFailures().map((f) => f.channel)).toEqual([1, 2, 3]);
+  });
+});
