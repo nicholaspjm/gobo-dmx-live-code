@@ -317,7 +317,7 @@ Clock (Web Worker, 60 Hz, setInterval)
    │  postMessage("tick")
    ▼
 Scheduler (main thread)
-   • advance cyclePos by (bpm / 60 / 4) * dt      (dt clamped ≤ 100 ms)
+   • advance cyclePos by (bpm / 60 / 4) * dt      (gaps over 3 s count as 100 ms)
    • fire per-tick callbacks
    ▼
 DMX.tick(cyclePos)
@@ -336,8 +336,8 @@ Visualizer (rAF, 30 fps, read-only snapshot)   +   WS sender (wall-clock throttl
 
 ### Engine
 
-- The clock lives in a Web Worker. A `setInterval(16)` in [clockWorker.ts](packages/core/src/clockWorker.ts) posts `"tick"` messages to the main thread. Chromium doesn't throttle worker timers, so the clock keeps firing at ~60 Hz even when the tab is backgrounded ([scheduler.ts](packages/core/src/scheduler.ts)).
-- The cycle position advances by `(bpm / 60) / 4` cycles per second (4 beats per cycle). `dt` is clamped at 100 ms so a machine sleep or long GC pause doesn't send the phase spinning ([scheduler.ts](packages/core/src/scheduler.ts)). An external clock provider (audio playhead) can override `cyclePos`; nothing installs one in this release.
+- The clock lives in a Web Worker. Its code is part of the bundle ([clockWorker.ts](packages/core/src/clockWorker.ts)), so a run fetches nothing. A `setInterval(16)` in it posts `"tick"` messages to the main thread. Chromium doesn't throttle worker timers, so the clock keeps firing at ~60 Hz even when the tab is backgrounded ([scheduler.ts](packages/core/src/scheduler.ts)).
+- The cycle position advances by `(bpm / 60) / 4` cycles per second (4 beats per cycle). A gap of up to 3 s between ticks counts in full, so the show is still on the beat after a dialog or a long GC pause. A longer one, such as the machine sleeping, counts as 100 ms, so the phase doesn't leap ([scheduler.ts](packages/core/src/scheduler.ts)). An external clock provider (audio playhead) can override `cyclePos`; nothing installs one in this release.
 - Pattern evaluation uses [@strudel/core](https://strudel.cc) as the pattern engine. `sine`, `saw`, mini-notation, `.slow / .fast / .add / .range / .early / .late` are Strudel patterns. Each tick, every registered channel calls `pattern.queryArc(cyclePos, cyclePos + ε)` to sample the value at that moment ([dmx.ts](packages/core/src/dmx.ts)). The gobo-specific chain methods `.flash / .glow / .wave` are added by monkey-patching `Pattern.prototype`; user code can add its own with `register(name, change)`, as in `register('punch', range(-4, 1))` ([eval.ts](packages/core/src/eval.ts)). If Strudel fails to load, evaluation is disabled and the status bar says why; reload the page to retry. There is no fallback waveform mode.
 - Live eval is not sandboxed. User code runs via `new Function(...)` in strict mode with a curated globals object (DMX API, fixture API, Strudel waveforms, `Math`, `console`). Those names shadow the page's globals without removing them, and the code runs in the page's own realm. That keeps hot swaps fast and gives no protection against hostile code ([eval.ts](packages/core/src/eval.ts), and [SECURITY.md](SECURITY.md)).
 - Universe state is a `Map<number, Uint8Array(512)>`, zeroed and rewritten every tick, so a scene swap is atomic at the tick boundary ([dmx.ts](packages/core/src/dmx.ts)).
@@ -346,7 +346,7 @@ Visualizer (rAF, 30 fps, read-only snapshot)   +   WS sender (wall-clock throttl
 
 - Tab throttling: the clock is in a worker, and the visualizer's rAF loop never drives DMX. Patterns keep running with the tab hidden or the window minimized.
 - Hot swap: `evalCode` calls `clearDefs()`, which wipes pattern defs *and* universe buffers; the next tick rebuilds everything from the new code, so a swap reaches the wire whole ([dmx.ts](packages/core/src/dmx.ts)).
-- Send rate: the sender is throttled against the wall clock rather than the tick count, using `1000 / sendRate` ms as its interval (default 40 Hz; 25 / 30 / 40 / 44 in settings, since DMX itself carries about 44 frames a second). A slow render tick does not back up the send queue ([main.ts](packages/ui/src/main.ts), [settings.ts](packages/ui/src/settings.ts)).
+- Send rate: each frame is timed from when the previous one was due, not from the tick that sent it, so the average is the rate you picked even though the clock ticks every 16 ms (default 40 Hz; 25 / 30 / 40 / 44 in settings, since DMX itself carries about 44 frames a second). A slow render tick does not back up the send queue ([send-pacer.ts](packages/core/src/send-pacer.ts), [settings.ts](packages/ui/src/settings.ts)).
 - Going dark: idle all-zero universes are skipped to save UDP bandwidth. When a universe goes from live to all-zero, exactly one trailing zero-frame is sent so downstream fixtures latch off; Art-Net and sACN receivers otherwise hold the last value indefinitely ([websocket.ts](packages/core/src/websocket.ts)).
 - Per-tick errors: a broken pattern's error is caught, the clock keeps running, and that channel outputs zero until you fix it ([scheduler.ts](packages/core/src/scheduler.ts)).
 - Connector reconnect: two seconds after a close, doubling to a thirty-second ceiling, and back to two the moment a scene picks an output that needs it. Sends are dropped while disconnected ([websocket.ts](packages/core/src/websocket.ts)).

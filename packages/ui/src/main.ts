@@ -45,6 +45,7 @@ import {
   getDirectUrl,
   isDirectConnected,
   onDirectStatusChange,
+  SendPacer,
   sendUniverseState,
   sendUsbDmx,
   getUsbUniverse,
@@ -867,7 +868,7 @@ initVisualizer(visualizerEl);
 // a WiFi link. Configurable via settings.sendRate: default 40 Hz, just under
 // what DMX itself carries, lower for wireless rigs. Read fresh each tick so it
 // can change live without re-evaluating.
-let _lastSendMs = 0;
+const _sendPacer = new SendPacer();
 
 // Patterns run user code on every query, so a scene can start throwing long
 // after evalCode() reported success. tick() contains that: the offending
@@ -943,11 +944,8 @@ onTick((cyclePos, _delta) => {
   // 3. Push to the level strip, following whichever universe the scene drives.
   updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
 
-  // 4. Send to bridge (time-throttled to the configured send rate).
-  const sendIntervalMs = 1000 / getSettings().sendRate;
-  const now = performance.now();
-  if (now - _lastSendMs >= sendIntervalMs) {
-    _lastSendMs = now;
+  // 4. Send to the outputs, at the configured send rate.
+  if (_sendPacer.ready(performance.now(), getSettings().sendRate)) {
     sendUniverseState(getAllUniverses());
     // A USB DMX interface carries one universe, so it gets the primary one.
     // Anything on another universe is a network output's job. Sent on the same

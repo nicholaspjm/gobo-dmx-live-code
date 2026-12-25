@@ -1,4 +1,5 @@
 export * from './scheduler.js';
+export * from './send-pacer.js';
 export * from './dmx.js';
 export * from './eval.js';
 export * from './cues.js';
