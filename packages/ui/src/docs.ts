@@ -8,6 +8,8 @@
  * reference that explains them.
  */
 
+import { APP_VERSION } from '@gobo/core/connector-version';
+
 import { EXAMPLES } from './examples.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 
@@ -64,6 +66,8 @@ interface DocEntry {
   tabLink?: DocCategory;
   /** Opens a panel page instead of a docs tab (the live outputs panel). */
   panelLink?: string;
+  /** Opens an address in a new tab. */
+  href?: string;
 }
 
 interface DocSection {
@@ -104,7 +108,7 @@ export const DOCS: DocSection[] = [
     category: 'examples',
     title: 'bundled scenes',
     blurb:
-      'Working scenes to read or take apart. Loading one replaces what is in the editor, and asks first if you have unsaved work. Take a share link or copy the code before you say yes. Each has a short link too: gobolive.cc/#example=showcase opens the showcase.',
+      'Working scenes to read or take apart. Loading one replaces what is in the editor, and asks first if you have edited the scene that is there. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
     entries: EXAMPLES.map((ex) => ({
       name: ex.label,
       signature: `${ex.code.split('\n').length} lines`,
@@ -127,7 +131,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. It has no name, because it is the only one. share copies a link carrying the whole scene, and that link is the durable copy. The share dialog also gives you the code as text, which is the copy to keep for a long scene. Bundled demos are on the examples tab here. Anything that replaces the buffer arrives stopped, and asks first.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. It has no name, because it is the only one. share copies a link carrying the whole scene, and that link is the durable copy. The share dialog also gives you the code as text, which is the copy to keep for a long scene. Bundled demos are on the examples tab here. Anything that replaces your scene arrives stopped, and asks first if you have edited it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
     entries: [],
   },
   {
@@ -2067,6 +2071,30 @@ export const DOCS: DocSection[] = [
       },
     ],
   },
+
+  {
+    category: 'welcome',
+    title: 'about',
+    blurb:
+      `gobo ${APP_VERSION} is free software under the GNU Affero General Public License, version 3 or later. You can use, study, change and share it, and it comes with no warranty. The pattern engine is Strudel, copyright its contributors, under the same licence. gobo is a separate project and is not run by Strudel.`,
+    entries: [
+      { name: 'source code', signature: 'this version of gobo, on github', description: '',
+        href: `https://github.com/nicholaspjm/gobo-dmx-live-code/tree/v${APP_VERSION}` },
+      { name: 'Strudel', signature: 'the project the pattern language comes from', description: '',
+        href: 'https://strudel.cc' },
+      { name: 'licence', signature: 'AGPL-3.0-or-later, the full text', description: '',
+        href: '/LICENSE.txt' },
+      { name: 'third-party notices', signature: 'every package gobo ships, and its licence', description: '',
+        href: '/THIRD_PARTY_NOTICES.txt' },
+    ],
+  },
+  {
+    category: 'welcome',
+    title: 'privacy',
+    blurb:
+      "gobo has no accounts, no analytics and no cookies. Scenes, saved fixtures and settings are kept in this browser. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The desktop app and the connector ask GitHub whether there is a newer release.",
+    entries: [],
+  },
 ];
 
 function escapeHtml(s: string): string {
@@ -2076,10 +2104,24 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;');
 }
 
+/** A row that opens an address in a new tab, leaving the scene where it is. */
+function renderHref(entry: DocEntry, end: string, extraClass = ''): string {
+  const bag = [entry.name, entry.signature].join(' ').toLowerCase();
+  return `
+    <a class="doc-link${extraClass}" href="${escapeHtml(entry.href!)}" target="_blank" rel="noopener" data-search="${escapeHtml(bag)}">
+      <span class="doc-link-label">
+        <span class="doc-name">${escapeHtml(entry.name)}</span>
+        <span class="doc-signature">${escapeHtml(entry.signature)}</span>
+      </span>
+      ${end}
+    </a>`;
+}
+
 function renderSection(sec: DocSection): string {
   const blurb = sec.blurb ? `<p class="doc-blurb">${escapeHtml(sec.blurb)}</p>` : '';
   const entries = sec.entries
     .map((e) => {
+      if (e.href) return renderHref(e, '<span class="doc-link-arrow" aria-hidden="true">↗</span>');
       // An example entry is a clickable row that loads the scene. Same shape
       // as a tab link, and it carries its blurb because that is the only
       // description of what the scene does.
@@ -2257,6 +2299,9 @@ function scoreEntry(
 /** Render a single entry as a flat search-result card, including the
  *  section it came from as a tiny tag on the right of the header. */
 function renderResultEntry(entry: DocEntry, section: DocSection): string {
+  if (entry.href) {
+    return renderHref(entry, `<span class="doc-section-tag">${escapeHtml(section.title)}</span>`, ' doc-result');
+  }
   if (entry.tabLink) {
     // Same markup as a welcome-page link, with an added section tag.
     return `
@@ -2359,8 +2404,26 @@ function applyTabFilter(sectionsEl: HTMLElement, activeCategory: DocCategory): v
   });
 }
 
+/**
+ * What a #docs= link opens: one of the tabs, or a section such as about, by
+ * the word on it. Anything else is looked up.
+ */
+export function docsTarget(topic: string): { tab: DocCategory; section?: string } | { search: string } {
+  const word = topic.toLowerCase();
+  const tab = DOC_TABS.find((t) => t.id === word);
+  if (tab) return { tab: tab.id };
+  const section = DOCS.find((s) => s.title.toLowerCase() === word);
+  if (section) return { tab: section.category ?? 'reference', section: section.title };
+  return { search: topic };
+}
+
+export interface DocsPanel {
+  /** Show a tab, or look a word up. The caller opens the panel. */
+  show(topic: string): void;
+}
+
 /** Render the docs content into the panel body. */
-export function renderDocs(body: HTMLElement): void {
+export function renderDocs(body: HTMLElement): DocsPanel {
   // Two content views: a browse view (sections grouped by tab) and a
   // search view (flat list sorted by relevance score). Which one shows
   // depends on whether the search field has content.
@@ -2474,9 +2537,23 @@ export function renderDocs(body: HTMLElement): void {
   // shell raises PANEL_OPEN_EVENT on the page it shows.
   body.addEventListener(PANEL_OPEN_EVENT, () => {
     // Deferred so the slide-in transition does not fight the focus.
-    setTimeout(() => input.focus(), 50);
+    setTimeout(() => input.focus({ preventScroll: true }), 50);
   });
 
   // Initial render
   update();
+
+  return {
+    show(topic) {
+      const target = docsTarget(topic);
+      input.value = 'search' in target ? target.search : '';
+      if ('tab' in target) switchTab(target.tab);
+      update();
+      if ('section' in target) {
+        [...sectionsEl.querySelectorAll<HTMLElement>('.doc-section-title')]
+          .find((h) => h.textContent === target.section)
+          ?.scrollIntoView();
+      }
+    },
+  };
 }

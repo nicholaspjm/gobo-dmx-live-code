@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite';
 
+import { licenceFiles } from './third-party.js';
+
 export default defineConfig({
   base: '/',
+  plugins: [licenceFiles()],
   server: {
     port: 3000,
     // This computer only unless asked, the same rule the connector follows.

@@ -2165,6 +2165,15 @@ async function handleArrival(loading: boolean): Promise<void> {
     return;
   }
 
+  // gobolive.cc/#docs=fixtures. Nothing to do with the scene, which stays.
+  if (arrival.kind === 'docs') {
+    clearShareFromLocation();
+    // Opened first: a section can only be scrolled to while it is on screen.
+    _panel?.open('docs');
+    docsPanel.show(arrival.topic);
+    return;
+  }
+
   // Read before the decode, which takes a moment.
   const own = isOwnHash();
   const shared = await decodeShareFromLocation();
@@ -2306,7 +2315,7 @@ const settingsBodyEl = document.getElementById('settings-body') as HTMLElement;
 let _panel: PanelHost | null = null;
 const pageIsOpen = (id: string) => (): boolean => _panel?.isOpen(id) ?? false;
 
-renderDocs(docsBodyEl);
+const docsPanel = renderDocs(docsBodyEl);
 
 // The reference raises this when one of its example rows is clicked. It
 // carries the id rather than the scene itself, so an unknown id fails visibly
