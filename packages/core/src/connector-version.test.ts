@@ -198,12 +198,15 @@ describe('connectorNotice', () => {
     expect(notice?.fix).toBeTruthy();
   });
 
-  it('tells someone how to replace the copy that starts at login', () => {
-    // The trap the original investigation fell into: a new binary replaces the
-    // running process but not the login item, so tomorrow starts the old one.
-    const notice = connectorNotice({ version: null, settled: true }, '0.3.0');
-    expect(notice?.fix).toContain('--uninstall');
-    expect(notice?.fix).toContain('log in');
+  it('says to stop the old connector before running the new one', () => {
+    // It holds the port and has no window, so a new one started beside it only
+    // says the port is in use and exits.
+    const fix = connectorNotice({ version: null, settled: true }, '0.3.0')?.fix ?? '';
+    expect(fix).not.toContain('replaces the one running now');
+    expect(fix.indexOf('Stop')).toBeLessThan(fix.indexOf('download'));
+    expect(fix).toContain('Task Manager');
+    expect(fix).toContain('log in');
+    expect(fix).toContain('brew services restart');
   });
 
   it('says a connector from before the origin check is open to any site, and to replace it now', () => {
@@ -220,8 +223,8 @@ describe('connectorNotice', () => {
     // thing connected, so the advice is to close the page.
     const notice = connectorNotice({ version: '0.5.2', updates: true, settled: true }, '0.5.3');
     expect(notice?.fix).toContain('updates itself');
-    expect(notice?.fix).not.toContain('--uninstall');
-    expect(connectorNotice({ version: '0.5.2', updates: false, settled: true }, '0.5.3')?.fix).toContain('--uninstall');
+    expect(notice?.fix).not.toContain('Stop the one');
+    expect(connectorNotice({ version: '0.5.2', updates: false, settled: true }, '0.5.3')?.fix).toContain('Stop the one');
   });
 
   it('does not say so about a connector that has the origin check', () => {

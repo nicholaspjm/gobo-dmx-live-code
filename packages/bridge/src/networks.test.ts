@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import type { NetworkInterfaceInfo } from 'os';
 
-import { localNetworks } from './networks.js';
+import { createNetworkWatch, localNetworks, type LocalNetwork } from './networks.js';
 
 function v4(address: string, netmask: string, internal = false): NetworkInterfaceInfo {
   return { address, netmask, family: 'IPv4', mac: '00:00:00:00:00:00', internal, cidr: null };
@@ -43,5 +43,21 @@ describe('the networks this computer is on', () => {
 
   it('works out a broadcast that does not end in .255', () => {
     expect(localNetworks({ en0: [v4('10.1.2.70', '255.255.255.192')] })[0].broadcast).toBe('10.1.2.127');
+  });
+});
+
+describe('noticing a change', () => {
+  const wifi: LocalNetwork = { address: '192.168.1.5', netmask: '255.255.255.0', broadcast: '192.168.1.255' };
+  const rig: LocalNetwork = { address: '2.0.0.7', netmask: '255.0.0.0', broadcast: '2.255.255.255' };
+
+  it('says so once, with the new list, when an adapter is plugged in', () => {
+    let now = [wifi];
+    const heard: LocalNetwork[][] = [];
+    const watch = createNetworkWatch(() => now, (n) => heard.push(n));
+    watch.check();
+    now = [wifi, rig];
+    watch.check();
+    watch.check();
+    expect(heard).toEqual([[wifi, rig]]);
   });
 });

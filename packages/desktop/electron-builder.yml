@@ -52,6 +52,10 @@ nsis:
 
 mac:
   category: public.app-category.music
+  # What macOS shows when it asks whether the app may reach the local network,
+  # which it does the first time Art-Net or sACN goes out.
+  extendInfo:
+    NSLocalNetworkUsageDescription: gobo sends DMX to the lighting equipment on your network.
   target:
     - dmg
     - zip

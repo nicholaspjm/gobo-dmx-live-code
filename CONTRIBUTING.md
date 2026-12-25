@@ -123,7 +123,7 @@ Releasing, and undoing a bad release, is in [docs/releasing.md](docs/releasing.m
 
 ```
 packages/core/     clock worker, scheduler, pattern eval, DMX state, WS client, fixtures. No DOM.
-packages/bridge/   Node WebSocket server → Art-Net / sACN / OSC / mock UDP. Stateless: one frame in, one packet out.
+packages/bridge/   Node WebSocket server → Art-Net / sACN / OSC / mock UDP. One frame in, one packet out, and it never leaves the rig lit when a page or the process goes.
 packages/ui/       Vite frontend: CodeMirror editor, visualizer, sim panel, the tabbed side panel.
 ```
 

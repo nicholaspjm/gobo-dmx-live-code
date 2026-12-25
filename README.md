@@ -105,12 +105,17 @@ and the connector alongside it.
 To keep using the hosted page, add the connector, which is the same sender on its own.
 Download the one for your system from
 [Releases](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest) and run it once. It
-sets itself to start when you log in, and `--uninstall` undoes that. Then open the app and press
+sets itself to start when you log in, and `--uninstall` undoes that. If you move the file, run it
+once from its new place and the login item follows. Then open the app and press
 `ctrl+enter`.
 
-The connector updates itself (0.5.2 and later). When a release comes out it downloads the new
-one, checks it against the checksum GitHub publishes, and switches over the next time nothing is
-connected to it, so a show is never interrupted. `--no-update` turns that off. A Homebrew copy is updated with
+It has no window once it starts at login. To stop it, end `gobo-connector` in Activity Monitor or
+Task Manager, or run `pkill -f gobo-connector` on macOS or Linux. A Homebrew copy is stopped with
+`brew services stop gobo-connector`.
+
+The connector updates itself (0.5.2 and later). While no page is connected it looks for a new
+release, downloads it, checks it against the checksum GitHub publishes, and switches over, so a
+show is never interrupted. `--no-update` turns that off. A Homebrew copy is updated with
 `brew upgrade gobo-connector` instead.
 
 On an Apple Silicon Mac or x86_64 Linux, Homebrew installs it without the first-run warning,
@@ -355,26 +360,28 @@ Visualizer (rAF, 30 fps, read-only snapshot)   +   WS sender (wall-clock throttl
 ### Runtime behaviour
 
 - Tab throttling: the clock is in a worker, and the visualizer's rAF loop never drives DMX. Patterns keep running with the tab hidden or the window minimized.
-- Hot swap: `evalCode` calls `clearDefs()`, which wipes pattern defs *and* universe buffers; the next tick rebuilds everything from the new code, so a swap reaches the wire whole ([dmx.ts](packages/core/src/dmx.ts)).
+- Hot swap: a run builds its scene to one side and swaps it in only once all of it has evaluated. A run that fails leaves the scene that was playing as it was, and one that succeeds reaches the wire whole on the next tick ([dmx.ts](packages/core/src/dmx.ts)).
 - Send rate: each frame is timed from when the previous one was due, not from the tick that sent it, so the average is the rate you picked even though the clock ticks every 16 ms (default 40 Hz; 25 / 30 / 40 / 44 in settings, since DMX itself carries about 44 frames a second). A slow render tick does not back up the send queue ([send-pacer.ts](packages/core/src/send-pacer.ts), [settings.ts](packages/ui/src/settings.ts)).
-- Going dark: idle all-zero universes are skipped to save UDP bandwidth. When a universe goes from live to all-zero, the page sends one trailing zero-frame so downstream fixtures latch off; Art-Net and sACN receivers otherwise hold the last value indefinitely. Stop sends zeros to every universe the page has lit, each time it is pressed ([websocket.ts](packages/core/src/websocket.ts)).
+- Going dark: idle all-zero universes are skipped to save UDP bandwidth. When a universe goes from live to all-zero, the page sends one trailing zero-frame so downstream fixtures latch off; Art-Net and sACN receivers otherwise hold the last value indefinitely ([websocket.ts](packages/core/src/websocket.ts)). Stop sends zeros to every universe the page has lit, each time it is pressed. The connector sends a dark frame three times over 120 ms, because UDP does not retransmit ([frames.ts](packages/bridge/src/frames.ts)).
+- Leaving nothing lit: when a page closes, crashes or stops answering, the connector darkens the universes that page was lighting and no other page is. It does the same when it is stopped (ctrl+C, a closed terminal, logging out) and when the desktop app quits. Changing the output darkens the old target first. Ending the process from Task Manager or with `kill -9` gives it no chance to.
+- Holding a look: when frames stop but the page is still connected, as with `freeze`, the connector sends the last one again about once a second on Art-Net and sACN, so a receiver does not take the source for lost. On sACN it does the same for a dark universe for half a minute.
 - Changing output: a run that names a different output darkens the old one and stops feeding it. A run that names none keeps the output it had ([eval.ts](packages/core/src/eval.ts)).
 - Slow receivers: when a connector or a `td()` receiver stops reading, the page holds frames back and sends the newest one once it catches up. A blackout does not wait.
 - Staying awake: while a scene runs the page asks the browser to keep the screen on ([wake-lock.ts](packages/ui/src/wake-lock.ts)). A hidden tab cannot hold that lock, and closing the lid still sleeps a laptop.
 - Per-tick errors: a broken pattern's error is caught, the clock keeps running, and that channel outputs zero until you fix it ([scheduler.ts](packages/core/src/scheduler.ts)).
 - Connector reconnect: two seconds after a close, doubling to a thirty-second ceiling, and back to two the moment a scene picks an output that needs it. Frames are dropped while disconnected, but a stop is kept and sent when the connection returns ([websocket.ts](packages/core/src/websocket.ts)).
-- Latency floor: one clock tick (~16 ms) + up to one send interval (25 ms at the default 40 Hz) + WS hop + UDP hop. The connector is stateless: each incoming WS message triggers an immediate UDP send, with no coalescing ([bridge/index.ts](packages/bridge/src/index.ts)).
+- Latency floor: one clock tick (~16 ms) + up to one send interval (25 ms at the default 40 Hz) + WS hop + UDP hop. The connector adds no buffering: each incoming WS message triggers an immediate UDP send, with no coalescing ([bridge/index.ts](packages/bridge/src/index.ts)).
 - Inline pattern widgets hook the same `onTick` the DMX loop uses rather than a separate rAF, so their visuals stay phase-locked with the lights ([inline-viz.ts](packages/ui/src/inline-viz.ts)). The 512-bar visualizer runs its own rAF loop over a read-only snapshot with light exponential smoothing, so the on-screen strip never contends with the DMX path ([visualizer.ts](packages/ui/src/visualizer.ts)).
 
 ### Output protocols
 
-The connector is stateless: one WebSocket frame in, one UDP send out. Wire cadence matches whatever the browser sends.
+One WebSocket frame in, one UDP send out per universe. Wire cadence matches whatever the browser sends, apart from the repeats described above.
 
 | Mode | Packet | Transport | Notes |
 |------|--------|-----------|-------|
-| Art-Net | 530-byte ArtDmx (`OpOutput 0x5000`) | UDP to the configured host, port 6454; unicast or a broadcast address, your choice | Full 512-channel payload each frame |
-| sACN (E1.31) | 638-byte E1.31 packet | UDP multicast `239.255.<hi>.<lo>`, port 5568 | Random CID per connector process, source name `gobo`; one sequence counter shared across universes |
-| OSC | `/gobo/<uni>/<ch>` float | UDP unicast | Only channels that are non-zero, plus one zero per channel transitioning off |
+| Art-Net | 530-byte ArtDmx (`OpOutput 0x5000`) | UDP to the configured host, port 6454; unicast or a broadcast address, your choice | Full 512-channel payload each frame; sequence 0, so receivers do not reorder |
+| sACN (E1.31) | 638-byte E1.31 packet | UDP multicast `239.255.<hi>.<lo>`, port 5568 | Random CID per connector process, source name `gobo`; a sequence counter per universe. Scene universe 0 goes out on the base universe, the first argument of `sacn()`; the others go out as numbered. Streams are ended with the terminated flag when the output changes or the connector stops |
+| OSC | `/gobo/<uni>/<ch>` float | UDP unicast | Only channels that are non-zero, plus one zero per channel transitioning off. A blackout repeats those zeros twice |
 | Mock | n/a | n/a | Logs the non-zero channels about twice a second (`mock.logIntervalFrames`) |
 
 ### Fixtures
@@ -432,10 +439,11 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 | Dot reads `connector`, rig still dark | Connector in the wrong mode. With no config file it starts in `mock` and only logs | Call `artnet(…)` / `sacn(…)` / `osc(…)` at the top of the scene and re-run; the connector prints a `config updated` line naming the new mode |
 | Connector logs Art-Net sends, fixtures dark | Wrong destination. `artnet()` with no argument targets `127.0.0.1`, loopback only | Unicast the node (`artnet('2.0.0.100')`) or broadcast the subnet (`artnet('2.255.255.255')`); the connector logs the address it used |
 | Visualizer flat but the rig responds, or the reverse | The scene is driving more than one universe. Every call defaults to universe 0, so something is naming another. The strip draws the lowest and says `(+1 more)` when there are others | Give the scene one universe, or point the interface at the one you want. On the connector every universe is sent, but a USB interface carries only one, and the run says which universes are not reaching it |
-| Fixtures stay lit after `Ctrl+.` | Stop action is set to `freeze`, which holds the last frame by design (the default is `blackout`) | Set it back to `blackout` in settings. Blackout only reaches the rig while the connector is connected; closing the tab sends nothing |
+| Fixtures stay lit after `Ctrl+.` | Stop action is set to `freeze`, which holds the last frame by design (the default is `blackout`) | Set it back to `blackout` in settings. A blackout pressed while the connector is away is sent when it comes back. Closing the tab also darkens what it was lighting, whatever the stop action is |
 | Rig stuck on its last colour after commenting a pattern out | The zero-frame sent when a universe goes dark was lost on the network | `Ctrl+.` sends zeros again, as often as you press it |
 | Wrong fixtures respond, everything off by one | DMX is 1-based: `ch(1, …)` is channel 1, `fixture(start, id)` covers `start` … `start + channelCount - 1` | Check the fixture's address and channel count; address 1 is gobo's channel 1, not 0 |
-| sACN lands on the wrong universe | `sacn(universe, priority)`'s first arg doesn't steer output. The connector multicasts every universe it receives to `239.255.<hi>.<lo>` | Set the universe with `uni()` or the fixture universe arg. Priority (default 100) is the arg that counts; receivers arbitrate by it |
+| sACN lands on the wrong universe | Only scene universe 0 moves: it goes out on the base universe, the first argument of `sacn(base, priority)`, which is 1 unless you say otherwise. Every other universe goes to `239.255.<hi>.<lo>` as numbered | Set the base for a scene that names no universe, or name one with `uni()` or the fixture universe arg. A scene that uses both 0 and the base sends two looks to one universe, and they flicker; move one |
+| On macOS, nothing arrives from the connector that starts at login, or from the desktop app | macOS has not allowed it onto the local network. A program started from a terminal is not asked, so `npm run doctor` can work while this does not | Allow gobo in System Settings, Privacy & Security, Local Network, then start it again |
 | Hosted https page can't reach a connector on another machine | From `gobolive.cc` the page always dials `ws://localhost:3001`. Browsers allow loopback from https, but block `ws://` to any other host | Run the connector on the browser's machine, or run gobo on that machine with `npm start -- --lan` and open it at `http://<its address>:3001` |
 | Nothing arrives in TouchDesigner | Connector still in Art-Net or mock mode, or the `OSC In CHOP` port doesn't match `osc(host, port)` | See [docs/touchdesigner.md](docs/touchdesigner.md); only channels you drive are transmitted |
 | Stutter, or a saturated network | Send rate too high for the link | Drop **send rate** to 30 Hz in settings |

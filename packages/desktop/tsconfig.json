@@ -12,5 +12,7 @@
     "skipLibCheck": true,
     "esModuleInterop": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Run from source by vitest. dist is packed into the app whole.
+  "exclude": ["src/**/*.test.ts"]
 }

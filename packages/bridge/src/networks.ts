@@ -56,3 +56,23 @@ export function localNetworks(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): 
   }
   return out;
 }
+
+/**
+ * Notice when those networks change, so a page that connected before the
+ * lighting adapter was plugged in hears about it.
+ */
+export function createNetworkWatch(
+  read: () => LocalNetwork[],
+  onChange: (networks: LocalNetwork[]) => void,
+): { check(): void } {
+  let known = JSON.stringify(read());
+  return {
+    check() {
+      const networks = read();
+      const text = JSON.stringify(networks);
+      if (text === known) return;
+      known = text;
+      onChange(networks);
+    },
+  };
+}

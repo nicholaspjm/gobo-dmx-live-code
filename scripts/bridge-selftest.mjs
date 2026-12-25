@@ -8,8 +8,8 @@
  * remaining problem is upstream in the app.
  *
  * The packet builders below are a byte-for-byte reimplementation of the ones
- * in packages/bridge/src/index.ts, duplicated rather than imported so this
- * script stays zero-dependency and needs no build step. Change the wire
+ * in packages/bridge/src/artnet.ts and sacn.ts, duplicated rather than imported
+ * so this script stays zero-dependency and needs no build step. Change the wire
  * format there and you must change it here too.
  *
  *   node scripts/bridge-selftest.mjs --help
@@ -29,7 +29,7 @@ Options
   --mode <artnet|sacn>   output protocol                 (default artnet)
   --host <ip>            Art-Net target address          (default 255.255.255.255)
   --port <n>             Art-Net UDP port                (default 6454)
-  --universe <n>         universe number                 (default 1)
+  --universe <n>         universe number                 (default 0, or 1 for sACN)
   --channels <a-b>       1-indexed channel range         (default 1-4)
   --duration <seconds>   total sequence length           (default 5)
   --fps <n>              frame rate                      (default 40)
@@ -39,6 +39,9 @@ Options
 Notes
   The sequence is a 40% ramp 0->255, a 20% hold at full, a 40% fade back to
   0, then one explicit all-zero frame so nothing stays latched.
+
+  The default universe is where a scene goes when it names none: 0 on Art-Net,
+  which sACN does not have, so the connector sends it as 1 there.
 
   sACN ignores --host and --port: it always multicasts to 239.255.<hi>.<lo>
   on port 5568, derived from the universe number.
@@ -51,7 +54,8 @@ const DEFAULTS = {
   mode: 'artnet',
   host: '255.255.255.255',
   port: 6454,
-  universe: 1,
+  // Filled in once the mode is known.
+  universe: null,
   channels: '1-4',
   duration: 5,
   fps: 40,
@@ -98,6 +102,7 @@ function parseArgs(argv) {
   if (opts.mode !== 'artnet' && opts.mode !== 'sacn') {
     fail(`--mode expects "artnet" or "sacn", got "${opts.mode}"`);
   }
+  opts.universe ??= opts.mode === 'sacn' ? 1 : 0;
   if (!Number.isInteger(opts.universe) || opts.universe < 0 || opts.universe > 32767) {
     fail(`--universe expects an integer 0-32767, got "${opts.universe}"`);
   }

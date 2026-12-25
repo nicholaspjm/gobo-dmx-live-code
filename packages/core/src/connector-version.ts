@@ -225,15 +225,15 @@ const LET_IT_UPDATE =
 /**
  * Replacing the connector by hand, shared by both stale cases.
  *
- * The second sentence covers the easy mistake. The login item is a file naming
- * one path, and a connector only writes it when there is none, so downloading
- * and running a new binary replaces the process but the old one still starts
- * at the next login.
+ * The old one has to be stopped first. It holds the port, so a second copy says
+ * the port is in use and exits, and it runs with no window to close. Running
+ * the new one also points the login item at it.
  */
 const REPLACE_IT =
-  'Download the current connector and run it, which replaces the one running now. '
-  + 'The copy that starts when you log in is a separate file and is still the old version, so run the '
-  + 'new one once with --uninstall and then once normally to replace that too.';
+  'Stop the one that is running first: end gobo-connector in Activity Monitor on macOS or Task '
+  + 'Manager on Windows, or run pkill -f gobo-connector on Linux. Then download the current connector '
+  + 'and run it, which also makes it the one that starts when you log in. If Homebrew installed yours, run '
+  + 'brew upgrade gobo-connector and then brew services restart gobo-connector instead.';
 
 /**
  * What to say about this connector, or null when there is nothing to say.

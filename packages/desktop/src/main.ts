@@ -15,16 +15,23 @@
  * window.gobo, from preload.cts.
  */
 
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, powerSaveBlocker, session, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { get as httpGet } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createAwake } from './awake.js';
+import { menuTemplate } from './menu.js';
+import { isGobo, portTakenPage } from './port-taken.js';
+import { choosePort } from './serial-ports.js';
 
 /** The bridge's port. It is fixed there, and the UI connects to it by number. */
 const BRIDGE_PORT = 3001;
 const APP_URL = `http://localhost:${BRIDGE_PORT}`;
+
+/** A link on a failure page that starts over. Caught before it loads. */
+const RETRY_URL = `${APP_URL}/retry`;
 
 /** Where the app lives for someone who wants to keep using their connector. */
 const HOSTED_APP = 'https://gobolive.cc/';
@@ -37,6 +44,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 /** The window, kept so 'second-instance' and macOS 'activate' can find it. */
 let win: BrowserWindow | null = null;
+
+/** What the bridge offers to a program it runs inside. */
+interface Bridge {
+  /** Darken the rig and close the port. Settles within half a second. */
+  shutdown(): Promise<void>;
+  /** Called when the rig goes from dark to lit, and back. */
+  onDriving(listener: (driving: boolean) => void): void;
+}
+
+/** The bridge once it runs in this process, or null before that. */
+let bridge: Bridge | null = null;
 
 interface Payload {
   /** Directory holding the built UI, the one passed to the bridge as --ui. */
@@ -102,15 +120,18 @@ function portIsFree(port: number): Promise<boolean> {
   })();
 }
 
-/** One request against the bridge's HTTP server; any answer counts as up. */
-function serverAnswers(): Promise<boolean> {
+/** What the HTTP server on the bridge's port says, or null if nothing answers. */
+function askPort(): Promise<string | null> {
   return new Promise((done) => {
     const req = httpGet({ host: '127.0.0.1', port: BRIDGE_PORT, path: '/', timeout: 1000 }, (res) => {
-      res.resume();
-      done(true);
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (part: string) => { if (body.length < 4096) body += part; });
+      res.on('end', () => done(body));
+      res.on('error', () => done(body));
     });
     req.on('timeout', () => req.destroy());
-    req.on('error', () => done(false));
+    req.on('error', () => done(null));
   });
 }
 
@@ -122,7 +143,7 @@ function serverAnswers(): Promise<boolean> {
 async function waitForServer(): Promise<boolean> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (await serverAnswers()) return true;
+    if (await askPort() !== null) return true;
     await delay(READY_POLL_MS);
   }
   return false;
@@ -132,8 +153,8 @@ async function waitForServer(): Promise<boolean> {
  * Start the bridge in this process.
  *
  * Same shape as scripts/start.mjs: hand it its flags through process.argv, then
- * import it. One process to start, one to stop, and the bridge's own blackout
- * on the last client leaving still applies when the window closes.
+ * import it. One process to start and one to stop. The bridge darkens the rig
+ * when the window closes, and will-quit below gives it time to finish.
  */
 async function startBridge(paths: Payload): Promise<void> {
   process.argv = [
@@ -149,7 +170,11 @@ async function startBridge(paths: Payload): Promise<void> {
     '--no-install',
     '--config', join(app.getPath('userData'), 'bridge.config.json'),
   ];
-  await import(pathToFileURL(paths.bridgeEntry).href);
+  bridge = await import(pathToFileURL(paths.bridgeEntry).href) as Bridge;
+  bridge.onDriving(createAwake({
+    hold: () => powerSaveBlocker.start('prevent-display-sleep'),
+    release: (id) => { powerSaveBlocker.stop(id); },
+  }));
 }
 
 /**
@@ -157,7 +182,7 @@ async function startBridge(paths: Payload): Promise<void> {
  *
  * Deliberately static: no script and no IPC, because the only thing this build
  * puts into a page is the window.gobo flag, and a failure screen is not a
- * reason to widen that.
+ * reason to widen that. Its "try again" is a link that will-navigate catches.
  */
 function failurePage(heading: string, paragraphs: string[]): string {
   const body = paragraphs.map((p) => `<p>${p}</p>`).join('\n');
@@ -223,7 +248,12 @@ function createWindow(): BrowserWindow {
   // Only fires for navigation the page starts, so the failure screens loaded
   // through loadURL below are not affected.
   w.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith(APP_URL)) return;
+    if (url === RETRY_URL) {
+      event.preventDefault();
+      void openEditor();
+      return;
+    }
+    if (url === APP_URL || url.startsWith(`${APP_URL}/`)) return;
     event.preventDefault();
     openExternally(url);
   });
@@ -235,6 +265,38 @@ function createWindow(): BrowserWindow {
 function openExternally(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
   void shell.openExternal(url);
+}
+
+/**
+ * Answer the page's request for a serial port, which usb() makes.
+ *
+ * Only this. A permission handler would also have to answer for everything
+ * else the page asks for, midi() and the clipboard among them, which Electron
+ * allows while there is none.
+ */
+function offerSerialPorts(): void {
+  session.defaultSession.on('select-serial-port', (event, ports, _contents, choose) => {
+    event.preventDefault();
+    const ask = async (labels: string[]): Promise<number> => {
+      const question = {
+        type: 'question' as const,
+        message: 'Which one is the USB DMX interface?',
+        buttons: [...labels, 'Cancel'],
+        cancelId: labels.length,
+      };
+      return (win ? await dialog.showMessageBox(win, question) : await dialog.showMessageBox(question)).response;
+    };
+    // The page waits until this is answered, so a dialog that fails is a no.
+    choosePort(ports, ask).then(choose, () => choose(''));
+  });
+}
+
+let opening: Promise<void> | null = null;
+
+/** Put the editor in the window, starting the bridge first if it is not up. */
+function openEditor(): Promise<void> {
+  opening ??= startEditor().finally(() => { opening = null; });
+  return opening;
 }
 
 async function main(): Promise<void> {
@@ -252,7 +314,17 @@ async function main(): Promise<void> {
   });
 
   await app.whenReady();
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, app.isPackaged)));
+  offerSerialPorts();
   win = createWindow();
+  await openEditor();
+}
+
+async function startEditor(): Promise<void> {
+  if (bridge) {
+    await loadEditor();
+    return;
+  }
 
   const paths = payloadPaths();
   if (!existsSync(paths.bridgeEntry) || !existsSync(join(paths.uiDir, 'index.html'))) {
@@ -270,13 +342,9 @@ async function main(): Promise<void> {
   }
 
   if (!(await portIsFree(BRIDGE_PORT))) {
-    await showFailure('Port 3001 is already taken', [
-      'The bridge could not start, so this window has nothing to show.',
-      'The usual cause is the gobo connector already running. It starts itself when you log in '
-        + 'and it uses the same port. Quit it, then open this app again.',
-      `You can also leave the connector where it is and use the app in a browser: <a href="${HOSTED_APP}">${HOSTED_APP}</a>. `
-        + 'The connector does the same job this app does internally.',
-    ]);
+    const gobo = isGobo(await askPort() ?? '');
+    await showFailure(gobo ? 'The connector is already running' : 'Port 3001 is already taken',
+      portTakenPage(process.platform, gobo, RETRY_URL, HOSTED_APP));
     return;
   }
 
@@ -299,8 +367,12 @@ async function main(): Promise<void> {
     return;
   }
 
+  await loadEditor();
+}
+
+async function loadEditor(): Promise<void> {
   try {
-    await win.loadURL(APP_URL);
+    await win?.loadURL(APP_URL);
   } catch (err) {
     await showFailure('The editor did not load', [
       `The bridge is listening on ${APP_URL} but the page did not load.`,
@@ -320,7 +392,27 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (win) return;
   win = createWindow();
-  void win.loadURL(APP_URL);
+  // Through the port check again: the last window may have been a failure page,
+  // with something other than this app's bridge answering.
+  void openEditor();
 });
+
+/**
+ * Let the bridge finish darkening the rig before the process goes.
+ *
+ * In will-quit rather than before-quit, because by now the windows have closed
+ * in the normal way, which is when the page saves its work and darkens usb()
+ * and td(). Held back every time it fires, so quitting twice does not cut the
+ * first one short; exit() does not come through here.
+ */
+let stopping: Promise<void> | null = null;
+app.on('will-quit', (event) => {
+  if (!bridge) return;
+  event.preventDefault();
+  stopping ??= bridge.shutdown().finally(() => app.exit(0));
+});
+
+// Told to stop from outside: the same way out as Quit.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit());
 
 void main();

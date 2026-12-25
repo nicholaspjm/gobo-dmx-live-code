@@ -19,6 +19,14 @@ import { existsSync, statSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, dirname } from 'node:path';
+import { NODE_NEEDED, nodeTooOld } from './node-version.mjs';
+
+// Before anything else, because an older Node fails inside the build instead,
+// with an error that does not mention Node.
+if (nodeTooOld(process.versions.node)) {
+  console.error(`[gobo] this needs Node ${NODE_NEEDED} or newer, and this is ${process.versions.node}. Get the current one from https://nodejs.org`);
+  process.exit(1);
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
