@@ -89,8 +89,7 @@ describe('sACN output', () => {
     for (let i = 0; i < 3; i++) { h.router.handle(0, [255]); h.router.handle(1, [3]); }
     expect(h.problems).toEqual(['sacn-clash:1']);
     h.output.forgetProblems();
-    h.router.handle(0, [255]);
-    h.router.handle(1, [3]);
+    for (let i = 0; i < 3; i++) { h.router.handle(0, [255]); h.router.handle(1, [3]); }
     expect(h.problems).toHaveLength(2);
   });
 
@@ -148,5 +147,25 @@ describe('a send that fails', () => {
     finish();
     await flushed;
     expect(left).toBe(true);
+  });
+});
+
+describe('a scene that changes universe', () => {
+  it('is not two universes fighting over one', () => {
+    const h = harness(sacnTo(1));
+    for (let i = 0; i < 3; i++) h.router.handle(0, [255]);
+    for (let i = 0; i < 3; i++) { h.router.handle(1, [255]); h.router.handle(0, [0]); }
+    expect(h.problems).toEqual([]);
+  });
+});
+
+describe('Art-Net output', () => {
+  it('refuses a universe past its last one, which would arrive as another', () => {
+    const h = harness({ mode: 'artnet', host: '127.0.0.1', port: 6454 });
+    h.router.handle(32768, [255]);
+    expect(h.packets).toEqual([]);
+    expect(h.problems).toEqual(['artnet-range:32768']);
+    h.router.handle(32767, [255]);
+    expect(h.packets).toHaveLength(1);
   });
 });

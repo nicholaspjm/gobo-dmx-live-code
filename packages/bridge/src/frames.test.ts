@@ -461,3 +461,31 @@ describe('a rig with moving heads', () => {
     expect(take()).toEqual(['A 0 0', 'A 0 0', 'A 0 0']);
   });
 });
+
+describe('two universes that go out at one address', () => {
+  // sACN has no universe 0, so a scene's 0 goes out on the base, here 1.
+  const shared = (): ReturnType<typeof wire> => wire({
+    keepsAlive: () => true, address: (target, universe) => `${target}${universe || 1}`,
+  });
+
+  it('sends no darkness for the one a scene has left', () => {
+    const h = shared();
+    h.router.handle(0, level(255), 'one');
+    h.take();
+    // The page's next message, light first.
+    h.router.handle(1, level(200), 'one');
+    h.router.handle(0, dark, 'one');
+    for (let t = 0; t < DARK_KEEP_ALIVE_MS + 2000; t += 100) { h.advance(100); h.router.keepAlive(); }
+    expect(new Set(h.take())).toEqual(new Set(['A1=200']));
+  });
+
+  it('still goes dark when both do', () => {
+    const h = shared();
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(1, level(200), 'one');
+    h.take();
+    h.router.clientGone('one');
+    h.advance(500);
+    expect(h.take()).toContain('A1=0');
+  });
+});

@@ -18,8 +18,8 @@
  * pointing at the right thing.
  *
  * LIMITS
- * It never works during a show. index.ts looks for a release and downloads it
- * only while no page is connected, and swaps and restarts once nothing has been
+ * It never restarts during a show. index.ts looks for a release and starts the
+ * download only while no page is connected, and swaps and restarts once nothing has been
  * connected for a while, so an update lands at login, or after the tab is
  * closed, never while a page is driving the rig. It does not run for a copy a
  * package manager owns (Homebrew upgrades those), for npm (npx fetches the

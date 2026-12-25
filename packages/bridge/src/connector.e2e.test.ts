@@ -155,6 +155,24 @@ describe('the connector', () => {
     expect(rig.child.exitCode).toBeNull();
   }, 30_000);
 
+  it('carries on after a message with nonsense for levels', async () => {
+    const rig = await connector();
+    const to = await node();
+    const page = await rig.page();
+    page.artnet(to.port);
+    const send = (universes: object, extra?: object): void => page.ws.send(JSON.stringify({ type: 'dmx', universes, ...extra }));
+    page.dmx(200);
+    await until(() => to.levels.includes(200), 'the first look');
+    send({ 0: [255, { valueOf: 1, toString: 1 }] });
+    send({ 1: 'on' }, { blackout: true });
+    send({ 2: null, x: [1] });
+    await wait(2000);
+    expect(rig.child.exitCode).toBe(null);
+    to.levels.length = 0;
+    page.dmx(77);
+    await until(() => to.levels.includes(77), 'the next good frame');
+  }, 30_000);
+
   it('repeats a stop that says it is one, even when it thinks the rig is dark', async () => {
     const rig = await connector();
     const a = await node();

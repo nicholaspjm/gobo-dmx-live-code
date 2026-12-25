@@ -5,7 +5,7 @@
  * so a test can give it a fake one and read what would have been multicast.
  */
 
-import { buildArtDmxPacket } from './artnet.js';
+import { ARTNET_UNIVERSE_MAX, buildArtDmxPacket } from './artnet.js';
 import type { Target } from './config.js';
 import { oscPacketsFor } from './osc.js';
 import {
@@ -57,8 +57,9 @@ export function createOutput(opts: OutputOpts): Output {
 
   /** sACN universes with a stream open, and the priority each was sent at. */
   const streams = new Map<number, number>();
-  /** Which scene universe first claimed each wire universe. */
-  const wireOwner = new Map<number, number>();
+  /** The scene universe that last lit each wire universe, and the one it took
+   *  over from. */
+  const wireUse = new Map<number, { scene: number; before?: number }>();
   const reported = new Set<string>();
 
   let inFlight = 0;
@@ -106,6 +107,12 @@ export function createOutput(opts: OutputOpts): Output {
   }
 
   function sendArtNet(universe: number, channels: readonly number[], host: string, port: number): void {
+    if (universe > ARTNET_UNIVERSE_MAX) {
+      // The address is 15 bits, so a higher one would arrive somewhere else.
+      problem(`artnet-range:${universe}`,
+        `Art-Net: scene uni ${universe} is past the last Art-Net universe, ${ARTNET_UNIVERSE_MAX}, so it is not sent. Use a lower one`);
+      return;
+    }
     put('Art-Net', buildArtDmxPacket(universe, channels), port, host);
     sent.artnet++;
     if (worthLogging(sent.artnet)) {
@@ -129,14 +136,23 @@ export function createOutput(opts: OutputOpts): Output {
     // points scene uni 0 and scene uni B at the same wire universe. Both still
     // send and each frame overwrites the other, so a fixture flickers between
     // two looks. Name both scene universes rather than merging silently.
-    const owner = wireOwner.get(universe);
-    if (owner === undefined) {
-      wireOwner.set(universe, sceneUniverse);
-    } else if (owner !== sceneUniverse) {
-      problem(`sacn-clash:${universe}`,
-        `sACN: scene uni ${owner} and scene uni ${sceneUniverse} both go out as sACN uni ${universe} and overwrite `
-        + `each other, because scene uni 0 is sent on the base universe (${base}). Move one of them, `
-        + 'or pick another base with sacn(<base>)');
+    //
+    // Two that are both in use take turns, frame by frame. One look moving from
+    // one to the other does not, so it takes a turn and a turn back to count.
+    if (active(channels) > 0) {
+      const last = wireUse.get(universe);
+      if (last === undefined || last.scene === sceneUniverse) {
+        wireUse.set(universe, { scene: sceneUniverse });
+      } else {
+        const other = last.scene;
+        if (last.before === sceneUniverse) {
+          problem(`sacn-clash:${universe}`,
+            `sACN: scene uni ${Math.min(other, sceneUniverse)} and scene uni ${Math.max(other, sceneUniverse)} both go out as sACN uni ${universe} and overwrite `
+            + `each other, because scene uni 0 is sent on the base universe (${base}). Move one of them, `
+            + 'or pick another base with sacn(<base>)');
+        }
+        wireUse.set(universe, { scene: sceneUniverse, before: other });
+      }
     }
 
     streams.set(universe, priority);
@@ -223,7 +239,7 @@ export function createOutput(opts: OutputOpts): Output {
 
     forgetProblems() {
       reported.clear();
-      wireOwner.clear();
+      wireUse.clear();
     },
 
     flushed() {

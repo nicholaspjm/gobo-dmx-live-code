@@ -202,8 +202,22 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     st.drivers.clear();
     st.source = undefined;
     st.darkSince = now();
+    if (hiddenByLight(universe)) {
+      st.frame = dark;
+      return;
+    }
     put(universe, st, dark, st.lastLit);
     scheduleRepeats(target, universe, dark, st.lastLit);
+  }
+
+  /** Whether a lit universe goes out at the same address, as sACN's base and
+   *  scene universe 0 do. Darkness sent there would black that one out. */
+  function hiddenByLight(universe: number): boolean {
+    const here = address(target, universe);
+    for (const [other, st] of universes) {
+      if (other !== universe && st.lit && address(target, other) === here) return true;
+    }
+    return false;
   }
 
   function light(universe: number, st: UniverseState, { channels, aim }: Look, client: unknown): void {
@@ -248,7 +262,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
       // this universe was lit it gets the repeats. If it was already dark it is
       // an ordinary idle frame.
       if (st.lit) goDark(universe, st, DARK);
-      else put(universe, st, channels, st.frame);
+      else if (!hiddenByLight(universe)) put(universe, st, channels, st.frame);
     },
 
     blackout(universe, client, channels) {
@@ -323,6 +337,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
       for (const [universe, st] of universes) {
         if (t - st.sentAt < KEEP_ALIVE_MS) continue;
         if (!st.lit && (st.users.size === 0 || t - st.darkSince > DARK_KEEP_ALIVE_MS)) continue;
+        if (!st.lit && hiddenByLight(universe)) continue;
         if (opts.keepsAlive?.(target, st.lit)) put(universe, st, st.frame, st.frame);
       }
     },

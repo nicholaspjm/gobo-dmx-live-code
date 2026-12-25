@@ -466,23 +466,38 @@ function channelList(raw: unknown): number[] {
   return raw.filter((c): c is number => Number.isInteger(c) && c >= 1 && c <= 512);
 }
 
+/** One universe's levels off the wire, or null for anything else. Checked here
+ *  because a frame is kept and sent again later, from a timer, where a value
+ *  that cannot be read would end the process. */
+function levelList(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length < 1) return null;
+  return raw.slice(0, 512).map((v) => (typeof v === 'number' && v > 0 ? Math.min(255, Math.trunc(v)) : 0));
+}
+
 /**
  * `stop` marks a frame the operator's stop key sent. Its dark universes get the
  * repeats even if they are thought to be dark already, because someone pressing
  * stop again is looking at a light that is still on.
  */
 function handleDmxMessage(
-  universes: Record<string, number[]>, client: WebSocket, stop: boolean, aims: Record<string, unknown>,
+  universes: Record<string, unknown>, client: WebSocket, stop: boolean, aims: Record<string, unknown>,
 ): void {
   _dmxMsgCount++;
   if (_dmxMsgCount === 1) {
     console.log(`[bridge] receiving DMX data (${Object.keys(universes).length} universe(s))`);
   }
-  for (const [uniStr, channels] of Object.entries(universes)) {
-    const universe = parseInt(uniStr, 10);
-    if (isNaN(universe) || channels.length < 1) continue;
+  const frames: Array<{ universe: number; channels: number[] }> = [];
+  for (const [name, raw] of Object.entries(universes)) {
+    const channels = levelList(raw);
+    if (channels === null || !/^\d{1,5}$/.test(name)) continue;
+    // Light first. A scene that moved from universe 0 to the one sACN sends 0
+    // on has both here, and the dark one is only skipped once the other is up.
+    if (channels.some((v) => v > 0)) frames.unshift({ universe: Number(name), channels });
+    else frames.push({ universe: Number(name), channels });
+  }
+  for (const { universe, channels } of frames) {
     if (stop) _router.blackout(universe, client, channels);
-    else _router.handle(universe, channels, client, channelList(aims[uniStr]));
+    else _router.handle(universe, channels, client, channelList(aims[String(universe)]));
   }
 }
 
@@ -639,7 +654,7 @@ wss.on('connection', (ws: WebSocket) => {
       const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
       if (msg.type === 'dmx' && msg.universes) {
         handleDmxMessage(
-          msg.universes as Record<string, number[]>, ws, msg.blackout === true,
+          msg.universes as Record<string, unknown>, ws, msg.blackout === true,
           (msg.aim ?? {}) as Record<string, unknown>,
         );
       } else if (msg.type === 'config') {
@@ -957,8 +972,11 @@ function applyUpdate(): void {
   console.log(`[gobo] restarting as ${pending.version}`);
 
   // Under systemd a clean exit stops the service; a failing one is what
-  // Restart=on-failure acts on, and it starts the file now at that path.
-  if (process.env.INVOCATION_ID) {
+  // Restart=on-failure acts on, and it starts the file now at that path. A
+  // program started from a desktop terminal can inherit the first variable, so
+  // the second, where systemd is new enough to set it, has to name this one.
+  const unitPid = process.env.SYSTEMD_EXEC_PID;
+  if (process.env.INVOCATION_ID && (unitPid === undefined || Number(unitPid) === process.pid)) {
     const leave = (): never => process.exit(75);
     void (_listening?.close() ?? Promise.resolve()).then(leave, leave);
     setTimeout(leave, 3000).unref();

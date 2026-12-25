@@ -8,6 +8,9 @@
 export const ARTNET_PORT = 6454;
 export const ARTNET_DEFAULT_HOST = '255.255.255.255';
 
+/** The highest universe a 15-bit Art-Net address can name. */
+export const ARTNET_UNIVERSE_MAX = 32767;
+
 /**
  * Build an ArtDmx packet per Art-Net 4 spec.
  *
