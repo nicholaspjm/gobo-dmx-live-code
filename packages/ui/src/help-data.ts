@@ -12,10 +12,11 @@
  *   - 'fixture-method': calls on a fixture / strip (.red, .pixel, …)
  *   - 'property':       non-callable members (.pixelCount, etc.)
  *
- * Eight labels appear twice on purpose, because each name is two things.
+ * Nine labels appear twice on purpose, because each name is two things.
  * `red` is a colour value and a channel setter, and so are green, blue, white,
  * strobe and flash. The bare dim(channel, value) writes a raw DMX channel and
- * .dim() is the brightness of a fixture with a dimmer. pick(name) is the colour
+ * .dim() is the brightness of a fixture with a dimmer. smooth(pattern) and
+ * .smooth() are Strudel's two spellings of one glide. pick(name) is the colour
  * wheel and .pick(list) is Strudel's choice between patterns. Both surfaces use
  * `context` to tell them apart: findHelp() at the bottom of this file picks by
  * whether a dot precedes the word, and autocomplete narrows its suggestions the
@@ -631,6 +632,32 @@ export const HELP_ENTRIES: HelpEntry[] = [
     kind: 'function',
   },
   {
+    label: 'smooth',
+    signature: "smooth('levels or colours')",
+    description:
+      "Glides from each step to the next instead of jumping: a level, a head's pan or tilt, or one colour into another. It is a chain method too, as in '0 1'.smooth().",
+    example: "wash.color(smooth('<red blue amber>'))",
+    context: 'command',
+    kind: 'function',
+  },
+  {
+    label: 'open',
+    signature: 'open',
+    description:
+      'Rises from 0 to 1 over the first bar and stays there. open.slow(16) is a fade up over 16 bars that happens once, counted from when the clock started; .restart() begins it again.',
+    example: "wash.dim(open.slow(4).restart('1/8'))",
+    context: 'command',
+    kind: 'variable',
+  },
+  {
+    label: 'close',
+    signature: 'close',
+    description: 'Falls from 1 to 0 over the first bar and stays there: open upside down.',
+    example: "wash.dim(close.slow(4).restart('1/8'))",
+    context: 'command',
+    kind: 'variable',
+  },
+  {
     label: 'xfade',
     signature: 'xfade(a, position, b)',
     description:
@@ -1036,6 +1063,22 @@ spot.white(mini('1 - - -').punch())`,
     signature: '.sometimesBy(n, change)',
     description: 'Transform a fraction n of events rather than dropping them. someCyclesBy works per bar.',
     example: "wash.red('1 1 1 1'.sometimesBy(0.3, mul(0.2)))",
+    context: 'pattern-method',
+    kind: 'method',
+  },
+  {
+    label: 'smooth',
+    signature: '.smooth()',
+    description: 'Glides from each step to the next instead of jumping. Levels, positions and colours. A rest breaks the glide.',
+    example: "wash.dim('0 1 0.3 1'.smooth().slow(2))",
+    context: 'pattern-method',
+    kind: 'method',
+  },
+  {
+    label: 'flux',
+    signature: '.flux(change)',
+    description: 'jux with the halves of the group trading places every bar.',
+    example: "pars.dim('1 0 0.5 0'.flux(rev))",
     context: 'pattern-method',
     kind: 'method',
   },

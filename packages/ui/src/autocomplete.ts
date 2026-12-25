@@ -449,10 +449,8 @@ export function goboCompletions(context: CompletionContext): CompletionResult | 
  * command returns true or a binding asks for it, so a false here leaves the
  * keystroke to whatever would have had it if this binding did not exist.
  *
- * Here that is the browser, on purpose. Nothing else binds Tab in this editor,
- * so it moves focus out of the text area, which is the only way a keyboard
- * user can leave the editor. Taking it for indentation would add an indent
- * that indentOnInput() mostly performs already, and remove that exit.
+ * Here that is the browser, unless "tab key indents" is on in settings, so Tab
+ * moves focus out of the text area and a keyboard user can leave the editor.
  *
  * No `shift` here, also on purpose: a binding registers Shift-Tab as a separate
  * key and only if it names one, so leaving it off keeps Shift-Tab moving focus

@@ -49,7 +49,7 @@ import {
   type PatternLike,
   type PatternOrValue,
 } from './dmx.js';
-import { COLORS, colorFromToken, mix, toColorValue, type Color } from './colors.js';
+import { COLORS, colorFromToken, isColor, makeColor, mix, toColorValue, type Color } from './colors.js';
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
 import {
@@ -169,7 +169,7 @@ function installPalette(proto: any): void {
  * juxBy's width has no meaning for two halves, so it is the same move.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function installJux(proto: any, stack: (...pats: unknown[]) => unknown): void {
+function installJux(proto: any, stack: (...pats: unknown[]) => unknown, byTurns: (...pats: unknown[]) => unknown): void {
   const sided = (side: number) => (v: unknown): unknown =>
     v !== null && typeof v === 'object' ? { ...(v as object), side } : { value: v, side };
   const jux = function (this: { fmap(fn: (v: unknown) => unknown): unknown }, change: unknown) {
@@ -190,6 +190,42 @@ function installJux(proto: any, stack: (...pats: unknown[]) => unknown): void {
   };
   proto.juxBy = function (this: unknown, _width: unknown, change: unknown) {
     return jux.call(this as { fmap(fn: (v: unknown) => unknown): unknown }, change);
+  };
+  // The halves trade places every bar.
+  const flux = function (this: { fmap(fn: (v: unknown) => unknown): unknown }, change: unknown) {
+    const here = jux.call(this, change) as { fmap(fn: (v: { side: number }) => unknown): unknown };
+    return byTurns(here, here.fmap((v) => ({ ...v, side: 1 - v.side })));
+  };
+  for (const name of ['juxFlip', 'juxflip', 'flux']) proto[name] = flux;
+  for (const name of ['juxFlipBy', 'juxflipby', 'fluxBy', 'fluxby']) {
+    proto[name] = function (this: { fmap(fn: (v: unknown) => unknown): unknown }, _width: unknown, change: unknown) {
+      return flux.call(this, change);
+    };
+  }
+}
+
+/**
+ * Strudel's smooth(): each step glides to the next, where a step would jump.
+ * Strudel's own reads numbers. Here it also crosses from one colour to the
+ * next, which is the same move on three numbers at once.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function installSmooth(proto: any, Pattern: any): void {
+  const numbers = proto.smooth;
+  if (typeof numbers !== 'function') return;
+  const isShade = (v: unknown): boolean => isColor(v) || (typeof v === 'string' && !Number.isFinite(Number(v)));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  proto.smooth = function (this: any) {
+    const plain = numbers.call(this);
+    const shade = (v: unknown): Color => (isColor(v) ? v : colorFromToken(String(v), 'smooth()'));
+    const [r, g, b] = (['r', 'g', 'b'] as const).map((part) => numbers.call(this.fmap((v: unknown) => shade(v)[part])));
+    return new Pattern((state: unknown) => {
+      if (!this.query(state).some((hap: { value: unknown }) => isShade(hap.value))) return plain.query(state);
+      const greens = g.query(state);
+      const blues = b.query(state);
+      return r.query(state).map((hap: { value: number; withValue(fn: (v: number) => unknown): unknown }, i: number) =>
+        hap.withValue((red) => makeColor(red, greens[i].value, blues[i].value)));
+    });
   };
 }
 
@@ -258,7 +294,9 @@ function applyAllChanges(): void {
 function installThrowingQuery(proto: any, State: any, TimeSpan: any): void {
   if (typeof State !== 'function' || typeof TimeSpan !== 'function') return;
   proto.queryArc = function (this: { query(state: unknown): unknown[] }, begin: number, end: number, controls = {}) {
-    return this.query(new State(new TimeSpan(begin, end), controls));
+    // Strudel's stack() swallows an error in one part and plays the rest. Here
+    // the tick reports it against its channel, so it has to come through.
+    return this.query(new State(new TimeSpan(begin, end), { propagateExceptions: true, ...controls }));
   };
 }
 
@@ -479,6 +517,11 @@ export async function initStrudel(): Promise<void> {
       const exported = exportOf(name);
       _optionalCtx[name] = typeof exported === 'function' ? exported : changeOf(name);
     }
+    // Through the method, which is the one that also takes colours.
+    const reify = exportOf('reify') as ((v: unknown) => { smooth(): unknown }) | undefined;
+    if (reify !== undefined) {
+      _optionalCtx.smooth = (pattern: unknown) => reify(pattern).smooth();
+    }
     for (const name of [...OPTIONAL_VALUES, ...OPTIONAL_SIGNALS]) {
       const exported = exportOf(name);
       if (exported === undefined) continue;
@@ -520,7 +563,9 @@ export async function initStrudel(): Promise<void> {
       const asPattern = (x: unknown): unknown => (typeof x === 'string' ? parseMini(x) : x);
       for (const [ctx, name] of [
         [_strudelCtx, 'polymeter'], [_strudelCtx, 'pm'], [_strudelCtx, 'polyrhythm'], [_strudelCtx, 'pr'],
-        [_optionalCtx, 'zip'],
+        [_optionalCtx, 'zip'], [_optionalCtx, 'smooth'],
+        [_optionalCtx, 'stackLeft'], [_optionalCtx, 'stackRight'], [_optionalCtx, 'stackCenter'],
+        [_optionalCtx, 'stackCentre'], [_optionalCtx, 'stackRepeat'],
       ] as const) {
         const fn = ctx[name];
         if (typeof fn === 'function') {
@@ -536,6 +581,13 @@ export async function initStrudel(): Promise<void> {
         const fn = ctx[name];
         if (typeof fn === 'function') {
           ctx[name] = (...sections: unknown[]) => (fn as (...a: unknown[]) => unknown)(...sections.map(weighted));
+        }
+      }
+      for (const name of ['chooseWith', 'chooseInWith', 'chooseIn'] as const) {
+        const fn = _optionalCtx[name];
+        if (typeof fn === 'function') {
+          _optionalCtx[name] = (...args: unknown[]) =>
+            (fn as (...a: unknown[]) => unknown)(...args.map((x) => (Array.isArray(x) ? x.map(asPattern) : asPattern(x))));
         }
       }
       const squeeze = _strudelCtx.squeeze;
@@ -611,13 +663,24 @@ export async function initStrudel(): Promise<void> {
       // Per-step fades, and Strudel's envelope names reading as light. See
       // envelope.ts.
       if (proto) installFades({ Pattern: core.Pattern, Hap: core.Hap, TimeSpan: core.TimeSpan, Fraction: core.Fraction }, proto);
-      if (proto) installSoundNotes(proto, Object.keys((exportOf('controls') as object | undefined) ?? {}));
+      if (proto) {
+        // That module also exports changes that are not controls, .hurry() and
+        // .echo() among them, and those do act on a light.
+        const isControl = exportOf('isControlName') as ((name: string) => boolean) | undefined;
+        const controls = Object.keys((exportOf('controls') as object | undefined) ?? {});
+        installSoundNotes(proto, controls.filter((name) => isControl?.(name) ?? true));
+      }
       if (proto) installLog(core.Pattern, proto);
       if (proto) installPalette(proto);
       _patternKit = { Pattern: core.Pattern, Hap: core.Hap };
       _strudelRegister = typeof core.register === 'function' ? core.register : null;
       if (proto) installThrowingQuery(proto, core.State, core.TimeSpan);
-      if (proto) installJux(proto, core.stack as (...pats: unknown[]) => unknown);
+      if (proto) {
+        installJux(
+          proto, core.stack as (...pats: unknown[]) => unknown, core.slowcatPrime as (...pats: unknown[]) => unknown,
+        );
+        installSmooth(proto, core.Pattern);
+      }
     } catch {
       // Strudel's internals changed shape, or sample failed. Audio reactives
       // still get viz methods attached directly.
@@ -1227,7 +1290,7 @@ const SOUND_CONTROLS = [
   's', 'sound', 'n', 'note', 'bank', 'lpf', 'cutoff', 'lpq', 'resonance', 'hpf', 'hcutoff', 'hpq',
   'bpf', 'bandf', 'bpq', 'vowel', 'room', 'roomsize', 'size', 'delay', 'delaytime', 'delayfeedback',
   'dry', 'crush', 'coarse', 'shape', 'distort', 'orbit', 'phaser', 'tremolo', 'vib', 'fm', 'squiz',
-  'postgain', 'detune',
+  'postgain', 'detune', 'chop', 'striate', 'slice', 'splice', 'loopAt', 'loopat', 'fit', 'scrub',
 ] as const;
 
 /** The controls among Strudel's that a light does answer to, short names included. */
@@ -1292,6 +1355,9 @@ function installLog(Pattern: new (query: (state: unknown) => unknown[]) => unkno
       return haps;
     });
   };
+  // Strudel's print() puts the same thing in the same place.
+  proto.print = proto.log;
+  proto._print = proto.log;
 }
 /** The looks this scene mutes, which a cue pattern may name on purpose. */
 let _mutedLooks = new Set<string>();
@@ -1633,6 +1699,9 @@ const METHOD_HINTS: Record<string, string> = {
  * bound: an alias would let a scene keep saying `note` about a dimmer, and
  * the spelling-suggestion fallback would offer something unrelated (`s` is one
  * letter from `m`).
+ *
+ * The names of its inputs and visuals are here too: what gobo has for the same
+ * job, or that it has none.
  */
 const MUSIC_NAMES: Record<string, string> = {
   s: 's() plays a sound, and a light has none to play. A channel takes a level: wash.dim(\'1 - 1 -\') is the lighting form of a drum pattern.',
@@ -1640,6 +1709,11 @@ const MUSIC_NAMES: Record<string, string> = {
   note: 'note() is a pitch, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\', or .range(0, 1) on any pattern.',
   n: 'n() picks notes from a scale, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\'.',
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
+  midin: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
+  midikeys: 'gobo reads MIDI faders and program changes, not keys. A fader is midi(number), as in wash.dim(midi(1)).',
+  gamepad: 'gobo does not read a gamepad. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
+  enableMotion: 'gobo does not read the motion of a phone. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
+  initHydra: 'gobo has no Hydra visuals. screen() paints the page behind the code from a pattern, as a light would.',
 };
 
 /** What a scene names for itself, for messages about a name. */
@@ -1948,11 +2022,17 @@ const OPTIONAL_CHANGES = [
   'off', 'echo', 'echoWith', 'layer', 'mask', 'when', 'zoom', 'div', 'mod', 'pow', 'set', 'keep', 'seg',
   'always', 'never', 'range2', 'rangex', 'round', 'chunkBack', 'chunkInto', 'chunkBackInto', 'fastChunk', 'iterBack',
   'within', 'beat', 'undegradeBy', 'undegrade', 'expand', 'contract', 'extend', 'take', 'drop', 'shrink', 'grow', 'pace',
+  'invert', 'ratio', 'floor', 'ceil', 'into', 'isobite', 'cycleStruct', 'cyclestruct', 'smooth',
 ] as const;
 const OPTIONAL_VALUES = [
   'timecat', 's_cat', 'randL', 'binary', 'binaryN', 'stepalt', 'zip', 'morph', 'seqPLoop', 'gap', 'nothing', 'signal',
+  'stackLeft', 'stackRight', 'stackCenter', 'stackCentre', 'stackRepeat', 'chooseWith', 'chooseInWith', 'chooseIn',
+  'binaryL', 'binaryNL', 'base', 'steady',
 ] as const;
-const OPTIONAL_SIGNALS = ['time', 'mousex', 'mousey'] as const;
+const OPTIONAL_SIGNALS = [
+  'time', 'mousex', 'mousey', 'open', 'close', 'isquare', 'isquare2', 'itri2',
+  'per', 'perx', 'perCycle', 'sper', 'cyclesPer', 'secondsPer',
+] as const;
 
 /** Those names with their values, filled in once Strudel has loaded. */
 const _optionalCtx: Record<string, unknown> = {};
@@ -2027,8 +2107,10 @@ function syntaxMessage(message: string, code: string, reserved: string[]): strin
  */
 function awaitHint(message: string, code: string): string | null {
   if (!/await is only valid/.test(message)) return null;
+  const input = /\bawait\s+(midin|midikeys|enableMotion)\b/.exec(code)?.[1];
   const hint = /\binitHydra\b/.test(code)
     ? 'Hydra draws video behind a pattern in Strudel, and gobo has no video to draw: take this line out.'
+    : input !== undefined ? MUSIC_NAMES[input]
     : 'await is not needed: a scene runs straight through, and there are no samples to load. '
       + "A scene loads lights instead: fixture(1, 'rgb'), or defineFixture() for your own.";
   const at = code.split('\n').findIndex((l) => /(^|[^\w$.])await\b/.test(l.replace(/\/\/.*$/, '')));

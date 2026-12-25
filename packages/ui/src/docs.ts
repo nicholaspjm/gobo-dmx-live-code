@@ -1867,6 +1867,20 @@ export const DOCS: DocSection[] = [
         example: 'wash.red(perlin.slow(4).range(0.3, 1))\nstrb.strobe(rand.range(-6, 1))',
       },
       {
+        name: 'smooth',
+        signature: "smooth('levels or colours')",
+        description:
+          "Glides from each step to the next, where steps on their own jump. It takes levels, a head's pan and tilt, and colours, which cross from one into the other. A rest breaks the glide. '0 1'.smooth() is the same thing on the end of a chain.",
+        example: "wash.color(smooth('<red blue amber>'))\nhead.pan(smooth('0.2 0.8 0.5 0.7').slow(4))",
+      },
+      {
+        name: 'open · close',
+        signature: 'open  ·  close',
+        description:
+          "One ramp that does not repeat. open rises from 0 to 1 over a bar and stays at 1; close falls to 0 and stays. .slow(16) makes it 16 bars, and .restart() starts it again on every step of a pattern, which is how to put a build in front of each drop.",
+        example: "wash.dim(open.slow(4).restart('1/8'))",
+      },
+      {
         name: 'irand · run',
         signature: 'irand(n)  ·  run(n)',
         description:
@@ -2072,12 +2086,17 @@ export const DOCS: DocSection[] = [
       {
         name: 'Ctrl+S',
         signature: 'Ctrl+S  ·  Cmd+S',
-        description: 'Save the scene to a .js file. Chrome and Edge ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time.',
+        description: 'Save the scene to a .js file. Chrome and Edge ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time. A line at the top such as // @title Night drive names the browser tab, and suggests the file name.',
       },
       {
         name: 'Ctrl+O',
         signature: 'Ctrl+O  ·  Cmd+O on a Mac',
         description: 'Open a scene from a file. The lights stay on the last scene until you run it. Dropping the file on the page does the same.',
+      },
+      {
+        name: 'Alt+W',
+        signature: 'Alt+W  ·  Alt+Q',
+        description: 'Jump to the next block, or the one before: a look, a $: line or a function. In a scene with none of those, the next paragraph. The keys are the ones Strudel uses.',
       },
       {
         name: 'Ctrl+Shift+F',

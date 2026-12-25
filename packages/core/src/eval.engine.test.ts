@@ -540,3 +540,52 @@ describe('a MIDI knob inside a pattern', () => {
     }
   });
 });
+
+describe('smooth()', () => {
+  const rgb = (t: number): number[] => { core.tick(t); return [...core.getUniverseBuffer(0)].slice(0, 3); };
+
+  it('crosses from one colour to the next, quoted or as values', () => {
+    for (const colours of ["smooth('red blue')", "'red blue'.smooth()", 'cat(red, blue).fast(2).smooth()']) {
+      run(`const w = fixture(1, 'rgb')\nw.color(${colours})`);
+      expect(rgb(0.001)[0], colours).toBeGreaterThan(250);
+      const [r, g, b] = rgb(0.25);
+      expect(Math.abs(r - 128) + g + Math.abs(b - 128), colours).toBeLessThan(6);
+      expect(rgb(0.501)[2], colours).toBeGreaterThan(250);
+    }
+  });
+
+  it('glides a head, and leaves the name free for a scene to use', () => {
+    run("const h = fixture(1, 'moving-head-basic')\nh.pan(smooth('0 1'))");
+    core.tick(0.25);
+    expect([...core.getUniverseBuffer(0)].some((v) => Math.abs(v - 128) <= 2)).toBe(true);
+    run('const smooth = 0.5\nconst open = 1\nch(1, smooth)\nch(2, open)');
+    expect(rgb(0.1).slice(0, 2)).toEqual([128, 255]);
+  });
+});
+
+describe('flux()', () => {
+  it('swaps the halves of a group every bar', () => {
+    run("const g = group(fixture(1, 'dim'), fixture(2, 'dim'))\ng.dim('1'.flux(mul(0.2)))");
+    const pair = (t: number): number[] => { core.tick(t); return [...core.getUniverseBuffer(0)].slice(0, 2); };
+    expect(pair(0.1)).toEqual([255, 51]);
+    expect(pair(1.1)).toEqual([51, 255]);
+    expect(pair(2.1)).toEqual([255, 51]);
+  });
+});
+
+describe('a stack with a part that fails', () => {
+  it('is reported, not quietly missing a part', () => {
+    run("ch(1, stack(sine, sine.fmap(() => { throw new Error('boom') })))");
+    core.tick(0.1);
+    expect(core.getQueryFailures()[0]?.message).toContain('boom');
+  });
+});
+
+describe("Strudel's inputs", () => {
+  it('are answered with what gobo reads', () => {
+    expect(errorOf("const cc = midin('nano')\nch(1, cc(0))")).toContain('midi(number)');
+    expect(errorOf("const cc = await midin('nano')\nch(1, cc(0))")).toContain('line 1: a MIDI fader is midi(number)');
+    expect(errorOf('const p = gamepad(0)')).toContain('does not read a gamepad');
+    expect(errorOf("await initHydra()\nch(1, 1)")).toContain('Hydra');
+  });
+});

@@ -48,6 +48,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   a word.
 - **A button per universe** on the level strip.
 - The computer is asked to stay awake while a scene runs.
+- **`smooth()` glides from step to step**: levels, a head's position, and one
+  colour into the next, as in `wash.color(smooth('<red blue amber>'))`.
+- **`open` and `close`** are a ramp that happens once, for a build before a drop.
+  `.flux()` is `.jux()` with the halves trading places every bar.
+- **Strudel 1.3.0 is the pattern engine**, and more of its names work: `isquare`,
+  `invert`, `per`, `stackLeft`, `chooseWith`, `isobite`, `base`, `print` and the
+  rest that make sense for a light.
+- **Alt+W and Alt+Q jump between blocks**, as in Strudel. Ctrl+Shift+Z is redo on
+  Windows too.
+- **`// @title Night drive`** at the top of a scene names the browser tab, and
+  suggests the file name, as Strudel's does.
+- **"tab key indents"** in settings, off to begin with.
+- Pasting a scene that uses Strudel's `midin()`, `gamepad()`, motion or Hydra
+  says what gobo has for the job.
 
 ### Changed
 

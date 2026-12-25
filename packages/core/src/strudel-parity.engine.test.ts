@@ -32,7 +32,7 @@ const EXPRESSIONS = readFileSync(new URL('./strudel-parity.txt', import.meta.url
  * stages shape the light, clip() shortens the step, and jux() is two halves of
  * a rig, so none of them is in the list. These are, to pin that they still run.
  */
-const DIFFERENT = new Set(['"1 0 0.5 0".jux(rev)']);
+const DIFFERENT = new Set(['"1 0 0.5 0".jux(rev)', '"1 0.5".flux(rev)']);
 
 /** Binary fractions, as tick() rounds to, clear of the step boundaries. */
 const TIMES = Array.from({ length: 64 }, (_, i) => i / 16 + 1515 / 65536);

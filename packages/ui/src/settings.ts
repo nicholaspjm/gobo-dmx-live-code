@@ -126,6 +126,9 @@ export interface Settings {
   eventHighlight: boolean;
   /** Cmd/Ctrl+click for a second cursor. Default true. */
   multiCursor: boolean;
+  /** Tab indents instead of leaving the editor. Default false, because that is
+   *  how a keyboard user gets out; Escape then Tab still does. */
+  tabIndent: boolean;
   /** Ctrl+Enter runs the block around the cursor and Ctrl+Shift+Enter runs
    *  the whole document (the two chords swap). Default false, because the
    *  whole document is the safer meaning for the main chord. */
@@ -164,6 +167,7 @@ const DEFAULTS: Settings = {
   hoverHelp: true,
   eventHighlight: true,
   multiCursor: true,
+  tabIndent: false,
   blockEval: false,
   flashOnRun: true,
   animations: true,
@@ -391,6 +395,12 @@ export function mountSettingsPanel(opts: {
           label: 'multiple cursors',
           hint: 'cmd/ctrl+click adds a cursor, and typing goes to all of them. for making the same change on several lights at once.',
           control: toggle('multiCursor', s.multiCursor),
+        })}
+        ${row({
+          key: 'tabIndent',
+          label: 'tab key indents',
+          hint: 'on: tab indents the line and shift+tab takes it back out. escape, then tab, still leaves the editor. off: tab moves to the next control on the page.',
+          control: toggle('tabIndent', s.tabIndent),
         })}
         ${row({
           key: 'autocomplete',

@@ -75,6 +75,22 @@ const FALLBACK_SCENE_NAME = 'untitled';
 /** What a save suggests until the scene has a file, or an example, to be called after. */
 export const DEFAULT_SCENE_NAME = 'gobo-scene';
 
+/** Everything ahead of the first line of code: blank lines and comments. */
+const LEADING_COMMENTS = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
+
+/**
+ * The title a scene gives itself, or '' when it has none.
+ *
+ * Written as Strudel writes it, in a comment at the top: `// @title Night
+ * drive`, or `// "Night drive"`. It names the browser tab, and the file the
+ * first time the scene is saved.
+ */
+export function sceneTitle(code: string): string {
+  const head = LEADING_COMMENTS.exec(code)?.[0] ?? '';
+  const tagged = /@title[ \t]+([^\n@]*)/.exec(head)?.[1].replace(/\*\/.*$/, '');
+  return cleanSceneName(tagged ?? /^\s*\/[/*]\s*"([^"\n]+)"/.exec(head)?.[1]);
+}
+
 // ─── Save ────────────────────────────────────────────────────────────────────
 
 /**

@@ -260,6 +260,8 @@ and once you reload the page. **save to a file** always asks, for a second copy.
 Other browsers download a new file each time, called `gobo-scene.js` or after the file or example the
 scene came from.
 
+A line at the top such as `// @title Night drive` names the browser tab, and suggests the file name.
+
 ### Changing scenes while the lights are on
 
 Putting another scene in the editor does not touch the rig. The last scene runs until you press
@@ -320,6 +322,7 @@ anything else in this version.
 | `Ctrl+Shift+Enter` | Evaluate only the edits inside the selection, or the block around the cursor |
 | `Ctrl+S` | Save the scene to a file. `Cmd+S` as well |
 | `Ctrl+O` | Open a scene from a file. `Cmd+O` on a Mac |
+| `Alt+W` / `Alt+Q` | Jump to the next block, or the one before: a look, a `$:` line, a function |
 | `Ctrl+Shift+F` | Format the buffer |
 | `Alt+1`…`Alt+9` | Pick that look, when the scene calls `cue()` |
 | `T` | Tap tempo (ignored while typing in the editor or any input) |

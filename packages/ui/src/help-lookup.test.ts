@@ -55,7 +55,7 @@ describe('findHelp', () => {
     // method is the form Strudel's own docs use and a scene copied from them
     // should run — but unlike the others, this pair is worth revisiting rather
     // than settling into.
-    const DELIBERATE = new Set(['red', 'green', 'blue', 'white', 'strobe', 'flash', 'dim', 'pick']);
+    const DELIBERATE = new Set(['red', 'green', 'blue', 'white', 'strobe', 'flash', 'dim', 'pick', 'smooth']);
     const seen = new Map<string, number>();
     for (const e of HELP_ENTRIES) seen.set(e.label, (seen.get(e.label) ?? 0) + 1);
     const unexpected = [...seen].filter(([label, n]) => n > 1 && !DELIBERATE.has(label));

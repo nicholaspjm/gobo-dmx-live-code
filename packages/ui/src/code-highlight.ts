@@ -185,9 +185,9 @@ const BARE_TOKENS = buildTable([
   // `cue` changes what the whole rig is doing, as a tempo does.
   [clockMark,        ['setBPM', 'setcps', 'setcpm', 'cue']],
   [patternMark,      [
-    'sine', 'cosine', 'square', 'saw', 'isaw', 'tri', 'rand', 'perlin', 'irand', 'brand', 'brandBy',
+    'sine', 'cosine', 'square', 'saw', 'isaw', 'tri', 'open', 'close', 'rand', 'perlin', 'irand', 'brand', 'brandBy',
     'mini', 'm', 'pure', 'silence', 'run', 'sequence', 'seq', 'cat', 'fastcat', 'slowcat', 'timeCat', 'stepcat',
-    'randcat', 'wrandcat', 'choose', 'wchoose', 'chooseCycles', 'stack', 'arrange', 'xfade',
+    'randcat', 'wrandcat', 'choose', 'wchoose', 'chooseCycles', 'stack', 'arrange', 'xfade', 'smooth',
     'polymeter', 'pm', 'polyrhythm', 'pr',
     'pulse', 'strobe', 'flash', 'flicker', 'adsr',
     // Values moved by hand, read as patterns.
@@ -233,7 +233,7 @@ const METHOD_TOKENS = buildTable([
   [patternChainMark, [
     'slow', 'fast', 'early', 'late', 'range', 'rangex', 'add', 'sub', 'mul', 'div', 'segment', 'rev', 'palindrome',
     'iter', 'ply', 'linger', 'chunk', 'shuffle', 'scramble', 'swingBy', 'euclid', 'euclidRot', 'struct', 'mask',
-    'every', 'when', 'sometimesBy', 'degradeBy', 'superimpose', 'jux', 'stut', 'echoWith', 'fan', 'across',
+    'every', 'when', 'sometimesBy', 'degradeBy', 'superimpose', 'jux', 'flux', 'smooth', 'stut', 'echoWith', 'fan', 'across',
     'pick', 'pickmod', 'pickRestart', 'pickSqueeze', 'squeeze',
     'fadeIn', 'fadeOut', 'settle', 'clip', 'legato',
   ]],

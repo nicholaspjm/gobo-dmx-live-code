@@ -28,6 +28,7 @@ import {
   downloadScene,
   parseSceneText,
   readDroppedScene,
+  sceneTitle,
   readSceneFile,
   saveSceneFile,
   sceneFilename,
@@ -652,5 +653,22 @@ describe('save / open round trip', () => {
     // user hits, and the new name is the one they will see in their
     // downloads folder and in the topbar when they reopen it.
     expect(roundTrip('50/50 mix')).toEqual({ filename: '50 50 mix.js', name: '50 50 mix' });
+  });
+});
+
+describe('sceneTitle', () => {
+  it('reads the title out of the comments at the top', () => {
+    expect(sceneTitle('// @title Night drive\nconst a = 1')).toBe('Night drive');
+    expect(sceneTitle('\n// warehouse, 12 pars\n// @title Night drive @by nick\n')).toBe('Night drive');
+    expect(sceneTitle('/* @title Night drive */')).toBe('Night drive');
+    expect(sceneTitle('/*\n@title   Night  drive\n@by nick\n*/')).toBe('Night drive');
+    expect(sceneTitle('// "Night drive" @by nick')).toBe('Night drive');
+  });
+
+  it('has none otherwise', () => {
+    expect(sceneTitle('')).toBe('');
+    expect(sceneTitle('// ctrl+enter to run\nconst a = 1')).toBe('');
+    expect(sceneTitle("wash.dim(1)\n// @title Not the top")).toBe('');
+    expect(sceneTitle('// @title\nconst a = 1')).toBe('');
   });
 });

@@ -103,7 +103,7 @@ import { DeliveryStatus } from './delivery-status.js';
 import { firstVisitLine, isTouchOnly, readyHint, runKeys as keysToRun, stopKeys } from './hints.js';
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
 import {
-  DEFAULT_SCENE_NAME, downloadScene, openSceneFile, readDroppedScene, saveSceneFile, sceneFilename,
+  DEFAULT_SCENE_NAME, downloadScene, openSceneFile, readDroppedScene, saveSceneFile, sceneFilename, sceneTitle,
   type OpenedScene, type SavedScene, type WrittenFile,
 } from './scene-file.js';
 import { fateOfRunning, landedLine, planLoad, type RigNow, type SceneSource } from './scene-loading.js';
@@ -643,6 +643,13 @@ let _replaced = false;
  */
 let _home: { name: string; file: WrittenFile | null } = { name: DEFAULT_SCENE_NAME, file: null };
 
+/** Name the browser tab after the scene, so two of them can be told apart. */
+function showTitle(code: string): void {
+  const title = sceneTitle(code);
+  const shown = title === '' ? 'gobo' : `${title} · gobo`;
+  if (document.title !== shown) document.title = shown;
+}
+
 /**
  * Show which lines are not in the source that is running.
  *
@@ -654,6 +661,7 @@ function refreshPendingMarks(): void {
 }
 
 function onEditorChange(code: string, changes: ChangeSet): void {
+  showTitle(code);
   // A paste over everything and an undo of a load are other scenes too, and
   // the next save must not write them over the last one's file. replaceBuffer()
   // gives a scene it loads its own name after this.
@@ -747,6 +755,7 @@ function editorPrefs(): EditorPrefs {
     hoverHelp: s.hoverHelp,
     eventHighlight: s.eventHighlight,
     multiCursor: s.multiCursor,
+    tabIndent: s.tabIndent,
     blockEval: s.blockEval,
   };
 }
@@ -757,6 +766,7 @@ const goboEditor = createEditor(
   (from, to) => session.rangeToBuffer(from, to),
 );
 const editorView = goboEditor.view;
+showTitle(boot.code);
 
 // Picking a look runs the file again with that one selected.
 //
@@ -2219,7 +2229,8 @@ async function handleSaveFile(ask = false): Promise<void> {
   _saving = true;
   let saved: SavedScene | null;
   try {
-    saved = await saveSceneFile(home.name, code, ask ? null : home.file);
+    const name = home.name === DEFAULT_SCENE_NAME ? sceneTitle(code) || home.name : home.name;
+    saved = await saveSceneFile(name, code, ask ? null : home.file);
   } catch (err) {
     setStatus('error', `the file could not be saved: ${(err as Error).message}`);
     return;
