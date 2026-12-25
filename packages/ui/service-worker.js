@@ -6,7 +6,8 @@
  * an old gobo. The rules that matter:
  *
  *   - A cache holds one build, whole: a page and the files that go with it.
- *     A build that did not download completely is never used.
+ *     A build that did not download completely, or came partly from another
+ *     one because a deploy was still spreading, is never used.
  *   - The build before is kept, because a tab opened on it is still running,
  *     and asks for parts of it later: the formatter is only fetched when used.
  *   - It never reloads anything. A reload in the middle of a set takes the
@@ -26,8 +27,17 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     // Files under /assets/ are named after their contents, so a copy the
     // browser has already is the right one. The others have to be asked for.
-    await cache.addAll(FILES.map((path) =>
-      new Request(path, { cache: path.startsWith('/assets/') ? 'default' : 'reload' })));
+    try {
+      await cache.addAll(FILES.map((path) =>
+        new Request(path, { cache: path.startsWith('/assets/') ? 'default' : 'reload' })));
+      const html = await (await cache.match('/')).text();
+      const parts = html.match(/\/assets\/[\w.-]+/g) ?? [];
+      if (!parts.every((path) => FILES.includes(path))) throw new Error('that page is from another build');
+    } catch (err) {
+      // An empty one left behind would count as the build to keep.
+      await caches.delete(CACHE);
+      throw err;                                  // the browser tries again on a later visit
+    }
     await self.skipWaiting();
   })());
 });
@@ -46,11 +56,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   // The connector and TouchDesigner are other addresses, and none of this.
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate') event.respondWith(page(request, url));
-  else if (FILES.includes(url.pathname) || url.pathname.startsWith('/assets/')) event.respondWith(file(request, url));
+  if (url.pathname.startsWith('/assets/')) event.respondWith(file(request, url));
+  else if (request.mode === 'navigate' || FILES.includes(url.pathname)) event.respondWith(page(request, url));
 });
 
-/** A page: from the network, or the copy here if that fails or drags. */
+/** A page, or a file whose name stays the same when it changes: from the
+ *  network, or the copy here if that fails or drags. */
 async function page(request, url) {
   const kept = await (await caches.open(CACHE)).match(url.pathname);
   const fresh = fetch(request);
@@ -66,11 +77,10 @@ async function page(request, url) {
   }
 }
 
-/** Part of a page: from this build, or the one a tab was opened on, or the network. */
+/** A file named after its contents, so it means the same in any build: from
+ *  this one, or the one a tab was opened on, or the network. */
 async function file(request, url) {
   const own = await (await caches.open(CACHE)).match(url.pathname);
   if (own !== undefined) return own;
-  // Only a name made from its contents means the same thing in any build.
-  const older = url.pathname.startsWith('/assets/') ? await caches.match(url.pathname) : undefined;
-  return older ?? fetch(request);
+  return (await caches.match(url.pathname)) ?? fetch(request);
 }

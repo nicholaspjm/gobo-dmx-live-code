@@ -620,6 +620,31 @@ export function quotedReceivers(
   return found;
 }
 
+/** Whether the code calls any of these functions, comments and strings aside. */
+export function callsAny(code: string, names: ReadonlySet<string>): boolean {
+  let i = 0;
+  while (i < code.length) {
+    const c = code[i];
+    if (c === '/' && code[i + 1] === '/') {
+      while (i < code.length && code[i] !== '\n') i++;
+    } else if (c === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2);
+      i = end === -1 ? code.length : end + 2;
+    } else if (c === '/' && opensRegex(code, i)) {
+      i = skipRegex(code, i);
+    } else if (c === '"' || c === "'" || c === '`') {
+      i = skipString(code, i);
+    } else if (/[\w$]/.test(c)) {
+      const word = /^[\w$]+/.exec(code.slice(i, i + 64))![0];
+      if (names.has(word) && code[i - 1] !== '.' && /^\s*\(/.test(code.slice(i + word.length))) return true;
+      i += word.length;
+    } else {
+      i++;
+    }
+  }
+  return false;
+}
+
 /**
  * Names that hold text and start a chain: `const kick = '1 - - -'` and then
  * `kick.fast(2)`, or `beats[1].fast(2)` with a list of them.

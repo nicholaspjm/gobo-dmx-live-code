@@ -250,7 +250,10 @@ const connectorBannerMoreEl = document.getElementById('connector-banner-more') a
  *  whether something newer has happened. */
 let _runTurn = 0;
 
-async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[] } = {}): Promise<boolean> {
+/** My rig as it was at the last run that worked. */
+let _rigInUse: string | undefined;
+
+async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[]; rig?: string } = {}): Promise<boolean> {
   // A cue press or a block run does not wait for the formatter, and must not
   // cancel a whole-file run that is.
   const turn = opts.format === false ? _runTurn : ++_runTurn;
@@ -273,7 +276,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   // of and leaves that source untouched. See mini-locations.ts.
   const tagged = tagLocations(toRun);
 
-  const rig = getRig();
+  const rig = opts.rig ?? getRig();
   let result = evalCode(tagged.code, { rig });
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
@@ -295,7 +298,8 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     showErrorLine(editorView, null);
     // A scene that ran is kept in the address bar. See
     // rememberSceneInAddressBar.
-    rememberSceneInAddressBar(toRun);
+    _rigInUse = rig;
+    rememberSceneInAddressBar(toRun, rig);
     // What is on the rig now, and what the editor holds that is not. A block
     // run says what it left behind.
     if (opts.remaining) session.ranSplice(toRun, opts.remaining);
@@ -858,6 +862,9 @@ showTitle(boot.code);
 // decided their half-typed edits are ready. Running the buffer would let a cue
 // press put an unfinished look on stage and reformat the document on the way.
 // Falls back to the buffer only before anything has run.
+//
+// My rig is treated the same: edits to it wait for a run somebody asked for, or
+// a press while an address is half typed would move the lights.
 onCueChange((_name, previous) => {
   // Stopped, with another scene in the editor since: the look is the old
   // scene's, and running it would light the rig from code nobody can see.
@@ -868,7 +875,7 @@ onCueChange((_name, previous) => {
   }
   void (async (): Promise<void> => {
     const source = session.source ?? editorView.state.doc.toString();
-    const ok = await runEval(source, { format: false });
+    const ok = await runEval(source, { format: false, rig: _rigInUse });
     // A look that threw is not on the rig (the staged scene was discarded and
     // the previous one is still live), so the selection goes back to match.
     // Otherwise the bar shows what is lit, the selection holds something that
@@ -1233,7 +1240,8 @@ function refreshClock(): void {
     bpmLabelEl.title = following ? 'the tempo comes from the midi clock · outputs panel, inputs' : '';
   }
   const heard = getMidiClock();
-  const shown = heard === null ? '' : `${Math.round(heard.bpm)} ${heard.from} ${isMidiClockWanted()}`;
+  const shown = heard === null ? '' : `${heard.from} ${isMidiClockWanted()}`;
+  _outputsPanel?.refreshTempo();
   if (shown === _clockShown) return;
   _clockShown = shown;
   _outputsPanel?.refresh();
@@ -1414,11 +1422,11 @@ const MAX_LIVE_HASH_CHARS = 60_000;
 
 let _hashWriteId = 0;
 
-function rememberSceneInAddressBar(code: string): void {
+function rememberSceneInAddressBar(code: string, rig: string): void {
   // Sequenced: the encode is async, and two fast runs must not land out of
   // order and leave the older scene in the bar.
   const id = ++_hashWriteId;
-  void encodeShareLink(withRig(code, getRig()).code)
+  void encodeShareLink(withRig(code, rig).code)
     .then((url) => {
       if (id !== _hashWriteId) return;
       const hash = new URL(url).hash;

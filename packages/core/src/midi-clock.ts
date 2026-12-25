@@ -56,6 +56,8 @@ export class MidiClock {
   private next: number | null = null;
   /** Where the song was stopped, for a continue. */
   private stoppedAt: number | null = null;
+  /** Set by a start or a continue, until the tick that follows it. */
+  private restarted = false;
 
   /** One tick, 0xF8. */
   tick(at: number): void {
@@ -68,6 +70,8 @@ export class MidiClock {
       this.placed = false;
     }
     this.count++;
+    if (this.restarted) this.closeGap(at);
+    this.restarted = false;
     if (this.next !== null) {
       this.offset = this.next - this.count;
       this.placed = true;
@@ -82,11 +86,13 @@ export class MidiClock {
 
   /** Start, 0xFA: the next tick is the first of the song. */
   start(): void {
+    this.restarted = true;
     this.next = 0;
   }
 
   /** Continue, 0xFB: the next tick picks up where the song stopped. */
   resume(): void {
+    this.restarted = true;
     if (this.stoppedAt !== null) this.next = this.stoppedAt;
   }
 
@@ -139,6 +145,23 @@ export class MidiClock {
   private tickAt(now: number): number {
     const { n0, t0, rate } = this.line!;
     return n0 + (now - t0) * rate;
+  }
+
+  /**
+   * Some gear stops its ticks while it is stopped. A line drawn across that
+   * silence would read as a much slower tempo, so carry the one it had up to
+   * this tick. If the tempo is another now, noticeTempoChange() finds out.
+   */
+  private closeGap(at: number): void {
+    const last = this.seen[this.seen.length - 1];
+    if (last === undefined) return;
+    const enough = this.line !== null && this.seen.length >= ENOUGH;
+    if (!enough) { this.seen = []; this.line = null; return; }
+    const { rate } = this.line!;
+    if ((at - last.at) * rate < 2) return;        // it kept ticking
+    this.seen = Array.from({ length: ENOUGH }, (_, i) => ({ n: this.count - ENOUGH + i, at: at - (ENOUGH - i) / rate }));
+    this.line = fit(this.seen);
+    this.offLine = 0;
   }
 
   /** Forget the ticks from before a change of tempo, which would drag on it. */

@@ -72,6 +72,34 @@ describe('a midi clock', () => {
     expect(c.read(at, 0)!.cycle).toBeCloseTo(1.25, 6);
   });
 
+  it.each([600, 950])('keeps its tempo over a stop of %i ms with no ticks in it', (silence) => {
+    const c = new MidiClock();
+    c.start();
+    const end = send(c, 96, 120, 0);
+    c.stop();
+    c.start();
+    const from = end + silence;
+    for (let i = 0; i < 48; i++) {
+      const at = from + i * gap(120);
+      c.tick(at);
+      const now = c.read(at, 0)!;
+      expect(now.bpm).toBeCloseTo(120, 3);
+      expect(now.cycle).toBeCloseTo(i / 96, 6);
+    }
+  });
+
+  it('finds the new tempo when it starts again at another', () => {
+    const c = new MidiClock();
+    const end = send(c, 96, 120, 0);
+    c.start();
+    const at = send(c, 24, 140, end + 600);
+    // Within a BPM after one beat, and right on it a bar later.
+    expect(Math.abs(c.read(at, 0)!.bpm - 140)).toBeLessThan(1);
+    expect(c.read(at, 0)!.cycle).toBeCloseTo(0.25, 2);
+    const later = send(c, 96, 140, at);
+    expect(c.read(later, 0)!.bpm).toBeCloseTo(140, 2);
+  });
+
   it('goes to a song position', () => {
     const c = new MidiClock();
     let at = send(c, 24, 120, 0);

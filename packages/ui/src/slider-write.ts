@@ -45,11 +45,15 @@ function callText(code: string): string {
   return '';
 }
 
+/** How many decimals a number is written with. */
+const decimalsOf = (n: number): number => /\.(\d+)$/.exec(String(n))?.[1].length ?? 0;
+
 /** A position as it is written: to the slider's own step, or to about a
- *  thousandth of its range, which is finer than a DMX level. */
+ *  thousandth of its range, which is finer than a DMX level. Steps count from
+ *  `min`, so its decimals are needed too: slider(1.5, 0.5, 4.5, 1). */
 export function sliderText(value: number, range: { min: number; max: number; step: number }): string {
   const decimals = range.step > 0
-    ? (/\.(\d+)$/.exec(String(range.step))?.[1].length ?? 0)
+    ? Math.min(6, Math.max(decimalsOf(range.step), decimalsOf(range.min)))
     : Math.max(0, Math.min(6, 3 - Math.floor(Math.log10(range.max - range.min))));
   // Through Number, which drops the zeros on the end, and + 0 the sign of -0.
   return String(Number(value.toFixed(decimals)) + 0);

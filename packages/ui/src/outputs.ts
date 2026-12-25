@@ -469,6 +469,9 @@ function currentArtnetHost(): string | null {
 export interface OutputsPanel {
   /** Repaint the badges. Cheap, and called whenever a connection changes. */
   refresh: () => void;
+  /** Bring the clock's number up to date without redrawing, which would take
+   *  the button out from under a click. */
+  refreshTempo: () => void;
 }
 
 /**
@@ -490,6 +493,9 @@ export function mountOutputsPanel(opts: {
   const { bodyEl, isOpen, onUsbRequest, onUseCode } = opts;
   let howToStartOpen = false;
 
+  /** The number in the clock's row, while there is one. */
+  let clockTempoEl: HTMLElement | null = null;
+
   /**
    * The clock coming in, and whether the tempo follows it.
    *
@@ -497,6 +503,7 @@ export function mountOutputsPanel(opts: {
    * send a clock that has nothing to do with what is playing in the room.
    */
   function renderClockRow(): HTMLElement {
+    clockTempoEl = null;
     const heard = getMidiClock();
     const wanted = isMidiClockWanted();
 
@@ -521,12 +528,16 @@ export function mountOutputsPanel(opts: {
 
     const now = document.createElement('p');
     now.className = 'output-reason';
-    now.textContent = heard === null
-      ? wanted
+    if (heard === null) {
+      now.textContent = wanted
         ? 'No clock is arriving, so gobo keeps its own time. It joins in as soon as there is one.'
-        : 'Turn on clock or sync out on the other gear and it shows up here.'
-      : `${Math.round(heard.bpm)} BPM from ${heard.from}.`
-        + (wanted ? ' If the bar starts in the wrong place, press sync in the top bar on the one.' : '');
+        : 'Turn on clock or sync out on the other gear and it shows up here.';
+    } else {
+      clockTempoEl = document.createElement('span');
+      clockTempoEl.textContent = `${Math.round(heard.bpm)} BPM`;
+      now.append(clockTempoEl, ` from ${heard.from}.`
+        + (wanted ? ' If the bar starts in the wrong place, press sync in the top bar on the one.' : ''));
+    }
 
     const action = document.createElement('button');
     action.type = 'button';
@@ -963,5 +974,12 @@ export function mountOutputsPanel(opts: {
     if (isOpen()) render();
   }
 
-  return { refresh };
+  function refreshTempo(): void {
+    const heard = getMidiClock();
+    if (heard === null || clockTempoEl === null) return;
+    const text = `${Math.round(heard.bpm)} BPM`;
+    if (clockTempoEl.textContent !== text) clockTempoEl.textContent = text;
+  }
+
+  return { refresh, refreshTempo };
 }

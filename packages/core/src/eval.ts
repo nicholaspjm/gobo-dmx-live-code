@@ -56,7 +56,7 @@ import { COLORS, colorFromToken, isColor, makeColor, mix, toColorValue, type Col
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
 import {
-  danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, quotedReceivers, rewriteLooks, unrunLooks,
+  danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, callsAny, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
 } from './looks.js';
 import { setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors } from './string-patterns.js';
@@ -2249,12 +2249,18 @@ function assembled(scene: string, rig: string | null): { alone: string; body: st
   };
 }
 
-/** Why a rig does not compile, or null. */
+/** Things with a handle, which is drawn on the line in the scene that made it. */
+const HANDLES = new Set(['slider', 'pick']);
+const HANDLE_IN_RIG = 'my rig has a slider or a colour picker in it. Those go in the scene, where the handle is.';
+
+/** Why a rig cannot be used, as far as reading it can tell, or null. */
 function rigSyntax(rig: string, keys: string[]): string | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     new Function(...keys, `"use strict";\n${chainOnStrings(rig)}\n`);
-    return null;
+    // Read, and not only noticed when it runs: one inside a function would be
+    // made later, by the scene that calls it.
+    return callsAny(rig, HANDLES) ? HANDLE_IN_RIG : null;
   } catch (err) {
     const message = syntaxMessage(errorMessage(err), rig, keys);
     return message.startsWith('line ') ? `my rig, ${message}` : `my rig: ${message}`;
@@ -2280,7 +2286,7 @@ function rigDone(): void {
     throw new Error('my rig says what the lights are, and something in it lights one. That line goes in the scene.');
   }
   if (getControls().length > 0 || getPickers().length > 0) {
-    throw new Error('my rig has a slider or a colour picker in it. Those go in the scene, where the handle is.');
+    throw new Error(HANDLE_IN_RIG);
   }
   // A meter is drawn beside the line that asks for it, and that line is not in
   // the editor.

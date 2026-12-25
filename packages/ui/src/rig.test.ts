@@ -76,6 +76,34 @@ describe('sending a scene to somebody with another rig', () => {
     expect(withRig('setcpm(20)\nspare.dim(1)', RIG).code).not.toContain('setcpm(31)');
   });
 
+  it('takes a list of lights with whatever fills it', () => {
+    const loop = 'for (let i = 0; i < 3; i++) {\n  pars.push(fixture(start + i, \'dim\'))\n}';
+    const rig = `const start = 1\nconst pars = []\n${loop}\nconst line = group(pars)\nconst other = fixture(90, 'dim')`;
+    expect(withRig('line.dim(1)', rig).code)
+      .toBe(`// my rig\nconst start = 1\nconst pars = []\n${loop}\nconst line = group(pars)\n\nline.dim(1)`);
+    expect(lightsOf(`${rig}\npars.push(1)\nline.dim(1)`)).toEqual(rig.split(/\n(?! |\})/));
+  });
+
+  it('finds lights that were unpacked into names', () => {
+    const rig = "const [left, right = 1] = [fixture(1, 'dim'), fixture(2, 'dim')]\nconst { a, b: c } = { a: fixture(3, 'dim'), b: 1 }";
+    expect(withRig('right.dim(1)', rig).code).toContain('const [left');
+    expect(withRig('right.dim(1)', rig).code).not.toContain('const { a');
+    expect(withRig('a.dim(1)\nc', rig).code).toContain('const { a');
+    expect(withRig('b.dim(1)', rig).added).toBe(0);
+  });
+
+  it('knows a name of the scene\'s own from a light', () => {
+    const rig = "const a = fixture(1, 'dim')";
+    const own = (use: string): string => `const w = fixture(1, 'rgb')\n${use}`;
+    for (const use of [
+      '[w].forEach((a) => a.dim(1))', '[w].forEach(a => { a.dim(1) })', 'for (const a of [w]) a.red(1)',
+      'function f({ a }) { return a }', "w.red('a')", 'w.a', 'w.x({ a: 1 })', '// a', 'try { w } catch (a) { a }', '{ const a = w\n a.red(1) }',
+    ]) expect(withRig(own(use), rig).added, use).toBe(0);
+    for (const use of ['[a].forEach((b) => b.dim(1))', 'w.x({ a })', 'look: { a.dim(1) }', '`${a}`', '[w].map((a) => 1)\na.dim(1)']) {
+      expect(withRig(own(use), rig).added, use).toBe(1);
+    }
+  });
+
   it('says so when the two disagree about a name', () => {
     const scene = "const wash = fixture(1, 'rgb')\nboth.dim(1)";
     expect(withRig(scene, RIG)).toEqual({ code: scene, added: 0, clash: 'wash' });

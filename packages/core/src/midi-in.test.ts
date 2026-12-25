@@ -176,6 +176,28 @@ describe('midi clock in', () => {
     expect(getBPM()).toBeCloseTo(150, 1);
   });
 
+  it('is not taken in by a keyboard that says it is there three times a second', async () => {
+    stubMidi();
+    const keys = new FakeInput();
+    keys.id = 'keys';
+    keys.name = 'Keys';
+    (globalThis as unknown as { navigator: unknown }).navigator = {
+      requestMIDIAccess: () => Promise.resolve({ inputs: new Map([[keys.id, keys], [input.id, input]]), onstatechange: null }),
+    };
+    await enableMidi();
+    const later = performance.now() + 5000;       // whatever clock came before has gone
+    const say = (from: FakeInput, byte: number, at: number): void => {
+      (from.onmidimessage as (e: { data: number[]; timeStamp: number }) => void)({ data: [byte], timeStamp: at });
+    };
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(later + 2000);
+    for (let ms = 0; ms <= 2000; ms += 20) {
+      if (ms % 300 === 0) say(keys, 0xfe, later + ms);
+      say(input, 0xf8, later + ms);
+    }
+    expect(getMidiClock()?.from).toBe('Fake Fader Box');
+    clock.mockRestore();
+  });
+
   it('keeps to one input while two send a clock', async () => {
     stubMidi();
     const second = new FakeInput();

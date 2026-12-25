@@ -6,15 +6,27 @@
  * kept there would get in the way of whoever is working on gobo.
  */
 
+/** Whether the gobo a refresh would open is not the one on this page. The
+ *  script is named after its contents, so its address tells. */
+async function isAnother(): Promise<boolean> {
+  const mine = document.querySelector('script[type="module"][src]')?.getAttribute('src');
+  if (!mine) return false;
+  try {
+    const next = await fetch('/', { cache: 'no-cache' });
+    return next.ok && !(await next.text()).includes(mine);
+  } catch {
+    return false;
+  }
+}
+
 /** `onNewVersion` is called when a newer gobo is ready for the next refresh. */
 export function keepOffline(onNewVersion: () => void): void {
   const workers = (globalThis.navigator as Navigator | undefined)?.serviceWorker;
   if (workers === undefined) return;
-  // With none in charge yet, the first one to take over is this same version.
-  let had = workers.controller !== null;
+  // A page usually comes from the network, so when a new copy takes over it is
+  // often the version already on screen. Only another one is worth a word.
   workers.addEventListener('controllerchange', () => {
-    if (had) onNewVersion();
-    had = true;
+    void isAnother().then((yes) => { if (yes) onNewVersion(); });
   });
   // After the page is up. It fetches a couple of megabytes, and the first run
   // should not wait behind that.

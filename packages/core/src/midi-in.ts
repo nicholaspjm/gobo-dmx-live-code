@@ -106,7 +106,11 @@ let _clockWanted = false;
 /** The input the clock is read from. Two at once would be two tempos. */
 let _clockFrom: { id: string; name: string; at: number } | null = null;
 
-/** The clock messages: one byte each, but for song position. */
+/** The clock messages: ticks, start, continue, stop and song position. The
+ *  rest of what starts at 0xF0 is not a clock, and one of them, active sensing,
+ *  many keyboards send three times a second. */
+const CLOCK_MESSAGES = new Set([0xf8, 0xfa, 0xfb, 0xfc, 0xf2]);
+
 function handleClock(d: Uint8Array | number[], input: MidiInputLike, at: number): void {
   if (_clockFrom?.id !== input.id) {
     // The first to send one has it until it has been quiet for a moment.
@@ -158,7 +162,7 @@ function handleMessage(e: MidiMessage, input: MidiInputLike): void {
   const d = e.data;
   if (!d || d.length < 1) return;
   if (d[0] >= 0xf0) {
-    handleClock(d, input, e.timeStamp || performance.now());
+    if (CLOCK_MESSAGES.has(d[0])) handleClock(d, input, e.timeStamp || performance.now());
     return;
   }
   if (d.length < 2) return;

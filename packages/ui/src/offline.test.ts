@@ -26,7 +26,7 @@ function browser() {
     if (!stores.has(name)) stores.set(name, new Map());
     const store = stores.get(name)!;
     const match = (r: string): Promise<unknown> =>
-      Promise.resolve(store.has(path(r)) ? { status: 200, body: store.get(path(r)) } : undefined);
+      Promise.resolve(store.has(path(r)) ? { status: 200, body: store.get(path(r)), text: async () => store.get(path(r)) } : undefined);
     return {
       match,
       async addAll(requests: Array<{ url: string }>) {
@@ -50,9 +50,10 @@ function browser() {
   };
 
   /** Publish a build and have the browser take it, as it does on a visit. */
-  async function release(name: string) {
+  async function release(name: string, page?: string) {
     const files = FILES.map((f) => f.replace('abc', name));
     net.files = new Map(files.map((f) => [f === 'index.html' ? '/' : `/${f.replace('index.html', '')}`, `${name}: ${f}`]));
+    if (page !== undefined) net.files.set('/', page);
     const handlers: Record<string, (e: unknown) => void> = {};
     const source = serviceWorker(files, (f) => Buffer.from(net.files.get(offlinePaths([f])[0]) ?? ''));
     runInNewContext(source, {
@@ -142,6 +143,22 @@ describe('the copy of gobo kept in the browser', () => {
     expect(await get('/og.png')).toBe('left alone');
   });
 
+  it('is not used when the page came from another build', async () => {
+    const b = browser();
+    await b.release('one');
+    await expect(b.release('two', '<script src="/assets/app-one.js">')).rejects.toThrow(/another build/);
+    expect(b.stores.size).toBe(1);
+  });
+
+  it('takes a file that keeps its name from the network, like the page it goes with', async () => {
+    const b = browser();
+    const get = await b.release('one');
+    b.net.files.set('/favicon.svg', 'newer');
+    expect(await get('/favicon.svg')).toBe('newer');
+    b.net.mode = 'down';
+    expect(await get('/favicon.svg')).toBe('one: favicon.svg');
+  });
+
   it('has a new version when any file changes, and only then', () => {
     const make = (body: string): string => serviceWorker(FILES, () => Buffer.from(body));
     expect(make('a')).toBe(make('a'));
@@ -152,12 +169,16 @@ describe('the copy of gobo kept in the browser', () => {
 describe('asking for the copy', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  function page(controller: unknown) {
+  /** A page running /assets/`mine`, on a site whose front page is now `next`. */
+  function page(mine: string, next: string | null) {
     const on: Record<string, () => void> = {};
     const register = vi.fn(() => Promise.resolve());
-    vi.stubGlobal('navigator', { serviceWorker: { controller, register, addEventListener: (t: string, f: () => void) => { on[t] = f; } } });
-    vi.stubGlobal('document', { readyState: 'complete' });
-    return { register, takeOver: () => on.controllerchange?.() };
+    vi.stubGlobal('navigator', { serviceWorker: { register, addEventListener: (t: string, f: () => void) => { on[t] = f; } } });
+    vi.stubGlobal('document', { readyState: 'complete', querySelector: () => ({ getAttribute: () => `/assets/${mine}` }) });
+    vi.stubGlobal('fetch', () => (next === null
+      ? Promise.reject(new Error('offline'))
+      : Promise.resolve({ ok: true, text: async () => `<script src="/assets/${next}">` })));
+    return { register, takeOver: async () => { on.controllerchange(); await new Promise((r) => { setTimeout(r); }); } };
   }
 
   it('does without in a browser that has no such thing', () => {
@@ -165,14 +186,14 @@ describe('asking for the copy', () => {
     expect(() => keepOffline(() => {})).not.toThrow();
   });
 
-  it('mentions a new version, but not the first one', () => {
+  it.each([
+    ['app-two.js', 1], ['app-one.js', 0], [null, 0],
+  ])('mentions a new version only when a refresh would bring one (%s)', async (next, times) => {
     const said = vi.fn();
-    const p = page(null);
+    const p = page('app-one.js', next);
     keepOffline(said);
     expect(p.register).toHaveBeenCalledWith('/sw.js');
-    p.takeOver();
-    expect(said).not.toHaveBeenCalled();
-    p.takeOver();
-    expect(said).toHaveBeenCalledTimes(1);
+    await p.takeOver();
+    expect(said).toHaveBeenCalledTimes(times);
   });
 });

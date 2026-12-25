@@ -52,6 +52,11 @@ describe('spelling a position', () => {
     expect(sliderText(0.25, range(0, 1, 0.05))).toBe('0.25');
   });
 
+  it('counts steps from where the range starts', () => {
+    expect(sliderText(1.5, range(0.5, 4.5, 1))).toBe('1.5');
+    expect(sliderText(0.75, range(0.25, 1.25, 0.5))).toBe('0.75');
+  });
+
   it('never writes a minus zero', () => {
     expect(sliderText(-0.0001, range(-1, 1))).toBe('0');
   });

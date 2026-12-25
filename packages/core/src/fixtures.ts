@@ -731,7 +731,7 @@ interface FixtureActivity {
   name: string;
 }
 
-const _fixtureActivity: FixtureActivity[] = [];
+let _fixtureActivity: FixtureActivity[] = [];
 
 /**
  * Every light this run patched, in the order it patched them.
@@ -743,12 +743,30 @@ const _fixtureActivity: FixtureActivity[] = [];
 interface PatchedLight {
   /** Identity, so a light can leave itself alone. */
   readonly token: object;
+  readonly universe: number;
+  readonly startChannel: number;
   off(): void;
 }
-const _patchedLights: PatchedLight[] = [];
+let _patchedLights: PatchedLight[] = [];
 
-function registerPatchedLight(token: object, off: () => void): void {
-  _patchedLights.push({ token, off });
+function registerPatchedLight(token: { universe: number; startChannel: number }, off: () => void): void {
+  _patchedLights.push({ token, universe: token.universe, startChannel: token.startChannel, off });
+}
+
+/**
+ * Take the channels for a light, and forget whichever light had them before.
+ *
+ * What is noted about a patched light is acted on at the end of the run and by
+ * .solo(), and would then land on the channels of the one that replaced it.
+ */
+function claim(universe: number, startChannel: number, count: number, label: string): void {
+  for (const gone of claimChannels(universe, startChannel, count, label)) {
+    const elsewhere = (u: number, channel: number): boolean =>
+      u !== gone.universe || channel < gone.start || channel > gone.end;
+    _fixtureActivity = _fixtureActivity.filter((a) => elsewhere(a.universe, a.dimmer));
+    _finePairs = _finePairs.filter((p) => elsewhere(p.universe, p.coarse));
+    _patchedLights = _patchedLights.filter((l) => elsewhere(l.universe, l.startChannel));
+  }
 }
 
 /** The fixture a built-in strip belongs to, so soloing the pixels, or a group
@@ -784,7 +802,7 @@ function markAim(def: FixtureDef, universe: number, startChannel: number): void 
 }
 
 /** Position channels patched with a fine partner, as absolute channels. */
-const _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
+let _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
 
 /** Note every position channel of a fixture that has a fine one: pan with
  *  panFine, tilt with tilt_fine. */
@@ -1683,7 +1701,7 @@ export function fixture(
     );
   }
 
-  claimChannels(universe, startChannel, def.channelCount, `fixture "${fixtureId}"`);
+  claim(universe, startChannel, def.channelCount, `fixture "${fixtureId}"`);
   markLightChannels(def, universe, startChannel);
 
   // Note what could imply its own brightness, once at patch time, so the check
@@ -2507,7 +2525,7 @@ export function rgbStrip(
   // was patched, so claiming it again would collide with it. simFixtureId is
   // set only on that path.
   if (opts.simFixtureId === undefined) {
-    claimChannels(universe, startChannel, pixelCount * 3, 'rgbStrip()');
+    claim(universe, startChannel, pixelCount * 3, 'rgbStrip()');
     for (let c = 0; c < pixelCount * 3; c++) markMasterTarget(universe, startChannel + c);
   }
   // Registered after the instance exists, at the end of this builder.
@@ -2855,7 +2873,7 @@ export function monoStrip(
   // was patched, so claiming it again would collide with it. simFixtureId is
   // set only on that path.
   if (opts.simFixtureId === undefined) {
-    claimChannels(universe, startChannel, pixelCount * 1, 'monoStrip()');
+    claim(universe, startChannel, pixelCount * 1, 'monoStrip()');
     for (let c = 0; c < pixelCount * 1; c++) markMasterTarget(universe, startChannel + c);
   }
   // Registered after the instance exists, at the end of this builder.
@@ -3233,7 +3251,7 @@ export function rgbwStrip(
   // was patched, so claiming it again would collide with it. simFixtureId is
   // set only on that path.
   if (opts.simFixtureId === undefined) {
-    claimChannels(universe, startChannel, pixelCount * 4, 'rgbwStrip()');
+    claim(universe, startChannel, pixelCount * 4, 'rgbwStrip()');
     for (let c = 0; c < pixelCount * 4; c++) markMasterTarget(universe, startChannel + c);
   }
   // Registered after the instance exists, at the end of this builder.

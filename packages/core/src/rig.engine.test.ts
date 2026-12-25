@@ -152,3 +152,38 @@ describe('my rig', () => {
     expect(core.rigProblem(`${RIG}\nconst red = 1`)).toMatch(/^my rig/);
   });
 });
+
+describe('a light of the rig that gave way', () => {
+  const HEAD = "const head = fixture(1, 'moving-head-basic')";
+
+  it('does not stop a blackout from being dark', () => {
+    run("const a = fixture(1, 'dim-rgb')\na.color(red)\na.dim(1)", HEAD);
+    expect(at(1)).toBe(255);
+    expect(core.getAimChannels(0)).toEqual([]);
+    core.darkenUniverses();
+    expect([...core.getUniverseBuffer(0)].every((v) => v === 0)).toBe(true);
+  });
+
+  it('still keeps the heads that are left where they point', () => {
+    run("const a = fixture(1, 'dim-rgb')\na.dim(1)\nother.pan(0.5)", `${HEAD}\nconst other = fixture(40, 'moving-head-basic')`);
+    expect(core.getAimChannels(0).length).toBeGreaterThan(0);
+    expect(core.getAimChannels(0).every((c) => c >= 40)).toBe(true);
+  });
+
+  it('turns nothing on', () => {
+    expect(run("const a = fixture(1, 'rgb')\na.green(1)", "const w = fixture(1, 'dim-rgb')").warning).toBeUndefined();
+    expect([1, 2, 3, 4].map((ch) => at(ch))).toEqual([0, 255, 0, 0]);
+    run("const a = fixture(1, 'dim-rgb')\na.color(red)\na.dim(1)", HEAD);
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((ch) => at(ch))).toEqual([255, 255, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('does not darken the light that took its place', () => {
+    run("const a = fixture(1, 'dim')\na.dim(1)\na.solo()", "const w = fixture(1, 'dim')");
+    expect(at(1)).toBe(255);
+  });
+
+  it('cannot hide a slider in a function', () => {
+    expect(errorOf('wash.dim(level())', `${RIG}\nfunction level() { return slider(0.5) }`)).toMatch(/^my rig has a slider/);
+    run('wash.dim(1)', `${RIG}\n// slider(1)\nconst note = 'pick(1)'`);
+  });
+});

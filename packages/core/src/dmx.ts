@@ -964,7 +964,7 @@ export function hushDefs(): void {
 }
 
 /** What each patch call claimed, so the next one can be checked against it. */
-interface PatchClaim {
+export interface PatchClaim {
   universe: number;
   start: number;
   end: number;
@@ -988,8 +988,12 @@ let _patched: PatchClaim[] = [];
  *
  * Lives here rather than in fixtures.ts because this is channel ownership, and
  * because clearDefs() is the signal that a new scene is starting.
+ *
+ * Returns the lights that gave way: let go by hush(), or patched by the rig.
+ * Their channels are no longer theirs, so nothing about them may be acted on
+ * at the end of the run or at a stop.
  */
-export function claimChannels(universe: number, start: number, count: number, label: string): void {
+export function claimChannels(universe: number, start: number, count: number, label: string): PatchClaim[] {
   const end = start + count - 1;
   for (const held of _patched) {
     if (held.universe !== universe) continue;
@@ -1004,12 +1008,17 @@ export function claimChannels(universe: number, start: number, count: number, la
       + `Move this one to ${held.end + 1} or later, or patch it on another universe.`,
     );
   }
-  _patched = _patched.filter((p) => {
-    if (!(p.released || p.rig) || p.universe !== universe || start > p.end || end < p.start) return true;
+  const gone = _patched.filter((p) => (p.released || p.rig) && p.universe === universe && start <= p.end && end >= p.start);
+  _patched = _patched.filter((p) => !gone.includes(p));
+  const aim = _stagedAim ?? _aim;
+  for (const p of gone) {
     for (let channel = p.start; channel <= p.end; channel++) _masterTargets.delete(key(universe, channel));
-    return false;
-  });
+    // Or a stop would leave them as they are, lit.
+    const kept = aim.get(universe)?.filter((channel) => channel < p.start || channel > p.end);
+    if (kept !== undefined) aim.set(universe, kept);
+  }
   _patched.push({ universe, start, end, label });
+  return gone;
 }
 
 /** Everything patched so far belongs to the rig, and what follows to the scene. */

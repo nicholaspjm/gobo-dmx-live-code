@@ -53,49 +53,114 @@ export function setRig(text: string): boolean {
 /** One statement at the top level of a scene or a rig. */
 interface Statement {
   text: string;
-  /** What it declares: names, and a fixture id or a register()ed word. */
+  /** The names it declares. */
   makes: string[];
-  /** Every other name in it, and every quoted word. */
+  /** The word it adds: a fixture id, or a register()ed method. */
+  word: string | null;
+  /** The names it takes from outside itself. */
   uses: Set<string>;
+  /** Every word in it, quoted or not, for finding the ones above. */
+  words: Set<string>;
   /** What it calls, when it is a call and nothing else. */
   call: string | null;
+  /** Makes a light, or puts one in a list. */
   light: boolean;
+  /** Declares nothing, so it is here for what it does to a name that is: a
+   *  loop that fills a list of lights. */
+  loose: boolean;
 }
 
-const LIGHT = /=\s*(?:fixture|rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\(/;
+const LIGHT = /(?<![\w$.])(?:fixture|rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\(/;
+const FILLS_A_LIST = /\.push\s*\(/;
 /** Things a hand holds, which stay with the scene. */
 const HANDLE = /(?<![\w$.])(?:slider|pick)\s*\(/;
-const DECLARATIONS = new Set(['VariableDeclaration', 'FunctionDeclaration', 'ExpressionStatement']);
+/** Lines that are somebody's room or speed rather than their lights. */
+const OUTPUT = /^(?:artnet|sacn|osc|usb|td)$/;
+const TEMPO = /^(?:setcpm|setcps|setCpm|setCps|setBPM|setbpm)$/;
+const DECLARATIONS = new Set(['VariableDeclaration', 'FunctionDeclaration', 'ClassDeclaration']);
+/** What a name declared inside it stays inside. */
+const SCOPES = new Set([
+  'Script', 'Block', 'ArrowFunction', 'FunctionExpression', 'FunctionDeclaration', 'MethodDeclaration', 'Property',
+  'ForStatement', 'CatchClause', 'ClassExpression',
+]);
+
+type Node = ReturnType<typeof javascriptLanguage.parser.parse>['topNode'];
 
 /** A string without its quotes. */
 const unquoted = (s: string): string => s.slice(1, -1);
 
+/** `{ wash }`, in a pattern or an object, where the key is the name as well. */
+const isShorthand = (node: Node): boolean =>
+  node.parent !== null && !node.parent.getChild(':') && !node.parent.getChild('ParamList') && !node.parent.getChild('[');
+
+/** The names declared in `node`, leaving out those that stay inside a part of it. */
+function declaredIn(node: Node, code: string, into = new Set<string>()): Set<string> {
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'VariableDefinition' || (child.name === 'PropertyName' && node.name === 'PatternProperty' && isShorthand(child))) {
+      into.add(code.slice(child.from, child.to));
+    } else if (child.name === 'FunctionDeclaration' || child.name === 'ClassDeclaration') {
+      const name = child.getChild('VariableDefinition');
+      if (name) into.add(code.slice(name.from, name.to));
+    } else if (!SCOPES.has(child.name)) {
+      declaredIn(child, code, into);
+    }
+  }
+  return into;
+}
+
+/** The names `node` uses that nothing in it declares. */
+function usedIn(node: Node, code: string, known: ReadonlyArray<ReadonlySet<string>> = [], into = new Set<string>()): Set<string> {
+  const inside = SCOPES.has(node.name) ? [...known, declaredIn(node, code)] : known;
+  if (node.name === 'VariableName' || (node.name === 'PropertyDefinition' && node.parent?.name === 'Property' && isShorthand(node))) {
+    const name = code.slice(node.from, node.to);
+    if (!inside.some((names) => names.has(name))) into.add(name);
+  }
+  for (let child = node.firstChild; child; child = child.nextSibling) usedIn(child, code, inside, into);
+  return into;
+}
+
+/** Every word in a piece of code, and everything it has in quotes. */
+function wordsOf(code: string, bare: string): Set<string> {
+  return new Set([
+    ...[...bare.matchAll(/[A-Za-z_$][\w$]*/g)].map((m) => m[0]),
+    ...[...code.matchAll(/'[^'\n]*'|"[^"\n]*"/g)].map((m) => unquoted(m[0])),
+  ]);
+}
+
 function statements(code: string): Statement[] {
   const bare = stripNonCode(code).join('\n');
   const out: Statement[] = [];
-  const tree = javascriptLanguage.parser.parse(code);
-  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
-    if (!DECLARATIONS.has(node.name)) continue;
+  const top = javascriptLanguage.parser.parse(code).topNode;
+  for (let node = top.firstChild; node; node = node.nextSibling) {
+    if (!DECLARATIONS.has(node.name) && !/Statement$|^Block$/.test(node.name)) continue;
     // With the comment that ends its line, which often says which light it is.
     const comment = /^[ \t]*;?[ \t]*\/\/[^\n]*/.exec(code.slice(node.to))?.[0] ?? '';
-    const text = code.slice(node.from, node.to) + comment;
+    const source = code.slice(node.from, node.to);
     const own = bare.slice(node.from, node.to);
-    const makes = node.getChildren('VariableDefinition').map((n) => code.slice(n.from, n.to));
+    const loose = !DECLARATIONS.has(node.name);
+    const name = node.name === 'VariableDeclaration' ? null : node.getChild('VariableDefinition');
+    const makes = loose ? [] : name ? [code.slice(name.from, name.to)] : [...declaredIn(node, code)];
     const call = node.name === 'ExpressionStatement' ? /^([A-Za-z_$][\w$]*)\s*\(/.exec(own)?.[1] ?? null : null;
-    const quoted = [...code.slice(node.from, node.to).matchAll(/'[^'\n]*'|"[^"\n]*"/g)].map((m) => unquoted(m[0]));
-    if ((call === 'defineFixture' || call === 'register') && quoted.length > 0) makes.push(quoted[0]);
-    const uses = new Set([...[...own.matchAll(/[A-Za-z_$][\w$]*/g)].map((m) => m[0]), ...quoted]);
-    for (const name of makes) uses.delete(name);
-    out.push({ text, makes, uses, call, light: node.name === 'VariableDeclaration' && LIGHT.test(own) });
+    const word = call === 'defineFixture' || call === 'register' ? /'[^'\n]*'|"[^"\n]*"/.exec(source)?.[0] : undefined;
+    const uses = usedIn(node, code);
+    for (const made of makes) uses.delete(made);
+    out.push({
+      text: source + comment, makes, word: word === undefined ? null : unquoted(word), uses, words: wordsOf(source, own), call, loose,
+      light: LIGHT.test(own) && (node.name === 'VariableDeclaration' || (loose && FILLS_A_LIST.test(own))),
+    });
   }
   return out;
 }
 
-/** `wanted`, and every statement they lean on, in the order they are written. */
-function withNeeds(all: readonly Statement[], wanted: Iterable<Statement>): Statement[] {
+/** `wanted`, and every statement they lean on, in the order they are written.
+ *  `fills` picks the loose ones that belong with a name they are about. */
+function withNeeds(all: readonly Statement[], wanted: Iterable<Statement>, fills: (s: Statement) => boolean): Statement[] {
   const chosen = new Set(wanted);
   for (const s of chosen) {                       // a Set visits what is added to it
-    for (const other of all) if (other.makes.some((name) => s.uses.has(name))) chosen.add(other);
+    for (const other of all) {
+      if (other.makes.some((name) => s.uses.has(name)) || (other.word !== null && s.words.has(other.word))
+        || (other.loose && fills(other) && s.makes.some((name) => other.uses.has(name)))) chosen.add(other);
+    }
   }
   return all.filter((s) => chosen.has(s));
 }
@@ -107,10 +172,12 @@ function withNeeds(all: readonly Statement[], wanted: Iterable<Statement>): Stat
  */
 export function lightsOf(scene: string, rig = ''): string[] {
   const all = statements(scene);
-  const known = new Set(statements(rig).flatMap((s) => s.makes));
-  const lights = all.filter((s) => s.light || /^(?:defineFixture|artnet|sacn|osc|usb|td)$/.test(s.call ?? ''));
-  return withNeeds(all, lights)
-    .filter((s) => !HANDLE.test(s.text) && !s.makes.some((name) => known.has(name)) && !rig.includes(s.text))
+  const known = new Set(statements(rig).flatMap((s) => [...s.makes, ...(s.word === null ? [] : [s.word])]));
+  const lights = all.filter((s) => s.light || s.call === 'defineFixture' || OUTPUT.test(s.call ?? ''));
+  // Only what fills a list of lights. Any other loose line may light one.
+  return withNeeds(all, lights, (s) => s.light)
+    .filter((s) => !HANDLE.test(s.text) && !s.makes.some((name) => known.has(name))
+      && !(s.word !== null && known.has(s.word)) && !rig.includes(s.text))
     .map((s) => s.text);
 }
 
@@ -127,19 +194,21 @@ export function withRig(scene: string, rig: string): { code: string; added: numb
   if (rig.trim() === '' || scene.trim() === '') return same;
   const own = statements(scene);
   const made = new Set(own.flatMap((s) => s.makes));
-  // Everything the scene says, including inside a look or a loop.
-  const said = new Set([
-    ...[...stripNonCode(scene).join('\n').matchAll(/(?<![\w$])[A-Za-z_$][\w$]*/g)].map((m) => m[0]),
-    ...[...scene.matchAll(/'[^'\n]*'|"[^"\n]*"/g)].map((m) => unquoted(m[0])),
-  ]);
+  // What it takes from outside, inside a look or a loop as well. A loop with an
+  // `a` of its own is not asking for the light called a.
+  const uses = usedIn(javascriptLanguage.parser.parse(scene).topNode, scene);
+  const words = wordsOf(scene, stripNonCode(scene).join('\n'));
   const all = statements(rig);
-  const needed = withNeeds(all, all.filter((s) => s.makes.some((name) => said.has(name) && !made.has(name))));
+  const ownWords = new Set(own.map((s) => s.word));
+  const asked = all.filter((s) => s.makes.some((name) => uses.has(name))
+    || (s.word !== null && words.has(s.word) && !ownWords.has(s.word)));
+  // Nothing in a rig lights anything, so a loose line is there to set one up.
+  const needed = withNeeds(all, asked, (s) => !OUTPUT.test(s.call ?? '') && !TEMPO.test(s.call ?? ''));
   if (needed.length === 0) return same;
   const clash = needed.flatMap((s) => s.makes).find((name) => made.has(name));
   if (clash !== undefined) return { ...same, clash };
   // The tempo is part of how it looks, unless the scene has one.
-  const tempo = /^(?:setcpm|setcps|setCpm|setCps|setBPM|setbpm)$/;
-  const lines = all.filter((s) => needed.includes(s) || (tempo.test(s.call ?? '') && !own.some((o) => tempo.test(o.call ?? ''))));
+  const lines = all.filter((s) => needed.includes(s) || (TEMPO.test(s.call ?? '') && !own.some((o) => TEMPO.test(o.call ?? ''))));
   // Under the comments at the top, where the title is.
   const at = LEADING_COMMENTS.exec(scene)?.[0].length ?? 0;
   const head = scene.slice(0, at).trimEnd();
