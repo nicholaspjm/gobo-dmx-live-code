@@ -163,7 +163,7 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
   function scheduleRepeats(to: T, universe: number, previous: readonly number[] | undefined): void {
     const entry: Pending<T> = { target: to, universe, handles: new Set() };
     for (const ms of BLACKOUT_REPEATS_MS) {
-      const handle = setTimer(() => {
+      const handle: unknown = setTimer(() => {
         entry.handles.delete(handle);
         if (entry.handles.size === 0) repeating = repeating.filter((p) => p !== entry);
         opts.send(universe, DARK, to, previous);

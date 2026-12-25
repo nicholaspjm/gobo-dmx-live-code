@@ -54,7 +54,8 @@ export function createShutdown(steps: ShutdownSteps, limitMs = SHUTDOWN_LIMIT_MS
 
 /** The part of `process` this needs. */
 export interface SignalSource {
-  on(event: string, listener: (...args: never[]) => void): unknown;
+  // any, because each event passes its own arguments.
+  on(event: string, listener: (...args: any[]) => void): unknown;
 }
 
 /**
@@ -74,8 +75,8 @@ export function stopOnSignals(
   }
   // The process is in an unknown state and has to go, but not before trying to
   // take the light with it.
-  proc.on('uncaughtException', ((err: Error) => {
+  proc.on('uncaughtException', (err: Error) => {
     console.error(`[bridge] stopping after an unexpected error: ${err?.stack ?? err}`);
     void shutdown().then(() => exit(1));
-  }) as (...args: never[]) => void);
+  });
 }
