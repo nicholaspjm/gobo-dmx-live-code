@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for the routine updates. Majors arrive on their own.
+      routine:
+        update-types: [minor, patch]
+        exclude-patterns:
+          # The pattern engine: any version can change what a scene looks like.
+          - '@strudel/*'
+          # The desktop app's browser: has to be started by hand on each system.
+          - electron
+      strudel:
+        patterns: ['@strudel/*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

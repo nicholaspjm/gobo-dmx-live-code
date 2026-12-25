@@ -682,7 +682,7 @@ export function mountOutputsPanel(opts: {
           'For an Apple Silicon Mac or x86_64 Linux. It skips the confirmation a download asks for, '
           + 'and brew services starts it with the computer.',
         code: 'brew tap nicholaspjm/gobo https://github.com/nicholaspjm/gobo-dmx-live-code\n'
-          + 'brew install gobo-connector\n'
+          + 'brew install nicholaspjm/gobo/gobo-connector\n'
           + 'brew services start gobo-connector',
       },
       {

@@ -1,0 +1,60 @@
+name: Test
+
+# Everything that has to pass before code reaches anyone. ci.yml runs it on
+# branches and pull requests, deploy.yml before the site goes out, and
+# release.yml before a connector is published, so the three cannot drift apart.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    # The connector's file swap, login item and port binding differ on each
+    # system, so the tests run on all three. The extra Linux leg is the Node
+    # release after the one gobo ships with.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 24
+          - os: windows-latest
+            node: 24
+          - os: macos-latest
+            node: 24
+          - os: ubuntu-latest
+            node: 26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      # check-names, then typecheck, then vitest: what a contributor runs.
+      - run: npm test
+
+  smoke:
+    # The built app in a real browser, through the built connector, to a socket
+    # that checks the light arrived. See scripts/smoke.mjs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Only what ships. Build tools have advisories of their own, and
+      # Dependabot raises those.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - run: npm run bridge:build
+      - run: npm run smoke
+        env:
+          CHROME: /usr/bin/google-chrome

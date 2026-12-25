@@ -88,7 +88,8 @@ the hosted app a few minutes later.
 Clone, `npm install`, `npm run dev`. The [README](README.md#run-it-locally)
 has the commands. `npm run dev` starts both workspaces: the UI on
 http://localhost:3000 (Vite) and the bridge on ws://localhost:3001 (`tsx watch`,
-restarts on save). CI builds on Node 20.
+restarts on save). It needs Node 22.12 or
+later; CI and the released connectors use the version in `.nvmrc`.
 
 Both answer this computer only. To try it from a phone or tablet on the same
 network, `GOBO_LAN=1 npm run dev` opens up both at once. A flag will not do it:
@@ -107,11 +108,14 @@ The rest of the scripts:
 | `npm run record:demo` | re-record `docs/media/demo.gif` and `screenshot.png` from the current build, with headless Chrome and ffmpeg. Do it before a release that changes what the app looks like |
 | `npm run bridge:build` / `npm run bridge:start` | compile the bridge with `tsc`, then run it from `dist` |
 | `npm run bridge:selftest` | send a known ramp straight to the wire, bypassing browser and bridge; `--help` for options |
-| `npm test` / `npm run test:watch` | vitest |
+| `npm test` / `npm run test:watch` | names, types and vitest / vitest on its own |
+| `npm run smoke` | open the build in headless Chrome, run a scene, and check the Art-Net that comes out. Build both halves first; needs port 3001 free |
 
 Tests live next to the source they cover. The root `vitest.config.ts` scopes the
 run to `packages/*/src/**/*.test.{ts,mts,js,mjs}`, so a test file anywhere else
 won't be picked up. More is welcome, especially anything pinning the timing path.
+
+Releasing, and undoing a bad release, is in [docs/releasing.md](docs/releasing.md).
 
 ---
 

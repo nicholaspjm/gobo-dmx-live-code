@@ -25,9 +25,13 @@
     "record:demo": "node scripts/record-demo.mjs",
     "test": "node scripts/check-names.mjs && npm run typecheck && vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/bridge",
+    "smoke": "node scripts/smoke.mjs",
+    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/bridge && tsc --noEmit -p packages/desktop",
     "check:names": "node scripts/check-names.mjs",
     "bump": "node scripts/bump-version.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
   },
   "devDependencies": {
     "concurrently": "^8.2.0",

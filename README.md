@@ -117,7 +117,7 @@ because what it installs is not marked as downloaded:
 
 ```bash
 brew tap nicholaspjm/gobo https://github.com/nicholaspjm/gobo-dmx-live-code
-brew install gobo-connector
+brew install nicholaspjm/gobo/gobo-connector
 brew services start gobo-connector
 ```
 

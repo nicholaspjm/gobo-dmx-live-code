@@ -50,7 +50,7 @@ await build({
   entryPoints: [join(root, 'packages', 'bridge', 'src', 'index.ts')],
   bundle: true,
   platform: 'node',
-  target: 'node20',
+  target: 'node24',
   format: 'cjs',
   outfile: join(work, 'bundle.cjs'),
   define: { 'import.meta.url': '__GOBO_EXEC_URL__' },

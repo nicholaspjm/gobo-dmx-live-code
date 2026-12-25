@@ -11,7 +11,7 @@
 # The tap is this repository. There is no second repo to keep in step:
 #
 #   brew tap nicholaspjm/gobo https://github.com/nicholaspjm/gobo-dmx-live-code
-#   brew install gobo-connector
+#   brew install nicholaspjm/gobo/gobo-connector
 #
 # The five lines ending in a "# gobo:" marker are rewritten by
 # .github/workflows/release.yml when a tag is pushed. That is how the version

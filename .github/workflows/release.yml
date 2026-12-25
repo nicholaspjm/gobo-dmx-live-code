@@ -8,11 +8,36 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Read only by default. The jobs that publish ask for more, so a build step,
+# which runs install scripts from several hundred packages, never holds a token
+# that can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  gate:
+    # A published release reaches people's rigs by itself, because connectors
+    # update themselves. So nothing is built until the tag says what the code
+    # says and the commit is one that is on main.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag matches the version and the commit is on main
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "the tag is $GITHUB_REF_NAME and package.json says $want"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_SHA is not on main"; exit 1; }
+          grep -qF "## [${want#v}]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${want#v}"; exit 1; }
+
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: [gate, test]
     strategy:
       fail-fast: false
       matrix:
@@ -31,14 +56,14 @@ jobs:
             tarball: gobo-connector-linux-x86_64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm run package
-      - name: Check it starts and serves
+      - name: Check it starts, sends and goes dark
         shell: bash
         run: |
           # Checks that the binary runs on a clean machine, beyond building.
@@ -47,11 +72,7 @@ jobs:
           # item and opens the hosted app the first time it runs, and a CI
           # runner has no login session and no browser, so without them this
           # step would exercise things the runner cannot do.
-          ./release/${{ matrix.artifact }} --no-install --no-open &
-          PID=$!
-          sleep 5
-          curl -sf --max-time 5 http://localhost:3001/ > /dev/null && echo "connector responded" || (echo "connector did not respond"; exit 1)
-          kill $PID
+          node scripts/smoke.mjs --app ./release/${{ matrix.artifact }} --no-install --no-open --no-update
 
           # The self-updater runs a freshly downloaded connector with --version
           # and refuses it unless it names the version it was meant to be. If
@@ -91,12 +112,12 @@ jobs:
           chmod +x release/gobo-connector
           tar -czf release/${{ matrix.tarball }} -C release gobo-connector
           rm release/gobo-connector
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: release/${{ matrix.artifact }}
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.tarball != ''
         with:
           name: ${{ matrix.tarball }}
@@ -104,6 +125,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
+    needs: [gate, test]
     # The desktop build is the connector plus the editor in one window, for
     # people who would rather install an app than run a loose executable.
     # electron-builder produces a platform's installers only on that platform.
@@ -113,16 +135,21 @@ jobs:
         include:
           - os: windows-latest
             pattern: 'release/desktop/*.exe'
+            app: release/desktop/win-unpacked/gobo.exe
           - os: macos-latest
             pattern: 'release/desktop/*.dmg'
+            app: release/desktop/mac-arm64/gobo.app/Contents/MacOS/gobo
           - os: ubuntu-latest
-            pattern: 'release/desktop/*.AppImage'
+            pattern: |
+              release/desktop/*.AppImage
+              release/desktop/*.deb
+            app: release/desktop/linux-unpacked/gobo-desktop
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm run desktop:package
@@ -132,10 +159,17 @@ jobs:
           # hoc, by identity '-' in electron-builder.yml, which is what keeps it
           # from being reported as damaged; see the comment there.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: List what was built
+      - name: Check the packaged app starts, sends and goes dark
         shell: bash
-        run: ls -lh release/desktop || true
-      - uses: actions/upload-artifact@v7
+        run: |
+          ls -lh release/desktop
+          # A runner has no display and no sandbox helper installed as root.
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node scripts/smoke.mjs --app ./${{ matrix.app }} --no-sandbox
+          else
+            node scripts/smoke.mjs --app ./${{ matrix.app }}
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gobo-desktop-${{ matrix.os }}
           path: ${{ matrix.pattern }}
@@ -145,84 +179,25 @@ jobs:
     needs: [build, desktop]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dl
           merge-multiple: true
       - run: ls -lh dl
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: dl/*
-          generate_release_notes: true
-          body: |
-            **gobo is in public beta.** It works end to end, and it will still
-            have rough edges. When you find one, please say:
-            [report a problem](https://github.com/nicholaspjm/gobo-dmx-live-code/issues/new/choose),
-            or ask in [Discussions](https://github.com/nicholaspjm/gobo-dmx-live-code/discussions).
-            The log tab in the app has a button that fills in your versions for you.
-
-            ## Which download
-
-            **None, to start.** [The website](https://gobolive.cc/)
-            runs the editor, the simulator and share links with nothing
-            installed, and drives a USB DMX interface (Chrome or Edge) and
-            TouchDesigner from the page.
-
-            **For Art-Net, sACN or OSC, run gobo locally.** A web page cannot
-            send network packets, so something native has to. The desktop app
-            is the editor and the sender in one window: nothing to connect, and
-            nothing for the browser to allow.
-
-            | System | Desktop app |
-            |---|---|
-            | macOS, Apple Silicon | the `.dmg` |
-            | Windows | the `Setup` `.exe` |
-            | Linux | the `.AppImage` |
-
-            From a copy of the repository, `npm start` is the same thing.
-
-            **Or keep using the website and add the connector**, one small
-            program that starts with your computer and sends what the page
-            gives it:
-
-            | System | Connector |
-            |---|---|
-            | macOS, Apple Silicon | `gobo-connector-macos` |
-            | Windows | `gobo-connector-windows.exe` |
-            | Linux | `gobo-connector-linux` |
-
-            With Node installed, `npx gobo-connector@latest` runs it with
-            nothing to download or allow. On macOS or Linux, Homebrew installs
-            it without any of the warnings below:
-
-            ```
-            brew tap nicholaspjm/gobo https://github.com/nicholaspjm/gobo-dmx-live-code
-            brew install gobo-connector
-            brew services start gobo-connector
-            ```
-
-            Chrome asks before a website may reach a program on your computer.
-            When it asks about gobo, allow it. If you said no, the outputs tab
-            in the app says so and how to change it.
-
-            ## The first time you open a download
-
-            Nothing here is signed with an Apple or Microsoft certificate, so
-            your system will say it cannot check who made it.
-
-            - **macOS:** open it once and let it be refused, then go to System
-              Settings, Privacy & Security, and choose Open Anyway. For the
-              connector, a browser download also loses the execute bit:
-              `chmod +x gobo-connector-macos` first. If Open Anyway does not
-              appear for it, `xattr -d com.apple.quarantine gobo-connector-macos`
-              clears the flag the browser set, or use Homebrew.
-            - **Windows:** SmartScreen says "Windows protected your PC". Choose
-              More info, then Run anyway.
-            - **Linux:** `chmod +x` the file, then run it.
-
-            The two `.tar.gz` files are the macOS and Linux connectors with the
-            execute bit intact, which is what the Homebrew formula installs.
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # As a draft until every file is up. Connectors in the field look at
+          # the latest published release, so they never see half of one.
+          gh release create "$GITHUB_REF_NAME" dl/* --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes --notes-file .github/release-notes.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
   npm:
     # Publish the connector to npm, so `npx gobo-connector@latest` is always the
@@ -241,10 +216,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
       # Trusted publishing needs npm 11.5.1 or later, newer than some Node
       # releases bundle.
@@ -270,8 +245,10 @@ jobs:
     needs: [release]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A tag push checks out a detached HEAD, which cannot be pushed. The
           # formula belongs on the branch brew will read.
