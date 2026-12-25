@@ -25,7 +25,7 @@ class FakeSocket {
   up(): this { this.readyState = 1; this.onopen?.(); return this; }
 }
 
-type Core = typeof import('@gobo/core');
+type Core = typeof import('./index.js');
 let core: Core;
 let connector: FakeSocket;
 
@@ -35,7 +35,7 @@ beforeAll(async () => {
   vi.stubGlobal('WebSocket', FakeSocket);
   const box = { open: async () => {}, close: async () => {}, writable: new WritableStream<Uint8Array>() };
   vi.stubGlobal('navigator', { userAgent: '', serial: { requestPort: async () => box, getPorts: async () => [box] } });
-  core = await import('@gobo/core');
+  core = await import('./index.js');
   await core.initStrudel();
   await core.connectUsbDmx();
 }, 30_000);
