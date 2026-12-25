@@ -11,8 +11,6 @@ updates:
         exclude-patterns:
           # The pattern engine: any version can change what a scene looks like.
           - '@strudel/*'
-          # The desktop app's browser: has to be started by hand on each system.
-          - electron
       strudel:
         patterns: ['@strudel/*']
 

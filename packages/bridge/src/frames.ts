@@ -58,8 +58,6 @@ export interface FrameRouterOpts<T> {
   leave?: (old: T, stillUsed: ReadonlySet<string>) => boolean;
   /** Whether a silent universe should be sent again on `target`. Default no. */
   keepsAlive?: (target: T, lit: boolean) => boolean;
-  /** Called when the first universe lights, and when the last one goes dark. */
-  onDriving?: (driving: boolean) => void;
   /** Injected so tests do not wait in real time. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -147,7 +145,6 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
   const address = opts.address ?? ((_target, universe) => String(universe));
 
   let target = opts.target as T;
-  let driving = false;
   /** Every universe that has passed through. Nothing else knows which are in
    *  play: the bridge holds no scene, only what has been sent to it. */
   const universes = new Map<number, UniverseState>();
@@ -198,13 +195,6 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     repeating.push(entry);
   }
 
-  function noteDriving(): void {
-    const any = [...universes.values()].some((st) => st.lit);
-    if (any === driving) return;
-    driving = any;
-    opts.onDriving?.(any);
-  }
-
   function goDark(universe: number, st: UniverseState, dark = darkened(st)): void {
     const here = address(target, universe);
     cancelRepeats((p) => address(p.target, p.universe) === here);
@@ -214,7 +204,6 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     st.darkSince = now();
     put(universe, st, dark, st.lastLit);
     scheduleRepeats(target, universe, dark, st.lastLit);
-    noteDriving();
   }
 
   function light(universe: number, st: UniverseState, { channels, aim }: Look, client: unknown): void {
@@ -232,7 +221,6 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     put(universe, st, channels, previous);
     if (!st.lit) {
       st.lit = true;
-      noteDriving();
     }
   }
 

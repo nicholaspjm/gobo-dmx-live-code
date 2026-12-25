@@ -17,8 +17,9 @@ The connector is the only piece that speaks UDP, so it has to be running. TouchD
 ## Setup
 
 **1. Start a UDP sender on this computer.** Any of the routes in the
-[README](../README.md#ways-to-run) does it: the desktop app, `npm start` from a checkout, or the
-website with the connector running beside it (`npx gobo-connector@latest` is the quickest way to try it).
+[README](../README.md#ways-to-run) does it: the website with
+the connector running beside it (`npx gobo-connector@latest` is the quickest way to try it), or
+`npm start` from a checkout.
 
 The connection light in gobo's top bar reads `connector ready` once it is up. Its outputs panel
 says the same, and lists the networks this computer is on.

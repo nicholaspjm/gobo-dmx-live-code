@@ -23,7 +23,7 @@
  * connected for a while, so an update lands at login, or after the tab is
  * closed, never while a page is driving the rig. It does not run for a copy a
  * package manager owns (Homebrew upgrades those), for npm (npx fetches the
- * latest itself), inside the desktop app, or in CI.
+ * latest itself), or in CI.
  *
  * This module holds the testable parts. index.ts decides when, and restarts the
  * process.

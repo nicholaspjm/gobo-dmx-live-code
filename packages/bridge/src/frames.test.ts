@@ -246,17 +246,6 @@ describe('which page lit what', () => {
     h.advance(200);
     expect(h.take()).toEqual(['A0=0', 'A0=0', 'A0=0']);
   });
-
-  it('says when the rig lights and when it is dark again', () => {
-    const heard: boolean[] = [];
-    const h = wire({ onDriving: (d) => heard.push(d) });
-    h.router.handle(0, level(255), 'one');
-    h.router.handle(1, level(255), 'one');
-    h.router.handle(0, dark, 'one');
-    expect(heard).toEqual([true]);
-    h.router.clientGone('one');
-    expect(heard).toEqual([true, false]);
-  });
 });
 
 describe('changing the output', () => {

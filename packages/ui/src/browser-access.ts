@@ -15,15 +15,15 @@
  *
  * Only a page served from somewhere else is ever blocked. A page on localhost
  * talking to localhost is not reaching into another address space, so the
- * local routes (the desktop app, npm start, npm run dev) never meet this.
+ * local routes (npm start, npm run dev) never meet this.
  */
 
 import { bridgeHost } from '@gobo/core';
 
 export type LocalAccess = 'granted' | 'prompt' | 'denied' | 'unknown';
 
-/** Whether this page was served from this computer: the desktop app, npm
- *  start, npm run dev. */
+/** Whether this page was served from this computer: npm start, npm run
+ *  dev. */
 export function servedLocally(): boolean {
   // location.hostname wraps an IPv6 literal in brackets, so ::1 arrives as
   // "[::1]" and a bare equality check misses it.
@@ -103,5 +103,5 @@ export async function watchLocalAccess(): Promise<LocalAccess> {
 export const BLOCKED_BY_BROWSER =
   'Your browser is stopping this page from reaching programs on this computer, so it cannot '
   + 'reach the connector even if it is running. Allow local network access for this site from '
-  + 'the icon beside the address, or run gobo locally (the desktop app or npm start), where '
-  + 'there is nothing to allow.';
+  + 'the icon beside the address, or run gobo locally with npm start, where there is '
+  + 'nothing to allow.';

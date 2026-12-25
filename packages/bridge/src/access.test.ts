@@ -164,7 +164,7 @@ describe('the Origin check', () => {
   });
 
   it('accepts a page served from this computer on any port', () => {
-    // npm start and the desktop app are on 3001, npm run dev on 3000, vite
+    // npm start is on 3001, npm run dev on 3000, vite
     // preview on 4173; a page on loopback was put there by a program already
     // running here, which could send UDP without asking.
     for (const origin of ['http://localhost:3001', 'http://localhost:3000', 'http://127.0.0.1:4173', 'http://[::1]:3001']) {

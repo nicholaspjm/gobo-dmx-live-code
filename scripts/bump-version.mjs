@@ -27,7 +27,7 @@ if (!next || !/^\d+\.\d+\.\d+$/.test(next)) {
   process.exit(1);
 }
 
-const PACKAGES = ['.', 'packages/core', 'packages/ui', 'packages/bridge', 'packages/desktop'];
+const PACKAGES = ['.', 'packages/core', 'packages/ui', 'packages/bridge'];
 
 const current = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 if (current === next) {

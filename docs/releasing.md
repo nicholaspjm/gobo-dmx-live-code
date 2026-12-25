@@ -1,7 +1,7 @@
 # Releasing
 
 One tag releases everything: the site, the connector for three systems, the
-desktop app, the npm package and the Homebrew formula. Connectors that people
+npm package and the Homebrew formula. Connectors that people
 downloaded update themselves to the newest release within hours, so a bad one
 reaches rigs without anyone choosing it.
 
@@ -13,7 +13,7 @@ reaches rigs without anyone choosing it.
 3. If the interface changed, `npm run record:demo`.
 4. Push the branch and wait for CI, which runs the tests on Linux, macOS and
    Windows.
-5. For a change to packaging, Node or Electron, run the **Release connector**
+5. For a change to packaging or Node, run the **Release connector**
    workflow by hand on the branch. It builds and starts every download and
    publishes nothing.
 6. With a real light: run a scene, stop it, close the page, quit the program.
@@ -45,6 +45,6 @@ updated where they are.
 | What is wrong | Do this |
 |---|---|
 | The site | `git revert` on `main` and push. It is live in about five minutes |
-| The connector or desktop app | Mark the bad release as a pre-release so nobody else gets it. Revert the change, bump to the next patch version, and release that |
+| The connector | Mark the bad release as a pre-release so nobody else gets it. Revert the change, bump to the next patch version, and release that |
 | npm | `npm dist-tag add gobo-connector@<good> latest`, then `npm deprecate gobo-connector@<bad> "use <good>"`. The next patch release replaces both |
 | Homebrew | Revert the formula commit on `main` |

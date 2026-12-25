@@ -37,8 +37,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **About and privacy** sections in the docs, with the version, the licence, the
   source of this version and the notices for every package gobo ships.
 - **Scene files are back.** `Ctrl+S` saves the scene to a `.js` file, `Ctrl+O`
-  (`Cmd+O` on a Mac) opens one, and a file dropped on the page opens too. Chrome,
-  Edge and the desktop app ask where the first time and write to the same file
+  (`Cmd+O` on a Mac) opens one, and a file dropped on the page opens too. Chrome
+  and Edge ask where the first time and write to the same file
   after that. The same two are on the docs panel's examples tab, with **new
   scene** above them.
 - **"loading a scene" in settings** picks what the lights do when another scene
@@ -47,7 +47,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **Links to the docs**: `#docs=fixtures` opens a tab, `#docs=fadeOut` looks up
   a word.
 - **A button per universe** on the level strip.
-- **The desktop app can use `usb()`** and choose the port.
 - The computer is asked to stay awake while a scene runs.
 
 ### Changed
@@ -65,7 +64,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   pan and tilt too, so every head swung round as it went dark. Closing the tab,
   stopping the connector and changing the output do the same. It works for heads
   patched with `fixture()`; a pan set with `ch()` is a channel like any other.
-- **Stopping the connector, or quitting the desktop app, darkens the rig first.**
+- **Stopping the connector darkens the rig first.**
   Closing a tab darkens what that tab was lighting, even with another open.
 - **The live outline follows many more patterns**: those inside `stack()`,
   `cat()`, `.mul()`, `.range()`, `.pick([…])` and `.fill()`, and in backticks. A
@@ -82,6 +81,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   lights while they were open.
 - Muted text and errors in the default theme have more contrast.
 - Running the connector or building gobo from source needs Node 22.12 or later.
+
+### Removed
+
+- **The desktop app.** gobo is a website. For Art-Net, sACN and OSC, add the
+  connector to it, or run `npm start` from a checkout, which does what the app
+  did in a browser tab. An installed copy keeps working and gets no more
+  updates.
 
 ### Fixed
 

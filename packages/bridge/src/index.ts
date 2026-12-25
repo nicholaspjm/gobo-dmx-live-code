@@ -122,20 +122,17 @@ const VIA_NPM = (globalThis as { goboViaNpm?: boolean }).goboViaNpm === true;
  *
  * Only the downloaded connector. A copy Homebrew owns is upgraded by brew, and
  * replacing it behind brew's back would leave brew wrong about what it
- * installed. npx fetches the latest itself. Inside the desktop app the
- * executable is Electron, and swapping the connector over it would destroy the
- * app. CI builds and tests it and must not reach out to GitHub from a test.
- * --no-update is the way to say no.
+ * installed. npx fetches the latest itself. CI builds and tests it and must not
+ * reach out to GitHub from a test. --no-update is the way to say no.
  */
 const AUTO_UPDATE =
   PACKAGED &&
   !UNDER_PACKAGE_MANAGER &&
-  process.versions.electron === undefined &&
   !process.argv.includes('--no-update') &&
   !process.env.CI;
 
 // What a Windows update leaves beside the executable, cleared on the next start.
-if (PACKAGED && !UNDER_PACKAGE_MANAGER && process.versions.electron === undefined) cleanupOld(process.execPath);
+if (PACKAGED && !UNDER_PACKAGE_MANAGER) cleanupOld(process.execPath);
 
 function resolveConfigPath(): string {
   const flag = process.argv.indexOf('--config');
@@ -345,9 +342,6 @@ const _output = createOutput({
   mockInterval: () => config.mock?.logIntervalFrames ?? 30,
 });
 
-/** Told when the rig goes from dark to lit and back. See onDriving(). */
-const _drivingListeners = new Set<(driving: boolean) => void>();
-
 /**
  * Which universes are live, who lit them, and how a blackout is repeated. Lives
  * in its own module so it can be tested: importing this file starts listening
@@ -363,7 +357,6 @@ const _router = createFrameRouter<Target>({
   // Art-Net a page that has stopped would go on arguing with whatever else
   // drives the same universe. OSC holds its values and mock only logs.
   keepsAlive: (target, lit) => target.mode === 'sacn' || (lit && target.mode === 'artnet'),
-  onDriving: (driving) => { for (const fn of _drivingListeners) fn(driving); },
 });
 
 function ownNetworks(): ReturnType<typeof localNetworks> {
@@ -1081,10 +1074,9 @@ listenForUs().then((listening) => {
 
 /**
  * Darken the rig and let go of everything, within half a second. The process is
- * left running, for whoever called to end. The desktop app calls this as it
- * quits; run on its own, the connector calls it when it is told to stop.
+ * left running, for whoever called to end.
  */
-export const shutdown: () => Promise<void> = createShutdown({
+const shutdown: () => Promise<void> = createShutdown({
   stopInput: () => {
     _stopping = true;
     for (const timer of _timers) clearInterval(timer);
@@ -1102,19 +1094,7 @@ export const shutdown: () => Promise<void> = createShutdown({
   flushed: () => _output.flushed(),
 });
 
-/**
- * Hear when the rig goes from dark to lit and back, for the desktop app, which
- * keeps the computer awake while it is lit.
- */
-export function onDriving(listener: (driving: boolean) => void): void {
-  _drivingListeners.add(listener);
-}
-
-// Inside the desktop app the process is Electron's, and it decides how a signal
-// ends it. It calls shutdown() on the way.
-if (process.versions.electron === undefined) {
-  stopOnSignals(process, shutdown, (code) => process.exit(code));
-}
+stopOnSignals(process, shutdown, (code) => process.exit(code));
 
 /** Open the default browser. Best effort: a failure here is not worth exiting
  *  over, since the URL has already been printed. */

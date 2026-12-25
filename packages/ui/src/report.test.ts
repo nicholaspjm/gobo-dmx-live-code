@@ -41,24 +41,23 @@ describe('the link', () => {
 describe('what it leaves out', () => {
   it('never names an address it was not built to name', () => {
     // A page served from a LAN address or a private host says only that.
-    expect(routeName({ desktop: false, hostname: '192.168.1.20', port: '3001' })).toBe('a copy served from another address');
-    expect(routeName({ desktop: false, hostname: 'lights.venue.internal', port: '' })).toBe('a copy served from another address');
+    expect(routeName({ hostname: '192.168.1.20', port: '3001' })).toBe('a copy served from another address');
+    expect(routeName({ hostname: 'lights.venue.internal', port: '' })).toBe('a copy served from another address');
   });
 });
 
 describe('how it is being run', () => {
   it('tells the routes apart', () => {
-    expect(routeName({ desktop: true, hostname: 'localhost', port: '3001' })).toBe('the desktop app');
-    expect(routeName({ desktop: false, hostname: 'gobolive.cc', port: '' })).toBe('the website');
-    expect(routeName({ desktop: false, hostname: 'nicholaspjm.github.io', port: '' })).toBe('the website, at its old address');
-    expect(routeName({ desktop: false, hostname: 'localhost', port: '3001' })).toBe('npm start, on localhost:3001');
-    expect(routeName({ desktop: false, hostname: '127.0.0.1', port: '3000' })).toBe('npm run dev');
-    expect(routeName({ desktop: false, hostname: '[::1]', port: '4173' })).toBe('a local copy on port 4173');
+    expect(routeName({ hostname: 'gobolive.cc', port: '' })).toBe('the website');
+    expect(routeName({ hostname: 'nicholaspjm.github.io', port: '' })).toBe('the website, at its old address');
+    expect(routeName({ hostname: 'localhost', port: '3001' })).toBe('npm start, on localhost:3001');
+    expect(routeName({ hostname: '127.0.0.1', port: '3000' })).toBe('npm run dev');
+    expect(routeName({ hostname: '[::1]', port: '4173' })).toBe('a local copy on port 4173');
   });
 
   it('does not take a lookalike host for the website', () => {
-    expect(routeName({ desktop: false, hostname: 'nicholaspjm.github.io.example', port: '' })).toBe('a copy served from another address');
-    expect(routeName({ desktop: false, hostname: 'gobolive.cc.example', port: '' })).toBe('a copy served from another address');
+    expect(routeName({ hostname: 'nicholaspjm.github.io.example', port: '' })).toBe('a copy served from another address');
+    expect(routeName({ hostname: 'gobolive.cc.example', port: '' })).toBe('a copy served from another address');
   });
 });
 

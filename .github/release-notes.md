@@ -11,22 +11,10 @@ runs the editor, the simulator and share links with nothing
 installed, and drives a USB DMX interface (Chrome or Edge) and
 TouchDesigner from the page.
 
-**For Art-Net, sACN or OSC, run gobo locally.** A web page cannot
-send network packets, so something native has to. The desktop app
-is the editor and the sender in one window: nothing to connect, and
-nothing for the browser to allow.
-
-| System | Desktop app |
-|---|---|
-| macOS, Apple Silicon | the `.dmg` |
-| Windows | the `Setup` `.exe` |
-| Linux | the `.AppImage`, or the `.deb` on Debian and Ubuntu |
-
-From a copy of the repository, `npm start` is the same thing.
-
-**Or keep using the website and add the connector**, one small
-program that starts with your computer and sends what the page
-gives it:
+**For Art-Net, sACN or OSC, add the connector.** A web page cannot
+send network packets, so something native has to. The connector is
+one small program that starts with your computer and sends what the
+page gives it. Download it once and keep using the website:
 
 | System | Connector |
 |---|---|
@@ -48,14 +36,18 @@ Chrome asks before a website may reach a program on your computer.
 When it asks about gobo, allow it. If you said no, the outputs tab
 in the app says so and how to change it.
 
+For a venue with no internet, `npm start` in a copy of the
+repository runs the editor and the sender together, and needs no
+internet once installed.
+
 ## The first time you open a download
 
 Nothing here is signed with an Apple or Microsoft certificate, so
 your system will say it cannot check who made it.
 
 - **macOS:** open it once and let it be refused, then go to System
-  Settings, Privacy & Security, and choose Open Anyway. For the
-  connector, a browser download also loses the execute bit:
+  Settings, Privacy & Security, and choose Open Anyway. A
+  browser download also loses the execute bit:
   `chmod +x gobo-connector-macos` first. If Open Anyway does not
   appear for it, `xattr -d com.apple.quarantine gobo-connector-macos`
   clears the flag the browser set, or use Homebrew.

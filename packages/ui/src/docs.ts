@@ -227,7 +227,7 @@ export const DOCS: DocSection[] = [
     category: 'output',
     title: 'browser limits',
     blurb:
-      'Art-Net, sACN and OSC go out as network packets, and every browser stops a web page from sending those by itself; gobo cannot turn that off. A program on this machine has to do the sending, and there are two ways to set that up. The simpler is to run gobo locally, with the desktop app or npm start: one program serves the app and sends the packets. The other keeps this page and adds the connector, a small program that starts with your computer; Chrome asks whether the page may reach it. Either way, artnet(), sacn(), osc() and mock() all work. Without either, usb() and td() still reach lights from the page alone, because a browser may open a serial port, and a WebSocket to TouchDesigner, which sends the Art-Net for you.',
+      'Art-Net, sACN and OSC go out as network packets, and every browser stops a web page from sending those by itself; gobo cannot turn that off. A program on this machine has to do the sending, and there are two ways to set that up. The usual one keeps this page and adds the connector, a small program that starts with your computer; Chrome asks whether the page may reach it. The other runs gobo from a checkout with npm start: one program serves the app and sends the packets. Either way, artnet(), sacn(), osc() and mock() all work. Without either, usb() and td() still reach lights from the page alone, because a browser may open a serial port, and a WebSocket to TouchDesigner, which sends the Art-Net for you.',
     entries: [],
   },
 
@@ -2072,7 +2072,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'Ctrl+S',
         signature: 'Ctrl+S  ·  Cmd+S',
-        description: 'Save the scene to a .js file. Chrome, Edge and the desktop app ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time.',
+        description: 'Save the scene to a .js file. Chrome and Edge ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time.',
       },
       {
         name: 'Ctrl+O',
@@ -2123,7 +2123,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'privacy',
     blurb:
-      "gobo has no accounts, no analytics and no cookies. Scenes, saved fixtures and settings are kept in this browser. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The desktop app and the connector ask GitHub whether there is a newer release.",
+      "gobo has no accounts, no analytics and no cookies. Scenes, saved fixtures and settings are kept in this browser. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The connector asks GitHub whether there is a newer release.",
     entries: [],
   },
 ];

@@ -135,7 +135,6 @@ import { tagLocations } from './mini-locations.js';
 import { applyTheme } from './themes.js';
 import { locateSyntaxError } from './syntax-line.js';
 import { lightNamesByAddress } from './declared-lights.js';
-import { mountAppUpdate } from './app-update.js';
 import { patchInsertLine } from './patch-builder.js';
 import { planTry } from './try-example.js';
 import {
@@ -147,9 +146,7 @@ import {
   connectorDownloadUrl,
   hasSeenConnector,
   rememberConnector,
-  RELEASES_URL,
   currentOutputId,
-  isDesktopBuild,
 } from './outputs.js';
 import { describeLinks, runningStatus, type Links, type OutputState } from './output-status.js';
 import { readBpm, showBpm, tappedBpm } from './tempo.js';
@@ -2550,17 +2547,16 @@ function currentEnvironment(): Environment {
   const nav = navigator as Navigator & {
     userAgentData?: { brands?: { brand: string; version: string }[]; platform?: string };
   };
-  const desktop = isDesktopBuild();
   const connector = getConnectorInfo();
   return {
     version: APP_VERSION,
-    route: routeName({ desktop, hostname: window.location.hostname, port: window.location.port }),
+    route: routeName({ hostname: window.location.hostname, port: window.location.port }),
     browser: browserName(nav.userAgent, nav.userAgentData?.brands),
     system: systemName(nav.userAgent, nav.userAgentData?.platform),
     output: currentOutputId() ?? 'none chosen',
     connector: connector
       ? (connector.version ?? 'connected, too old to say its version')
-      : desktop ? 'built into the app, not connected' : 'not connected',
+      : 'not connected',
     localAccess: servedLocally() ? 'not asked (served from this computer)' : getLocalAccess(),
   };
 }
@@ -2621,7 +2617,6 @@ const libraryPanel = mountLibraryPanel({
 mountConsolePanel({
   bodyEl: logBodyEl,
   isOpen: pageIsOpen('log'),
-  // In the desktop app this new window is handed to the system browser.
   onReport: () => { window.open(reportUrl(currentEnvironment()), '_blank', 'noopener'); },
 });
 
@@ -2783,15 +2778,6 @@ wordmarkEl.addEventListener('click', () => setZenMode(!_zenMode));
 // id (if any) wins.
 registerPublicFixtures();
 
-// Nothing updates the desktop app automatically, so it asks GitHub whether a
-// newer release is out and says so in the top bar. See app-update.ts.
-if (isDesktopBuild()) {
-  const desktopVersion = (globalThis as { gobo?: { version?: string } }).gobo?.version ?? 'unknown';
-  void mountAppUpdate({
-    button: document.getElementById('app-update') as HTMLButtonElement,
-    current: desktopVersion,
-  });
-}
 restoreLibraryFixtures();
 
 // Resolve the connection light once at boot. The markup ships reading
@@ -2905,7 +2891,7 @@ async function handleUsbButton(): Promise<void> {
 // hosted site has no repository to run anything from, and an npm command is no
 // use to them, so they get the download instead.
 
-// RELEASES_URL, connectorFileName(), hasSeenConnector() and rememberConnector()
+// connectorDownloadUrl(), connectorFileName(), hasSeenConnector() and rememberConnector()
 // come from outputs.ts, which the panel reads from too, so the banner and the
 // panel cannot drift apart on what to offer or whom to offer it to.
 

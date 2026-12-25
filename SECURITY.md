@@ -30,14 +30,13 @@ unencrypted UDP to lighting hardware.
 
 The hosted build on GitHub Pages is static. Your code never leaves your browser: the scene
 travels in the URL fragment, which browsers do not send to the server. DMX only leaves the
-machine through a process you started yourself, which is one of three things:
+machine through a process you started yourself, which is one of two things:
 
 - the connector, a single program that sits beside the hosted page;
-- `npm start`, which serves the app and sends the output from one process;
-- the desktop app, which is `npm start` in a window.
+- `npm start`, which serves the app and sends the output from one process.
 
-All three are the same bridge (`packages/bridge`), listening on `localhost:3001`. Treat any
-of them as a lighting console with a network port.
+Both are the same bridge (`packages/bridge`), listening on `localhost:3001`. Treat
+either as a lighting console with a network port.
 
 ## Scene code privileges
 
@@ -56,11 +55,6 @@ scene code you trust**, and treat a scene from a stranger as an executable.
 "Escaping the eval sandbox" is therefore not a vulnerability, because there is no sandbox
 to escape. Reports demonstrating that user code can call `fetch` or reach `window` will be
 closed with a link to this section.
-
-The desktop app does not widen this. Its window runs with `contextIsolation`, `sandbox` and
-no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding a
-flag and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
-access as in a browser tab, and no access to Node.
 
 ## Share links carry someone else's code into your browser
 
@@ -153,7 +147,7 @@ or upgrade reaches anything else:
 - Listening address: `127.0.0.1` and `::1`, and nothing else. Other machines cannot open
   a connection at all.
 - WebSocket `Origin`, which a web page cannot forge. Accepted: pages served
-  from this computer's loopback on any port (`npm start`, the desktop app, `npm run dev`,
+  from this computer's loopback on any port (`npm start`, `npm run dev`,
   `vite preview`), the hosted app at `https://gobolive.cc`, and any origin named
   with `--allow-origin`. Refused: every other site, `null` (what a sandboxed iframe or a
   `file://` page sends, and what a hostile page can arrange for itself), browser extensions,
@@ -212,7 +206,7 @@ only then renames it over itself. It swaps and restarts only once nothing has
 been connected for 90 seconds, so it never restarts under a show.
 
 It does not update a copy Homebrew installed (`brew upgrade` does that), a copy
-run through npm, the connector inside the desktop app, or a run with
+run through npm, or a run with
 `--no-update`.
 
 ### Residual risk of updates
@@ -235,9 +229,9 @@ sender can claim any priority. gobo implements these protocols as specified, so 
 their properties, and the mitigation is network segmentation, as for any other lighting
 controller.
 
-## Unsigned installers
+## Unsigned downloads
 
-The connector binaries, the desktop app and the installers on the releases page are built by
+The connector binaries on the releases page are built by
 the release workflow and are not signed by an Apple or Microsoft certificate. macOS and
 Windows will say they cannot verify the developer the first time you open one, and the
 README says how to proceed. Homebrew installs the connector without that step. If you would
@@ -280,7 +274,7 @@ Things that break an expectation gobo sets:
   wedges it, or makes it emit traffic to a destination the operator never configured
   (without going through the documented `config` message) is a bug. A crash matters more
   here than usual: receivers hold their last frame, so the rig stays lit on it.
-- Dependency vulnerabilities with a plausible path here: `ws`, Vite, Strudel, Electron
+- Dependency vulnerabilities with a plausible path here: `ws`, Vite, Strudel
   and their transitives. An advisory in a code path gobo never executes is still useful to
   hear about, at lower priority.
 

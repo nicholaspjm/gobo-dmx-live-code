@@ -53,16 +53,16 @@ gobo is a web page, and for most of what it does the page is all you need. Netwo
 is the exception: Art-Net, sACN and OSC leave as UDP packets, which no browser lets a web page
 send, so something native has to run on your computer.
 
-|  | The website | Run it locally | The website + connector |
+|  | The website | The website + connector | Run it from a checkout |
 |---|---|---|---|
-| Install | nothing | the desktop app, or `npm start` | one small program that runs in the background |
+| Install | nothing | one small program that runs in the background | Node, then `npm start` |
 | Editor, sim, share links | ✓ | ✓ | ✓ |
 | USB DMX box, TouchDesigner | ✓ | ✓ | ✓ |
 | Art-Net, sACN, OSC | | ✓ | ✓ |
-| The browser asks permission | | never | once, in Chrome |
+| The browser asks permission | | once, in Chrome | never |
 
-For a network rig, run it locally. One program serves the app and sends the output, it stops
-when you close it, and the browser never asks for permission.
+For a network rig, add the connector: you install it once and keep using the website. For a
+venue with no internet, run gobo from a checkout, which needs none once installed.
 
 ### The website
 
@@ -75,35 +75,9 @@ real fixtures from the page as it stands:
 | `usb()` | A USB DMX box plugged into this computer, the Enttec DMX USB Pro type. Open the outputs tab from the connection light and pick **usb** to choose the box, then call `usb()` | Chrome or Edge, one universe. A serial port is something a browser is allowed to open |
 | `td()` | TouchDesigner, over a WebSocket. TD receives every frame and puts Art-Net on the network for you | TouchDesigner already open on the same machine |
 
-### Run it locally
-
-The desktop app is the editor and the sender in one window. Download it from
-[Releases](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest): the `.dmg` for an
-Apple Silicon Mac, the `Setup` `.exe` for Windows, the `.AppImage` for Linux. It is not signed
-with a certificate, so the first time you open it your system will ask you to confirm; the steps
-are [below](#unsigned-downloads).
-
-From a checkout, one command does the same thing:
-
-```bash
-git clone https://github.com/nicholaspjm/gobo-dmx-live-code.git
-cd gobo-dmx-live-code
-npm install
-npm start
-```
-
-That is one process serving the app and speaking UDP, on http://localhost:3001, with a browser
-opened for you. It needs no internet once installed, and nor does the desktop app, so either is
-the one to take to a venue. The page talks to it over a same-origin WebSocket, so there is no second
-process to start. Use this route on an Intel Mac, since the downloads are Apple Silicon builds.
-
-Use `npm run dev` while working on gobo itself: Vite on http://localhost:3000 with hot reload,
-and the connector alongside it.
-
 ### Website and connector
 
-To keep using the hosted page, add the connector, which is the same sender on its own.
-Download the one for your system from
+The connector sends what the hosted page gives it. Download the one for your system from
 [Releases](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest) and run it once. It
 sets itself to start when you log in, and `--uninstall` undoes that. If you move the file, run it
 once from its new place and the login item follows. Then open the app and press
@@ -132,8 +106,8 @@ anything. It runs until you close the terminal, and nothing starts at login.
 
 Chrome asks before a website may reach a program on your computer, and the connector is one.
 When it asks about gobo, allow it. If you blocked it, the outputs tab in the app says so;
-change it from the icon beside the address, under local network access. Running gobo locally
-avoids the prompt, because the browser does not ask when a page served from your own computer
+change it from the icon beside the address, under local network access. Running gobo from a
+checkout avoids the prompt, because the browser does not ask when a page served from your own computer
 connects to it.
 
 The connector listens on `localhost:3001` and answers only gobo's own pages, so another website
@@ -143,6 +117,25 @@ a fork for instance, needs `--allow-origin https://that.site` when the connector
 From a checkout, `npm run autostart` starts the connector at login instead, so from then on
 the hosted page connects without you starting anything. It is a per-user login item, needs no
 administrator rights, and `npm run autostart -- --remove` undoes it.
+
+### Run it from a checkout
+
+One command serves the app and sends the output from the same process, on
+http://localhost:3001, and opens a browser on it:
+
+```bash
+git clone https://github.com/nicholaspjm/gobo-dmx-live-code.git
+cd gobo-dmx-live-code
+npm install
+npm start
+```
+
+It needs no internet once installed, so this is the one to take to a venue. The page talks to it
+over a same-origin WebSocket, so there is no second process to start and the browser never asks
+for permission. Use this route on an Intel Mac, since the downloads are Apple Silicon builds.
+
+Use `npm run dev` while working on gobo itself: Vite on http://localhost:3000 with hot reload,
+and the connector alongside it.
 
 ### Unsigned downloads
 
@@ -261,7 +254,7 @@ of the examples sub-tab. The file is the code and nothing else, so any text edit
 git diffs it line by line, and pasting it into gobo does the same as opening it. A scene that lives
 only in this browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
 
-Chrome, Edge and the desktop app ask what to call the file and where to put it the first time, and
+Chrome and Edge ask what to call the file and where to put it the first time, and
 `Ctrl+S` writes to the same file after that. It asks again if the file has been changed outside gobo,
 and once you reload the page. **save to a file** always asks, for a second copy.
 Other browsers download a new file each time, called `gobo-scene.js` or after the file or example the
@@ -282,8 +275,8 @@ brings the old one back until you reload.
 
 ### Share links
 
-**share** copies a URL of the form `https://gobolive.cc/#s1=<the whole scene>`. From the desktop
-app, `npm start` or another address on your own network, the link still points at gobolive.cc,
+**share** copies a URL of the form `https://gobolive.cc/#s1=<the whole scene>`. From
+`npm start` or another address on your own network, the link still points at gobolive.cc,
 since nobody else can open yours; a copy hosted at a public address links to itself. The scene
 is in the link: JSON, deflated with the browser's own `CompressionStream`, then base64url-encoded
 into the fragment. If the clipboard is unavailable (an insecure context, or a browser that
@@ -384,7 +377,7 @@ Visualizer (rAF, 30 fps, read-only snapshot)   +   WS sender (wall-clock throttl
 - Hot swap: a run builds its scene to one side and swaps it in only once all of it has evaluated. A run that fails leaves the scene that was playing as it was, and one that succeeds reaches the wire whole on the next tick ([dmx.ts](packages/core/src/dmx.ts)).
 - Send rate: each frame is timed from when the previous one was due, not from the tick that sent it, so the average is the rate you picked even though the clock ticks every 16 ms (default 40 Hz; 25 / 30 / 40 / 44 in settings, since DMX itself carries about 44 frames a second). A slow render tick does not back up the send queue ([send-pacer.ts](packages/core/src/send-pacer.ts), [settings.ts](packages/ui/src/settings.ts)).
 - Going dark: idle all-zero universes are skipped to save UDP bandwidth. When a universe goes from live to all-zero, the page sends one trailing zero-frame so downstream fixtures latch off; Art-Net and sACN receivers otherwise hold the last value indefinitely ([websocket.ts](packages/core/src/websocket.ts)). Stop sends zeros to every universe the page has lit, each time it is pressed, except on the channels that aim a moving head, which keep their value so it does not swing round. The page tells the connector which those are, so a closed tab or a stopped connector leaves the heads alone too. The connector sends a dark frame three times over 120 ms, because UDP does not retransmit ([frames.ts](packages/bridge/src/frames.ts)).
-- Leaving nothing lit: when a page closes, crashes or stops answering, the connector darkens the universes that page was lighting and no other page is. It does the same when it is stopped (ctrl+C, a closed terminal, logging out) and when the desktop app quits. Changing the output darkens the old target first. Ending the process from Task Manager or with `kill -9` gives it no chance to.
+- Leaving nothing lit: when a page closes, crashes or stops answering, the connector darkens the universes that page was lighting and no other page is. It does the same when it is stopped (ctrl+C, a closed terminal, logging out). Changing the output darkens the old target first. Ending the process from Task Manager or with `kill -9` gives it no chance to.
 - Holding a look: when frames stop but the page is still connected, as with `freeze`, the connector sends the last one again about once a second on Art-Net and sACN, so a receiver does not take the source for lost. On sACN it does the same for a dark universe for half a minute.
 - Changing output: a run that names a different output darkens the old one and stops feeding it. A run that names none keeps the output it had ([eval.ts](packages/core/src/eval.ts)).
 - Slow receivers: when a connector or a `td()` receiver stops reading, the page holds frames back and sends the newest one once it catches up. A blackout does not wait.
@@ -464,7 +457,7 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 | Rig stuck on its last colour after commenting a pattern out | The zero-frame sent when a universe goes dark was lost on the network | `Ctrl+.` sends zeros again, as often as you press it |
 | Wrong fixtures respond, everything off by one | DMX is 1-based: `ch(1, …)` is channel 1, `fixture(start, id)` covers `start` … `start + channelCount - 1` | Check the fixture's address and channel count; address 1 is gobo's channel 1, not 0 |
 | sACN lands on the wrong universe | Only scene universe 0 moves: it goes out on the base universe, the first argument of `sacn(base, priority)`, which is 1 unless you say otherwise. Every other universe goes to `239.255.<hi>.<lo>` as numbered | Set the base for a scene that names no universe, or name one with `uni()` or the fixture universe arg. A scene that uses both 0 and the base sends two looks to one universe, and they flicker; move one |
-| On macOS, nothing arrives from the connector that starts at login, or from the desktop app | macOS has not allowed it onto the local network. A program started from a terminal is not asked, so `npm run doctor` can work while this does not | Allow gobo in System Settings, Privacy & Security, Local Network, then start it again |
+| On macOS, nothing arrives from the connector that starts at login | macOS has not allowed it onto the local network. A program started from a terminal is not asked, so `npm run doctor` can work while this does not | Allow gobo in System Settings, Privacy & Security, Local Network, then start it again |
 | Hosted https page can't reach a connector on another machine | From `gobolive.cc` the page always dials `ws://localhost:3001`. Browsers allow loopback from https, but block `ws://` to any other host | Run the connector on the browser's machine, or run gobo on that machine with `npm start -- --lan` and open it at `http://<its address>:3001` |
 | Nothing arrives in TouchDesigner | Connector still in Art-Net or mock mode, or the `OSC In CHOP` port doesn't match `osc(host, port)` | See [docs/touchdesigner.md](docs/touchdesigner.md); only channels you drive are transmitted |
 | Stutter, or a saturated network | Send rate too high for the link | Drop **send rate** to 30 Hz in settings |

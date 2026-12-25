@@ -18,8 +18,8 @@
  *
  * The automatic alternatives are worse. Importing ../package.json moves what
  * tsc treats as the root of the source tree, which pushes the build output down
- * a level and out from under the "main" field that npm and the desktop app both
- * point at. Generating this file during the build would make the value depend
+ * a level and out from under the "main" field that npm
+ * points at. Generating this file during the build would make the value depend
  * on a step that neither `npm run build` nor the SEA packaging runs today, and
  * a missing generated file fails late and confusingly.
  *
