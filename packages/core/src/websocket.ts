@@ -12,6 +12,7 @@
  */
 
 import { parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
+import { parseConnectorStatus, type ConnectorProblem } from './connector-status.js';
 import { SCREEN_UNIVERSE } from './screen.js';
 
 // The UI reaches this package through its index, which re-exports this file, so
@@ -110,6 +111,7 @@ let _loggedOutage = false;
 let _connectorVersion: string | null = null;
 let _connectorUpdates = false;
 let _connectorNetworks: LocalNetwork[] = [];
+let _connectorProblems: ConnectorProblem[] = [];
 let _connectedAt = 0;
 let _helloTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -180,10 +182,16 @@ export function getConnectorNetworks(): LocalNetwork[] {
   return _connected ? _connectorNetworks : [];
 }
 
+/** What the connector says is wrong with its output. Empty when nothing is. */
+export function getConnectorProblems(): readonly ConnectorProblem[] {
+  return _connectorProblems;
+}
+
 function forgetConnector(): void {
   _connectorVersion = null;
   _connectorUpdates = false;
   _connectorNetworks = [];
+  _connectorProblems = [];
   if (_helloTimer) {
     clearTimeout(_helloTimer);
     _helloTimer = null;
@@ -240,9 +248,14 @@ export function connectBridge(url = BRIDGE_URL): void {
   // whatever else the scene named, is never a connector, and has no message
   // handler.
   _ws.onmessage = (ev: MessageEvent) => {
-    // Unrecognised messages are dropped silently. This direction carries one
-    // message type and will carry more, and a page that rejected unknown ones
-    // would break against the first connector newer than itself.
+    const problems = parseConnectorStatus(ev.data);
+    if (problems) {
+      _connectorProblems = problems;
+      announceConnector();
+      return;
+    }
+    // Unrecognised messages are dropped silently. A page that rejected unknown
+    // ones would break against the first connector newer than itself.
     const msg = parseConnectorMessage(ev.data);
     if (!msg) return;
     _connectorVersion = msg.version;

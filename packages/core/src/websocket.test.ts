@@ -257,3 +257,27 @@ describe('moving off the connector', () => {
     expect(levels(last())).toEqual([200]);
   });
 });
+
+describe('what the connector says is wrong', () => {
+  it('is kept while it lasts, announced on every change, and dropped with the connection', () => {
+    ws.connectBridge(); last().up();
+    const heard = vi.fn();
+    ws.onStatusChange(heard);
+    const say = (problems: unknown[]): void => last().onmessage?.({ data: JSON.stringify({ type: 'status', problems }) });
+    say([{ id: 'send', level: 'error', text: 'no route' }]);
+    expect(ws.getConnectorProblems()).toEqual([{ id: 'send', level: 'error', text: 'no route' }]);
+    say([]);
+    expect(ws.getConnectorProblems()).toEqual([]);
+    expect(heard).toHaveBeenCalledTimes(2);
+    say([{ id: 'send', level: 'error', text: 'no route' }]);
+    last().down();
+    expect(ws.getConnectorProblems()).toEqual([]);
+  });
+
+  it('may come in a message this page has never heard of, which it ignores', () => {
+    ws.connectBridge(); last().up();
+    last().onmessage?.({ data: '{"type":"weather","rain":true}' });
+    expect(ws.getConnectorProblems()).toEqual([]);
+    expect(ws.isConnected()).toBe(true);
+  });
+});

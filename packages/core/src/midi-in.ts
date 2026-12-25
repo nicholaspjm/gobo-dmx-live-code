@@ -125,8 +125,9 @@ function attach(input: MidiInputLike): void {
 /**
  * Ask for MIDI access and start listening.
  *
- * Must be called from a user gesture: browsers refuse the permission prompt
- * otherwise, so the UI drives this from a button and scenes cannot call it.
+ * The first time has to come from a user gesture, because browsers refuse the
+ * permission prompt otherwise, so the UI drives this from a button and scenes
+ * cannot call it. See restoreMidi() for the times after that.
  */
 export async function enableMidi(): Promise<void> {
   const nav = midiApi();
@@ -149,7 +150,33 @@ export async function enableMidi(): Promise<void> {
   };
 
   _enabled = true;
+  try { localStorage.setItem(MIDI_ON_KEY, '1'); } catch { /* storage is off, so ask again next time */ }
   for (const fn of _statusListeners) fn(true);
+}
+
+/** Set once MIDI in has been turned on in this browser. */
+const MIDI_ON_KEY = 'gobo-midi-on-v1';
+
+/**
+ * Turn MIDI in back on after a reload, if it was on and is still allowed.
+ *
+ * Never prompts: it goes ahead only when the browser reports the permission as
+ * already granted.
+ */
+export async function restoreMidi(): Promise<boolean> {
+  if (_enabled || !isMidiSupported()) return _enabled;
+  try {
+    if (localStorage.getItem(MIDI_ON_KEY) !== '1') return false;
+    const permissions = (globalThis.navigator as unknown as {
+      permissions?: { query(d: { name: string }): Promise<{ state: string }> };
+    }).permissions;
+    if ((await permissions?.query({ name: 'midi' }))?.state !== 'granted') return false;
+    await enableMidi();
+    return true;
+  } catch {
+    // No such permission to ask about here. The button still works.
+    return false;
+  }
 }
 
 /** Forget every value and stop listening. Used when a scene is torn down in tests. */

@@ -7,7 +7,7 @@
  * that keep a scene from quietly reading the wrong knob.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { enableMidi, isMidiEnabled, isMidiSupported, midiCC, resetMidi, getSeenControllers } from './midi-in.js';
 
@@ -108,5 +108,38 @@ describe('midi in', () => {
     expect(() => midiCC(200)).toThrow(/whole number from 0 to 127/);
     expect(() => midiCC(74, { channel: 0 })).toThrow(/from 1 to 16/);
     expect(() => midiCC(74, { start: 5 })).toThrow(/from 0 to 1/);
+  });
+});
+
+describe('after a reload', () => {
+  let stored: Map<string, string>;
+  /** The module as a page that has just loaded sees it, with its own state. */
+  async function reloaded(state: string) {
+    vi.resetModules();
+    stubMidi();
+    (globalThis.navigator as unknown as { permissions: unknown }).permissions = { query: async () => ({ state }) };
+    return import('./midi-in.js');
+  }
+  beforeEach(() => {
+    stored = new Map();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => { stored.set(k, v); },
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('comes back on by itself when it was on and is still allowed', async () => {
+    await (await reloaded('granted')).enableMidi();
+    const page = await reloaded('granted');
+    expect(page.isMidiEnabled()).toBe(false);
+    expect(await page.restoreMidi()).toBe(true);
+    expect(page.isMidiEnabled()).toBe(true);
+  });
+
+  it('stays off when it was never turned on, or would have to ask', async () => {
+    expect(await (await reloaded('granted')).restoreMidi()).toBe(false);
+    stored.set('gobo-midi-on-v1', '1');
+    expect(await (await reloaded('prompt')).restoreMidi()).toBe(false);
   });
 });
