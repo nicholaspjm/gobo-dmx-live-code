@@ -28,6 +28,9 @@ import {
   decodeShareFromLocation,
   clearShareFromLocation,
   hasSharePayload,
+  isOwnHash,
+  isPrivateHost,
+  writeOwnHash,
 } from './share.js';
 
 // ─── globals stubbing ─────────────────────────────────────────────────────────
@@ -203,10 +206,23 @@ describe('link shape', () => {
     expect(link.startsWith('https://someone.github.io/gobo/#')).toBe(true);
   });
 
-  it('works from a localhost dev server', async () => {
-    setLocation('http://localhost:5173/');
-    const link = await encodeShareLink('dim(1, 255);');
-    expect(link.startsWith('http://localhost:5173/#')).toBe(true);
+  it('points at the hosted site when the page is served from this computer or this network', async () => {
+    for (const from of [
+      'http://localhost:3001/', 'http://127.0.0.1:3001/', 'http://[::1]:3001/',
+      'http://192.168.1.20:3001/', 'http://10.0.0.4:3001/', 'http://172.20.0.4:3001/',
+      'http://2.0.0.5:3001/', 'http://studio-mini:3001/', 'http://studio-mini.local:3001/?x=1',
+    ]) {
+      setLocation(from);
+      const link = await encodeShareLink('ch(1, 1)');
+      expect(link, from).toMatch(/^https:\/\/gobolive\.cc\/#s1=/);
+    }
+  });
+
+  it('keeps the address of a copy hosted somewhere public', async () => {
+    setLocation('https://someone.github.io/gobo/');
+    expect(await encodeShareLink('ch(1, 1)')).toMatch(/^https:\/\/someone\.github\.io\/gobo\/#s1=/);
+    expect(isPrivateHost('172.32.0.1')).toBe(false);
+    expect(isPrivateHost('192.169.0.1')).toBe(false);
   });
 
   it('preserves an existing query string', async () => {
@@ -557,5 +573,30 @@ describe('a link damaged in copying', () => {
   it('is not claimed for an ordinary hash', () => {
     setHash('#section-2');
     expect(hasSharePayload()).toBe(false);
+  });
+});
+
+describe('the hash this tab wrote', () => {
+  /** A history that keeps what it is given, the way a browser does over a reload. */
+  function liveHistory(state: unknown): void {
+    g.history = {
+      state,
+      replaceState(next: unknown) { (this as { state: unknown }).state = next; },
+    };
+  }
+
+  it('is recognised after a run, and a pasted link is not', () => {
+    liveHistory(null);
+    expect(isOwnHash()).toBe(false);
+    writeOwnHash('#s1=abc');
+    expect(isOwnHash()).toBe(true);
+  });
+
+  it('is forgotten once the address bar is cleared', () => {
+    liveHistory({ marker: 'kept' });
+    writeOwnHash('#s1=abc');
+    clearShareFromLocation();
+    expect(isOwnHash()).toBe(false);
+    expect((g.history as { state: unknown }).state).toEqual({ marker: 'kept' });
   });
 });

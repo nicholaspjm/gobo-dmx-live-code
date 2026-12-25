@@ -79,15 +79,25 @@ import {
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
 import { RunSession } from './run-session.js';
+import { isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
 import type { ChangeSet } from '@codemirror/state';
 import {
-  loadBuffer, saveBuffer,
+  BUFFER_KEY,
+  loadBuffer, saveBuffer, saveExample,
   isUnsavedSinceFileSave,
   listLegacyScenes, legacyNoticeDismissed, dismissLegacyNotice,
 } from './buffer.js';
+import { BufferSaver } from './buffer-saver.js';
+import { placeScene, readArrival } from './scene-arrival.js';
+import { ask } from './ask.js';
+import { isHandheld } from './platform.js';
+import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
+import { DeliveryStatus } from './delivery-status.js';
+import { firstVisitLine, readyHint, runKeys, stopKeys } from './hints.js';
+import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
 // Only the legacy-scene notice writes files: it offers scenes saved under the
 // pre-0.3 model as downloads, the only way to recover them.
 import { downloadScene, sceneFilename } from './scene-file.js';
@@ -101,7 +111,10 @@ import {
   watchLocalAccess,
 } from './browser-access.js';
 import { browserName, reportUrl, routeName, systemName, type Environment } from './report.js';
-import { encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload } from './share.js';
+import {
+  encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload,
+  isOwnHash, writeOwnHash,
+} from './share.js';
 import { getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
 import { OPEN_PANEL_EVENT, renderDocs } from './docs.js';
@@ -217,15 +230,27 @@ const connectorBannerMoreEl = document.getElementById('connector-banner-more') a
 
 // ─── Eval ────────────────────────────────────────────────────────────────────
 
+/** Counts runs and stops, so a run that waited for the formatter can tell
+ *  whether something newer has happened. */
+let _runTurn = 0;
+
 async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[] } = {}): Promise<boolean> {
+  // A cue press or a block run does not wait for the formatter, and must not
+  // cancel a whole-file run that is.
+  const turn = opts.format === false ? _runTurn : ++_runTurn;
   // Format-on-run: if the setting is on, reformat the buffer before
   // evaluation. A failure (a syntax error mid-edit, say) falls through to
   // eval, which surfaces a clearer message than prettier's parse trace.
   // Same behaviour as Ctrl+Shift+F.
   let toRun = code;
   if (getSettings().formatOnRun && opts.format !== false) {
-    const formatted = await formatBuffer({ silent: true });
-    if (formatted !== null) toRun = formatted;
+    await formatBuffer({ silent: true });
+    // Stopped while waiting: the lights must not come back on by themselves.
+    // Run again while waiting: that run has the newer text.
+    if (turn !== _runTurn) return false;
+    // What the editor holds now, which is the formatted text, or the text as
+    // it was if formatting failed, or something typed in the meantime.
+    toRun = editorView.state.doc.toString();
   }
   // Give the mini-notation strings their document offsets, so the editor can
   // outline whichever token is driving light. It skips anything it is unsure
@@ -287,6 +312,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     refreshViz(editorView, { disabled: !getSettings().inlineViz, running: session });
     // Rebuild the sim panel: one fixture-unit per SimFixture registered by
     // the new code.
+    endFirstVisit();
     rebuildSimPanel();
     rebuildCueBar();
     rebuildScreens();
@@ -294,6 +320,10 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // Refresh the library panel: a new defineFixture call may have added or
     // replaced a custom fixture that the user can now save.
     _refreshLibraryAfterEval();
+    // Whatever the autosave setting, so the saved buffer is never older than
+    // the scene in the address bar. Last, so that if the browser refuses, the
+    // status line saying so is the one left up.
+    saver.saveEdits();
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
@@ -353,6 +383,7 @@ function flashRun(): void {
 let _stoppedAlready = false;
 
 function runStop(): void {
+  _runTurn++;
   // Under 'freeze', pressing stop again is the blackout. Read before stop().
   const panic = _stoppedAlready || getSettings().stopAction === 'blackout';
   stop();
@@ -377,7 +408,9 @@ function runStop(): void {
   _stoppedAlready = true;
   // The blackout hint shows only while the rig is holding a frame.
 
-  setStatus('', panic ? 'stopped · ctrl+enter to run' : 'stopped, rig holding · ctrl+. again to black out');
+  setStatus('', panic
+    ? `stopped · ${runKeys()} to run`
+    : `stopped, rig holding · ${stopKeys()} again to black out`);
 }
 
 // What is currently on the status bar. setStatus() is the only writer of
@@ -408,17 +441,21 @@ function describeOutput(): OutputState | null {
  *  not take it off the bar. */
 let _runNote: string | null = null;
 
+/** Whether what the bar says about the output may be replaced, and by what. */
+const _delivery = new DeliveryStatus();
+
 /** Write the status line of a running scene. */
 function showRunning(): void {
   const { kind, msg, full } = runningStatus(outputLinks(), _runNote, undeliveredHint());
   setStatus(kind, msg, full);
+  _delivery.wrote(msg);
 }
 
 function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void {
   // Errors are marked with × in the text as well as the colour. The two status
-  // colours, --sage #7a8c6e and --error #c45a5a, sit at 1.17:1 against each
-  // other for normal vision and 1.05:1 simulated for deuteranopia, and people
-  // read this bar at a glance in a dark room. Ok messages carry a ✓.
+  // colours, --sage #7a8c6e and --error #cb6e6e, are the same brightness, which
+  // is all that is left of them for somebody who does not see red from green,
+  // and people read this bar at a glance in a dark room. Ok messages carry a ✓.
   //
   // _statusMsg keeps the unmarked text, because the tick loop compares it
   // against the pattern-failure warning to know whether that warning is still
@@ -487,21 +524,13 @@ document.addEventListener('keydown', (e) => {
   const cueDigit = /^[1-9]$/.test(e.key) ? e.key : macDigit >= 0 ? String(macDigit + 1) : null;
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && cueDigit !== null) {
     e.preventDefault();
-    selectCueIndex(Number(cueDigit));
+    if (!e.repeat) selectCueIndex(Number(cueDigit));
     return;
   }
   // Ctrl+Shift+F formats the current buffer via prettier (lazy-loaded).
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
     e.preventDefault();
     handleFormat();
-    return;
-  }
-  // Ctrl+Space is the global panic-stop alias. Inside the editor the
-  // CodeMirror keymap catches it first (see editor.ts); this listener covers
-  // focus on the sim panel, top bar and elsewhere.
-  if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space')) {
-    e.preventDefault();
-    runStop();
     return;
   }
 });
@@ -511,6 +540,7 @@ document.addEventListener('keydown', (e) => {
 // work. Durable copies are share links, or the text copied out of the share
 // dialog.
 
+noteVisit();
 const boot = loadBuffer();
 
 /**
@@ -526,10 +556,16 @@ const boot = loadBuffer();
  */
 let _dirtySinceFileSave = isUnsavedSinceFileSave();
 
+/** When the buffer is written to the browser, and by which tab. */
+const saver = new BufferSaver({
+  write: saveBuffer,
+  read: () => editorView.state.doc.toString(),
+  onFailing: () => {
+    console.error('[gobo] this browser refused to store the scene: its storage is full or switched off for this site');
+    setStatus('error', 'this browser is not saving your scene · use share to keep a copy');
+  },
+});
 
-// Debounced autosave: every edit rewrites the working buffer. localStorage
-// writes take microseconds, and 500ms avoids one per keystroke of a long paste.
-let _saveTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * The source on the rig and the edits made since, which is what
  * Ctrl+Shift+Enter splices. See run-session.ts, and splice.ts for why the unit
@@ -547,23 +583,16 @@ function refreshPendingMarks(): void {
   showPending(editorView, session.hunks().map((h) => [h.fromB, h.toB] as [number, number]));
 }
 
-function onEditorChange(code: string, changes: ChangeSet): void {
+function onEditorChange(_code: string, changes: ChangeSet): void {
   session.edited(changes);
   refreshPendingMarks();
   // Any edit differs from the last file, so the flag flips immediately
   // rather than waiting out the debounce.
-  if (!_dirtySinceFileSave) {
-    _dirtySinceFileSave = true;
-  }
-  if (_saveTimer) clearTimeout(_saveTimer);
-  // Autosave can be disabled in settings; the browser copy is then left as it
-  // stands. The setting is read per edit, so switching it back on takes effect
-  // from the next keystroke.
-  if (!getSettings().autosave) return;
-  _saveTimer = setTimeout(() => {
-    _saveTimer = null;
-    saveBuffer(code);
-  }, 500);
+  _dirtySinceFileSave = true;
+  // Autosave can be disabled in settings; the browser copy then waits for the
+  // next run or for the page to close. Read per edit, so switching it back on
+  // takes effect from the next keystroke.
+  saver.edited(getSettings().autosave);
 }
 
 /**
@@ -580,7 +609,7 @@ function onEditorChange(code: string, changes: ChangeSet): void {
  */
 async function runBlock(view: EditorView): Promise<void> {
   if (session.source === null) {
-    setStatus('', 'nothing is running yet · ctrl+enter runs the whole file first');
+    setStatus('', `nothing is running yet · ${runKeys()} runs the whole file first`);
     return;
   }
   const { state } = view;
@@ -594,7 +623,7 @@ async function runBlock(view: EditorView): Promise<void> {
 
   const spliced = session.splice(region.from, region.to);
   if (spliced === null) {
-    setStatus('', 'nothing edited there · ctrl+enter runs the whole file');
+    setStatus('', `nothing edited there · ${runKeys()} runs the whole file`);
     return;
   }
 
@@ -602,6 +631,9 @@ async function runBlock(view: EditorView): Promise<void> {
   // every line as edited.
   const ok = await runEval(spliced.source, { format: false, remaining: spliced.remaining });
   if (!ok) return;                                  // the rig is untouched; the edits stay pending
+  // An output that is not reached, or a browser that will not save, matters
+  // more than which block went out.
+  if (_statusKind === 'error') return;
   const left = spliced.remaining.length;
   setStatus('ok', left === 0
     ? `✓ ran that block · ${describeOutput()?.text ?? 'no output chosen'}`
@@ -682,14 +714,17 @@ onCueChange((_name, previous) => {
 // anything it handles never reaches the editor's own keymap. That is why the
 // focus checks below matter.
 document.addEventListener('keydown', (e) => {
-  // Literal Ctrl, matching the editor's 'Ctrl-' bindings rather than 'Mod-':
-  // on a Mac these are ctrl, not cmd, and cmd+enter must stay free. Alt as
-  // well, for Strudel's Alt+Enter and Alt+., but never both: Windows sends
-  // ctrl+alt for AltGr, which types characters.
-  const alt = e.altKey && !e.ctrlKey;
-  if (e.metaKey || (!e.ctrlKey && !alt) || (e.ctrlKey && e.altKey)) return;
+  // A held key is one press. Before the check below, so a repeat does not
+  // reach the editor's keymap either.
+  if (isHeldRunKey(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  const chord = runKey(e);
+  if (chord === null) return;
 
-  if (e.key === 'Enter') {
+  if (chord === 'run') {
     // Inside the editor, its keymap owns both Enter chords, including the
     // swap the "block on ctrl+enter" setting makes. Handling them here
     // as well would leave the editor's bindings unreachable, and the setting
@@ -710,37 +745,27 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Space is read off `code` as well, because a keyboard layout can put a
-  // different character on that key. Alt+Space is not a stop: it is the
-  // window menu on Windows and a non-breaking space on a Mac.
-  // Option+. types ≥ on a US Mac, so that is read as a period. The physical
-  // key is not used: on other layouts it types something a scene may need.
-
-  const period = e.key === '.' || (alt && e.key === '≥');
-  const space = e.key === ' ' || e.code === 'Space';
-  if (!period && (alt || !space)) return;
   e.preventDefault();
   e.stopPropagation();
   runStop();
 }, true);
-
-/** Write the buffer now rather than at the end of the debounce. Used before
- *  anything that could end the session or that reads the persisted copy. */
-function flushBuffer(): void {
-  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
-  saveBuffer(editorView.state.doc.toString());
-}
 
 // A tab closed or hidden inside the debounce window would lose the last
 // half-second of typing. pagehide fires on close, navigation and mobile
 // app-switching, where beforeunload is unreliable and blocks the
 // back/forward cache.
 window.addEventListener('pagehide', () => {
-  // Unconditionally, including with autosave off. Autosave off means "do not
-  // write on every keystroke". Closing the page is the last chance to keep the
-  // work, and one write here costs nothing.
-  flushBuffer();
+  // With autosave off too. Off means "do not write on every keystroke", and
+  // closing the page is the last chance to keep the work.
+  saver.saveEdits();
   blackoutOnTheWayOut();
+});
+
+// Fires only in the other tabs of this browser, never in the one that wrote.
+window.addEventListener('storage', (e) => {
+  if (e.key !== BUFFER_KEY || e.newValue === null || !saver.otherTabSaved(e.newValue)) return;
+  if (_statusKind === 'error') return;
+  setStatus('', 'another tab has saved a different scene · a refresh here would load that one');
 });
 
 /**
@@ -771,34 +796,36 @@ function blackoutOnTheWayOut(): void {
 
 // ─── Visualizer ──────────────────────────────────────────────────────────────
 
-/**
- * Which universe the 512-channel level strip shows.
- *
- * The lowest universe the scene drives, falling back to 0 when nothing is
- * running so the strip keeps its shape. A strip fixed on universe 0 would draw
- * empty for a scene addressing anything else, and look broken while the rig
- * ran correctly.
- *
- * Screen lights are skipped: they render themselves as panels, and their
- * universe is an implementation detail nobody patched a fixture to.
- */
+/** The universe picked on the level strip, or null to follow the scene. */
+let _pickedUniverse: number | null = null;
+
+/** Every universe the strip can show. Screen lights are left out: they render
+ *  themselves as panels, and nobody patched a fixture to their universe. */
+function offeredUniverses(): number[] {
+  return stripUniverses(
+    getActiveUniverses(),
+    getSimFixtures().map((f) => f.universe),
+    SCREEN_UNIVERSE,
+  );
+}
+
+/** Which universe the 512-channel level strip shows. See level-strip.ts. */
 function visualizedUniverse(): number {
-  const active = getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE);
-  return active.length > 0 ? active[0] : 0;
+  return shownUniverse(offeredUniverses(), _pickedUniverse);
 }
 
 /**
  * Which universe the USB interface is fed.
  *
- * A DMX line carries one universe, so one of them has to be chosen. It follows
- * whatever the level strip is showing, so the picture and the light agree, and
- * usb(n) overrides it for a rig that needs a fixed one.
+ * A DMX line carries one universe, so one of them has to be chosen: the lowest
+ * the scene drives, or the one usb(n) names. Looking at another universe on
+ * the level strip does not move it, since that would change the lights.
  *
  * Every call defaults to universe 0, so a scene reaches two universes only by
  * naming one, and a run that does says which are not being sent.
  */
 function usbUniverse(): number {
-  return getUsbUniverse() ?? visualizedUniverse();
+  return getUsbUniverse() ?? shownUniverse(getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE), null);
 }
 
 /**
@@ -823,13 +850,36 @@ function undeliveredUniverseNote(): string | null {
   );
 }
 
-/** Update the strip's label to name the universe on screen. */
+/** What the label was last built from, so the timer can leave it alone. */
+let _labelFor = '';
+
+/** Name the universe on the strip, with one button each when there are more. */
 function refreshVisualizerLabel(): void {
-  const u = visualizedUniverse();
-  const others = getActiveUniverses().filter((x) => x !== SCREEN_UNIVERSE && x !== u);
-  visualizerLabelEl.textContent = others.length > 0
-    ? `universe ${u} (+${others.length} more)`
-    : `universe ${u}`;
+  const offered = offeredUniverses();
+  const shown = visualizedUniverse();
+  const key = `${shown}:${offered.join()}`;
+  if (key === _labelFor) return;
+  _labelFor = key;
+  visualizerEl.setAttribute('aria-label', `levels of the 512 channels of universe ${shown}`);
+  visualizerLabelEl.textContent = offered.length > 1 ? 'universe' : `universe ${shown}`;
+  if (offered.length <= 1) return;
+  for (const u of offered) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'viz-strip-universe';
+    btn.textContent = String(u);
+    btn.title = `show the levels of universe ${u}`;
+    btn.setAttribute('aria-label', `universe ${u}`);
+    btn.setAttribute('aria-pressed', String(u === shown));
+    btn.addEventListener('click', () => {
+      _pickedUniverse = u;
+      refreshVisualizerLabel();
+      // The buttons were just rebuilt, so the one pressed is gone.
+      visualizerLabelEl.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+      updateVisualizer(getUniverseSnapshot(u));
+    });
+    visualizerLabelEl.append(' ', btn);
+  }
 }
 
 initVisualizer(visualizerEl);
@@ -902,14 +952,15 @@ onTick((cyclePos, _delta) => {
   } else if (
     _queryFailureMsg !== null
     && _statusMsg !== _queryFailureMsg
-    && _statusKind !== 'error'
+    && (_statusKind !== 'error' || _delivery.owns({ kind: _statusKind, msg: _statusMsg }))
     && performance.now() - _statusAtMs >= QUERY_FAILURE_RECLAIM_MS
   ) {
     // Something unrelated took the bar while those channels are still dark.
     // Reclaim it once that message has had its moment, but never over another
     // error: stomping an eval or format error the user has not read yet would
-    // hide one problem behind another. (The clock is read last, so it costs
-    // nothing on frames where no warning is pending.)
+    // hide one problem behind another. An output that is not reached gives way,
+    // because the connection light says that too. (The clock is
+    // read last, so it costs nothing on frames where no warning is pending.)
     setStatus('error', _queryFailureMsg);
   }
 
@@ -965,7 +1016,10 @@ function refreshTransport(): void {
 let _bpmEditing = false;
 
 setInterval(() => {
-  if (!_bpmEditing) bpmValEl.textContent = showBpm(getBPM());
+  if (!_bpmEditing) {
+    bpmValEl.textContent = showBpm(getBPM());
+    bpmValEl.setAttribute('aria-valuenow', showBpm(getBPM()));
+  }
   cycleFillEl.style.width = `${(getCycleFraction() * 100).toFixed(1)}%`;
   // Polled rather than pushed. A scene can stop itself, and the scheduler can
   // stop for reasons that never pass through runStop(), so reading the engine
@@ -973,6 +1027,8 @@ setInterval(() => {
   // on each of our own entry points would miss some stops.
   refreshTransport();
   keepAwake(isRunning());
+  // A cue can bring in a universe that the last run did not use.
+  refreshVisualizerLabel();
 }, 100);
 
 // ─── BPM inline edit ─────────────────────────────────────────────────────────
@@ -1020,6 +1076,13 @@ bpmValEl.addEventListener('keydown', (e) => {
     e.preventDefault();
     bpmValEl.textContent = _bpmBeforeEdit;  // put back, so nothing is committed
     bpmValEl.blur();
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    // One BPM at a time, from what is typed there now.
+    e.preventDefault();
+    const typed = readBpm(bpmValEl.textContent ?? '');
+    setBPM((typed ?? getBPM()) + (e.key === 'ArrowUp' ? 1 : -1));
+    bpmValEl.textContent = _bpmBeforeEdit = showBpm(getBPM());
+    bpmValEl.setAttribute('aria-valuenow', showBpm(getBPM()));
   }
 });
 
@@ -1128,7 +1191,7 @@ function rememberSceneInAddressBar(code: string): void {
       // scene that looks like a link is worse than no link.
       if (hash.length > MAX_LIVE_HASH_CHARS) return;
       if (globalThis.location.hash === hash) return;
-      globalThis.history.replaceState(null, '', hash);
+      writeOwnHash(hash);
     })
     .catch(() => {
       // Losing the address-bar copy is not worth a word on the status bar,
@@ -1150,7 +1213,7 @@ function resync(): void {
   if (!isRunning()) {
     // A stopped clock is already at zero, and starting one here would put a
     // scene on the rig that nobody asked to run.
-    setStatus('', 'nothing running · ctrl+enter to run');
+    setStatus('', `nothing running · ${runKeys()} to run`);
     return;
   }
   resetPhase();
@@ -1200,10 +1263,13 @@ function refreshOutputIndicator(): void {
  * 2.0.0.100" in green with nothing on the wire and the rig frozen on its last
  * frame. td() opens its socket after the run that asked for it, so its first
  * status always says "not reached" and is corrected here too.
+ * What may be written over what is in delivery-status.ts.
  */
 function refreshOutputStatus(): void {
   refreshOutputIndicator();
-  if (isRunning() && describeOutput()) showRunning();
+  if (!isRunning() || !describeOutput()) return;
+  const { msg } = runningStatus(outputLinks(), _runNote, undeliveredHint());
+  if (_delivery.shouldWrite(msg, { kind: _statusKind, msg: _statusMsg })) showRunning();
 }
 
 /** Problems already in the log, so each is written once while it lasts. */
@@ -1303,23 +1369,42 @@ interface RenderedSimFixture {
 
 let _renderedSim: RenderedSimFixture[] = [];
 
+/**
+ * What the sim says while it has no lamps to draw.
+ *
+ * Nothing is registered until the scene has been evaluated, so "no fixtures
+ * in this scene" before a run, over `const wash = fixture(1, 'rgb')`, would
+ * read as a fault in the scene. Before a run it says how to run, and on a
+ * first visit what this is.
+ */
+function refreshSimEmpty(): void {
+  const first = isFirstVisit();
+  simEmptyEl.classList.toggle('first-visit', first);
+  simEmptyEl.textContent = first
+    ? firstVisitLine()
+    : isRunning() ? 'no fixtures in this scene' : `nothing running · ${runKeys()} to run`;
+}
+
+const simPanelEl = simContainerEl.parentElement as HTMLElement;
+/** Fade the right edge of the sim while there are lamps past it. */
+function refreshSimEdge(): void {
+  simPanelEl.classList.toggle('more-right', hasMoreRight(simPanelEl));
+}
+simPanelEl.addEventListener('scroll', refreshSimEdge, { passive: true });
+new ResizeObserver(refreshSimEdge).observe(simPanelEl);
+
 /** Wipe the sim panel and recreate one unit per registered sim fixture.
  *  Called after every successful evalCode(). */
 function rebuildSimPanel(): void {
   simContainerEl.innerHTML = '';
   _renderedSim = [];
+  // Its lamp is gone, and with it the mouseleave that would have closed it.
+  _hoveredSim = null;
+  tooltipEl.classList.remove('open');
 
   const fixtures = getSimFixtures();
   simEmptyEl.classList.toggle('hidden', fixtures.length > 0);
-  // Nothing is registered until the scene has been evaluated, so a scene that
-  // plainly declares a fixture still has none here until it runs. "no fixtures
-  // in this scene" over `const wash = fixture(1, 'rgb')` would read as a fault
-  // in the scene, and this is the state the app opens in, above the bundled
-  // example. Before a run the panel says how to run instead.
-
-  simEmptyEl.textContent = isRunning()
-    ? 'no fixtures in this scene'
-    : 'nothing running · ctrl+enter to run';
+  refreshSimEmpty();
 
   // Labelled with the names the scene gave its lights where they can be
   // matched by address, so the sim reads like the code. See declared-lights.ts.
@@ -1406,6 +1491,7 @@ function rebuildSimPanel(): void {
     _renderedSim.push(rendered);
     bindTooltip(rendered);
   }
+  refreshSimEdge();
 }
 
 /** Single-dimmer globe: fixed white tint scaled by the dimmer value. */
@@ -1731,15 +1817,11 @@ setInterval(() => {
 
 // ─── Stop from anywhere ──────────────────────────────────────────────────────
 //
-// The panic key has to work wherever focus is: the sim panel, a toolbar button
-// or the page background. The editor binding stays (it can stop autocomplete
-// taking Ctrl+Space); this catches the rest of the page.
+// Cmd+. and cmd+space, the Mac spellings of the stop keys. The ctrl and alt
+// ones are bound with run, above; its capture listener also drops the repeats
+// of a held key before they get here.
 document.addEventListener('keydown', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
-  if (e.key !== '.' && e.key !== ' ' && e.code !== 'Space') return;
-  // The editor already dealt with it and called preventDefault. Running again
-  // would be harmless, but this keeps one keypress to one stop.
-  if (e.defaultPrevented) return;
+  if (!isMetaStop(e) || e.defaultPrevented) return;
   e.preventDefault();
   runStop();
 });
@@ -1808,7 +1890,7 @@ function useOutputCode(code: string): void {
     scrollIntoView: true,
   });
   editorView.focus();
-  setStatus('', `${code} is in the scene · ctrl+enter to run it`);
+  setStatus('', `${code} is in the scene · ${runKeys()} to run it`);
 }
 
 /**
@@ -1835,7 +1917,7 @@ function insertPatch(code: string, summary: string): void {
     selection: { anchor: start, head: start + code.length },
     scrollIntoView: true,
   });
-  setStatus('', `added ${summary} · ctrl+enter to run`);
+  setStatus('', `added ${summary} · ${runKeys()} to run`);
 }
 
 /**
@@ -1865,16 +1947,13 @@ function tryExample(example: string): void {
     selection: { anchor: end - plan.code.length, head: end },
     scrollIntoView: true,
   });
-  setStatus('', 'example added to the scene · ctrl+enter to run');
+  setStatus('', `example added to the scene · ${runKeys()} to run`);
 }
 
 // ─── Replacing the buffer ────────────────────────────────────────────────────
 
 /** Replace the editor's document, cursor back at the top. */
 function loadCodeIntoEditor(code: string): void {
-  // Drop any pending autosave for the outgoing text; it would write the old
-  // contents over the new ones a few hundred milliseconds from now.
-  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
   const current = editorView.state.doc;
   editorView.dispatch({
     changes: { from: 0, to: current.length, insert: code },
@@ -1886,33 +1965,41 @@ function loadCodeIntoEditor(code: string): void {
 /**
  * Ask before throwing away work that exists nowhere else.
  *
- * Returns true when it is safe to proceed. Called by every path that replaces
+ * Resolves true when it is safe to proceed. Called by every path that replaces
  * the whole buffer: a share link or an example.
  */
-function confirmReplace(headline: string): boolean {
+async function confirmReplace(title: string): Promise<boolean> {
   if (!_dirtySinceFileSave) return true;
-  return confirm(
-    `${headline}\n\n` +
-    'The scene in the editor has changes that exist nowhere else. ' +
-    'Replacing it will lose them.\n\n' +
-    'OK to replace · Cancel to keep it, then copy it or make a share link.',
-  );
+  return ask({
+    title,
+    body: 'It replaces the scene in the editor, which has changes saved nowhere else. '
+      + 'Undo brings them back until you reload the page.'
+      + (isRunning() ? ' What is running now stops.' : ''),
+    yes: 'replace my scene',
+    no: 'keep my scene',
+  });
 }
 
 /**
  * Swap the whole buffer for something else: an example or a shared scene.
  * Always lands stopped, so new code runs only when the operator asks for it.
  *
- * `dirty` says whether the incoming text exists anywhere outside this browser.
+ * `message` goes on the status bar. `example` is the id of a bundled scene;
+ * any other text exists nowhere outside this browser, so whatever would
+ * replace it next has to ask.
  */
-function replaceBuffer(code: string, opts: { dirty: boolean }): void {
+function replaceBuffer(code: string, message: string, example?: string): void {
   loadCodeIntoEditor(code);
-  // Persist immediately, and regardless of the autosave setting: the editor
-  // is showing the new scene, so the browser copy has to be it too.
-  saveBuffer(code);
   // After the dispatch above, whose change event set the flag true.
-  _dirtySinceFileSave = opts.dirty;
+  _dirtySinceFileSave = example === undefined;
   runStop();
+  setStatus('', message);
+  // Persist immediately, and regardless of the autosave setting: the editor
+  // is showing the new scene, so the browser copy has to be it too. An example
+  // records first that it was opened on purpose, so a refresh keeps it. Last,
+  // so a browser that refuses gets the final word on the status bar.
+  if (example !== undefined) saveExample(example, code);
+  saver.save();
 }
 
 // ─── Share link ──────────────────────────────────────────────────────────────
@@ -2047,19 +2134,24 @@ sceneShareEl.addEventListener('click', () => { void handleShare(); });
 // panel announces a click; deciding what that does to the buffer is here.
 
 /** Load a bundled scene into the working buffer, warning about unsaved work. */
-function loadExample(ex: Example): void {
-  if (!confirmReplace(`Load the "${ex.label}" example?`)) {
+async function loadExample(ex: Example): Promise<void> {
+  // Opening the link again, or a refresh that still carries it, finds the
+  // scene already there and possibly running.
+  if (ex.code === editorView.state.doc.toString()) {
+    saveExample(ex.id, ex.code);
+    _dirtySinceFileSave = false;
+    setStatus('', `example: ${ex.label} is already in the editor · ${runKeys()} to run`);
+    return;
+  }
+  if (!await confirmReplace(`Load the "${ex.label}" example?`)) {
     setStatus('', 'example not loaded · nothing replaced');
     return;
   }
-  // Not dirty: untouched example text is ours, not the user's work, so the
-  // next replace has nothing to warn about. buffer.ts seeds a brand-new
-  // browser from EXAMPLES[0] on the same reasoning.
-  replaceBuffer(ex.code, { dirty: false });
-  setStatus('', `example: ${ex.label} · ctrl+enter to run`);
+  // Untouched example text is ours, not the user's work, so the next replace
+  // has nothing to warn about. buffer.ts seeds a brand-new browser from
+  // EXAMPLES[0] on the same reasoning.
+  replaceBuffer(ex.code, `example: ${ex.label} · ${runKeys()} to run`, ex.id);
 }
-
-
 
 // ─── Shared scenes ───────────────────────────────────────────────────────────
 // Scene code is evaluated with full page privileges (SECURITY.md,
@@ -2076,38 +2168,63 @@ function loadExample(ex: Example): void {
 let _openedFromLink = false;
 
 /**
- * Load a scene out of the URL hash, if there is one. Runs once at boot.
+ * Act on the URL hash, if there is one: at boot, and whenever a link is pasted
+ * into the open tab.
  *
  * Never auto-runs the code, and never replaces unsaved work without asking.
  */
-async function handleSharedScene(): Promise<void> {
+async function handleArrival(loading: boolean): Promise<void> {
+  const arrival = readArrival(globalThis.location?.hash ?? '');
+  if (arrival === null) return;
+
   // A short link to a bundled scene, gobolive.cc/#example=showcase: the same
   // as picking it in the docs panel's examples tab.
-  const exampleId = /^#example=([\w-]+)$/.exec(globalThis.location?.hash ?? '')?.[1];
-  if (exampleId !== undefined) {
+  if (arrival.kind === 'example') {
     clearShareFromLocation();
-    const ex = getExample(exampleId);
+    const ex = getExample(arrival.id);
+    _openedFromLink = true;
     if (!ex) {
-      setStatus('error', `no bundled example called "${exampleId}"`);
+      setStatus('error', `no bundled example called "${arrival.id}"`);
       return;
     }
-    _openedFromLink = true;
-    loadExample(ex);
+    await loadExample(ex);
     return;
   }
 
+  // gobolive.cc/#docs=fixtures. Nothing to do with the scene, which stays.
+  if (arrival.kind === 'docs') {
+    clearShareFromLocation();
+    // Opened first: a section can only be scrolled to while it is on screen.
+    _panel?.open('docs');
+    docsPanel.show(arrival.topic);
+    return;
+  }
+
+  // Read before the decode, which takes a moment.
+  const own = isOwnHash();
   const shared = await decodeShareFromLocation();
   if (shared === null) {
     // A link that is there but does not read is said out loud; otherwise the
     // scene already in the editor stays up and looks like the one linked.
     if (hasSharePayload()) {
       clearShareFromLocation();
+      _openedFromLink = true;
       setStatus('error', 'this share link could not be read: it was probably cut short or changed when it was copied. Your scene is untouched.');
     }
     return;
   }
 
-  if (!confirmReplace('Open the shared scene?')) {
+  const buffer = editorView.state.doc.toString();
+  const place = placeScene({ incoming: shared.code, buffer, own, loading });
+  // Already here, or this tab's own last run with newer edits on top. Marked
+  // as this tab's from now on, so the next refresh does not ask about it.
+  if (place !== 'open') {
+    writeOwnHash(globalThis.location.hash);
+    return;
+  }
+
+  _openedFromLink = true;
+  if (!await confirmReplace('Open the shared scene?')) {
     // The link stays in the address bar. It is the only copy of somebody
     // else's scene the page has, and keeping it lets the user secure their own
     // work first and open the link afterwards. A refresh asks again, which is
@@ -2118,11 +2235,7 @@ async function handleSharedScene(): Promise<void> {
   // Stripped only once it has been taken, so a refresh does not offer to
   // replace the scene with itself.
   clearShareFromLocation();
-  // Dirty: a scene from a link exists in no file of the user's, so whatever
-  // would replace it next still has to ask.
-  replaceBuffer(shared.code, { dirty: true });
-  _openedFromLink = true;
-  setStatus('', 'shared scene loaded · read it, then ctrl+enter to run');
+  replaceBuffer(shared.code, `shared scene loaded · read it, then ${runKeys()} to run`);
 }
 
 // ─── Legacy scenes notice ────────────────────────────────────────────────────
@@ -2228,7 +2341,7 @@ const settingsBodyEl = document.getElementById('settings-body') as HTMLElement;
 let _panel: PanelHost | null = null;
 const pageIsOpen = (id: string) => (): boolean => _panel?.isOpen(id) ?? false;
 
-renderDocs(docsBodyEl);
+const docsPanel = renderDocs(docsBodyEl);
 
 // The reference raises this when one of its example rows is clicked. It
 // carries the id rather than the scene itself, so an unknown id fails visibly
@@ -2240,7 +2353,7 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
     setStatus('error', `no bundled example called "${id}"`);
     return;
   }
-  loadExample(ex);
+  void loadExample(ex);
 });
 
 docsBodyEl.addEventListener('gobo:try-example', (ev) => {
@@ -2441,6 +2554,7 @@ refreshOutputIndicator();
 // hits Ctrl+Enter. Calling stop() unconditionally is a no-op on a cold
 // load and a reset under HMR.
 runStop();
+refreshSimEmpty();
 
 // One-time offer to export the pre-0.3 multi-scene saves as files. Reads the
 // legacy keys; never writes or clears them.
@@ -2449,7 +2563,7 @@ mountLegacyNotice();
 // A scene may have arrived in the URL hash. Handled after the editor and the
 // stop above exist, so the incoming code lands in a halted app. It is loaded
 // for the user to read, never started for them.
-void handleSharedScene();
+void handleArrival(true);
 
 // A link pasted into a tab that already has gobo open changes only the hash,
 // which is a same-document navigation: nothing reloads, so the boot handler
@@ -2460,7 +2574,7 @@ void handleSharedScene();
 // replaceState does not fire this event, so the permalink the app writes after
 // every successful run cannot trigger it; only a navigation the user made can.
 window.addEventListener('hashchange', () => {
-  void handleSharedScene();
+  void handleArrival(false);
 });
 
 initStrudel().then(() => {
@@ -2476,7 +2590,7 @@ initStrudel().then(() => {
   // whichever order the network decides, and its message, that the code on
   // screen came from a link, says more than the generic hint.
   if (!_openedFromLink) {
-    setStatus('', 'ctrl+enter to run  ·  ctrl+space / ctrl+. to stop  ·  alt+m for minimal view');
+    setStatus('', readyHint());
   }
 });
 
@@ -2593,6 +2707,13 @@ function showConnectorBanner(target: string): void {
 
 function renderConnectorBanner(target: string): void {
   connectorBannerLinkEl.href = connectorDownloadUrl();
+
+  if (isHandheld()) {
+    connectorBannerTextEl.textContent = blockedOutputMessage(target);
+    connectorBannerLinkEl.hidden = true;
+    setConnectorBannerOpen(true);
+    return;
+  }
 
   if (browserBlocksConnector()) {
     // Offering the download here would send someone to fetch a program they

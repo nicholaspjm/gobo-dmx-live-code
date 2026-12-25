@@ -14,6 +14,7 @@
  */
 
 import { THEMES, THEME_LIST, THEME_GROUPS, LEGACY_THEME_IDS, type ThemeId } from './themes.js';
+import { ask } from './ask.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { migrateLegacyKey } from './storage-migration.js';
 
@@ -429,7 +430,7 @@ export function mountSettingsPanel(opts: {
         ${row({
           key: 'autosave',
           label: 'autosave',
-          hint: 'saves every edit to the browser after 500 ms idle. off still saves when the tab closes, so a crash loses only the edits from this session. to keep a copy outside this browser, use share.',
+          hint: 'saves every edit to the browser after 500 ms idle. off still saves when you run and when the tab closes, so a crash loses only the edits since the last run. to keep a copy outside this browser, use share.',
           control: toggle('autosave', s.autosave),
         })}
 
@@ -530,9 +531,16 @@ export function mountSettingsPanel(opts: {
     if (!t) return;
     if (t.dataset.settingAction === 'reset') {
       // Every setting at once, with no undo, so it asks first.
-      if (!window.confirm('Reset every setting to its default?')) return;
-      resetSettings();
-      render();
+      void ask({
+        title: 'Reset every setting?',
+        body: 'Each one goes back to its default. This cannot be undone.',
+        yes: 'reset them',
+        no: 'keep my settings',
+      }).then((yes) => {
+        if (!yes) return;
+        resetSettings();
+        render();
+      });
     }
   });
 

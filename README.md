@@ -93,7 +93,8 @@ npm start
 ```
 
 That is one process serving the app and speaking UDP, on http://localhost:3001, with a browser
-opened for you. The page talks to it over a same-origin WebSocket, so there is no second
+opened for you. It needs no internet once installed, and nor does the desktop app, so either is
+the one to take to a venue. The page talks to it over a same-origin WebSocket, so there is no second
 process to start. Use this route on an Intel Mac, since the downloads are Apple Silicon builds.
 
 Use `npm run dev` while working on gobo itself: Vite on http://localhost:3000 with hot reload,
@@ -226,7 +227,8 @@ uni(2, 1, sine.slow(4))
 
 There is one working scene, with no name. It autosaves to the browser as you type (debounced at
 ~0.5 s), so a refresh, a crash or a closed laptop loses nothing; switch that off under
-**autosave** in settings.
+**autosave** in settings, and it is saved when you run it and when the tab closes. With gobo open
+in two tabs, the one edited last is what a refresh brings back.
 
 A share link is the durable copy. **share** in the top bar copies a link carrying the entire
 scene and shows you what it copied (details below). The same dialog can give you the code as
@@ -237,26 +239,29 @@ one idea each in a few lines: a rhythm in quotes, colours in time, fades, a chas
 pixel grid, moving heads, looks and cues, and a scene that needs no lights at all. After those come
 *four pars and a strobe* (a small real rig), *language tour* (most of the language in one file),
 *one custom fixture*, *a set that plays itself*, and *showcase* (a set to perform against a 124 BPM
-track). Most are files in `demos/`. Loading one replaces the editor, and asks first. Each has a
-short link of its own, such as `https://gobolive.cc/#example=light-show`; the last word is the
-scene's id in `packages/ui/src/examples.ts`.
+track). Most are files in `demos/`. Loading one replaces the editor, and asks first if you
+have edited the scene in it. Each has a short link of its own, such as
+`https://gobolive.cc/#example=light-show`; the last word is the scene's id in
+`packages/ui/src/examples.ts`. The docs have links too: `https://gobolive.cc/#docs=fixtures` opens
+that tab, and any other word, `#docs=fadeOut`, is looked up.
 
 > **Some scenes flash.** The showcase, the drop in the self-playing set and any strobe pattern can
 > flash fast enough to trigger seizures in people with photosensitive epilepsy. Warn an audience
 > before you use them.
 
-**save** writes the scene to a `.js` file (`Ctrl+S`) and **open** reads one back. The file is
-the code and nothing else, so it opens with syntax highlighting in any editor and diffs line by
-line. Keep each show in a file: a scene that lives only in this browser cannot be carried to the
-laptop going to the gig, kept in git, or backed up.
+To keep a show in a file, open **share**, press **copy the code instead** and paste it into a
+`.js` file. The code is the whole scene, so the file opens with syntax highlighting in any
+editor and diffs line by line; to load it, paste it back. A scene that lives only in this
+browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
 
-Anything that replaces the whole buffer (open, share link, example) arrives stopped and
-waits for `Ctrl+Enter`. It asks first if the current scene has changes you have not saved to a
-file.
+A share link or an example arrives stopped and waits for `Ctrl+Enter`. It asks before it
+replaces a scene you have edited, and undo brings the old one back until you reload.
 
 ### Share links
 
-**share** copies a URL of the form `<wherever gobo is served>/#s1=<the whole scene>`. The scene
+**share** copies a URL of the form `https://gobolive.cc/#s1=<the whole scene>`. From the desktop
+app, `npm start` or another address on your own network, the link still points at gobolive.cc,
+since nobody else can open yours; a copy hosted at a public address links to itself. The scene
 is in the link: JSON, deflated with the browser's own `CompressionStream`, then base64url-encoded
 into the fragment. If the clipboard is unavailable (an insecure context, or a browser that
 refuses), the link is shown in a dialog to copy by hand. There is no server, so a link cannot
@@ -469,7 +474,8 @@ changes. Nobody can release a closed-source version of it.
 
 The licence is partly a choice and partly required: the app bundles
 [@strudel/core](https://strudel.cc), which is AGPL, so the distributed app has
-to be AGPL too.
+to be AGPL too. The app lists every package it ships, with its licence, under **about** in the
+docs panel.
 
 The connector under [`packages/bridge`](packages/bridge) is MIT. It contains
 no AGPL code and depends only on `ws`, so other lighting projects can reuse it

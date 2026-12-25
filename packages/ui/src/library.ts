@@ -36,6 +36,7 @@ import {
   findFixtureDef,
   type FixtureDef,
 } from '@gobo/core';
+import { ask } from './ask.js';
 import { getPublicFixtures } from './public-fixtures.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { HELP_ENTRIES } from './help-data.js';
@@ -185,10 +186,10 @@ export function mountLibraryPanel(opts: {
     switch (action) {
       case 'patch':     togglePatchForm(id, btn); break;
       case 'save':      handleSave(id);         break;
-      case 'delete':    handleDelete(id);       break;
+      case 'delete':    void handleDelete(id);  break;
       case 'export':    handleExport(id);       break;
       case 'import':    openFilePicker();       break;
-      case 'share':     handleShare(id);        break;
+      case 'share':     void handleShare(id);   break;
     }
   });
 
@@ -316,13 +317,18 @@ export function mountLibraryPanel(opts: {
       flashBanner(`No fixture named "${id}" in this session.`, 'error');
       return;
     }
-    saveToLibrary(id, def);
-    flashBanner(`Saved "${id}" to library.`);
+    if (saveToLibrary(id, def)) flashBanner(`Saved "${id}" to library.`);
+    else flashBanner(`"${id}" was not saved: this browser is not storing anything for this site.`, 'error');
     refresh();
   }
 
-  function handleDelete(id: string): void {
-    if (!confirm(`Remove "${id}" from your library? Running code is not affected.`)) return;
+  async function handleDelete(id: string): Promise<void> {
+    if (!await ask({
+      title: `Remove "${id}" from your library?`,
+      body: 'This cannot be undone. Running code is not affected.',
+      yes: 'remove it',
+      no: 'keep it',
+    })) return;
     removeFromLibrary(id);
     flashBanner(`Removed "${id}" from library.`);
     refresh();
@@ -362,17 +368,19 @@ export function mountLibraryPanel(opts: {
    * user on a "create new file in fork" page with everything filled in.
    * They click "propose change" and the PR is open.
    */
-  function handleShare(id: string): void {
+  async function handleShare(id: string): Promise<void> {
     const def = findDef(id);
     if (!def) return;
     const body = toExportString(id, def);
 
-    const confirmed = confirm(
-      `Propose "${id}" for the public library?\n\n` +
-      `A new tab will open on GitHub with the fixture pre-filled into fixtures/${id}.json. ` +
-      `Click "Propose change" there; GitHub forks the repo for you and opens a pull request. ` +
-      `Once it is reviewed and merged, the fixture ships to everyone using gobo.`,
-    );
+    const confirmed = await ask({
+      title: `Propose "${id}" for the public library?`,
+      body: `A new tab opens on GitHub with the fixture filled into fixtures/${id}.json. `
+        + 'Click "Propose change" there; GitHub forks the repo for you and opens a pull request. '
+        + 'Once it is reviewed and merged, the fixture ships to everyone using gobo.',
+      yes: 'open github',
+      no: 'not now',
+    });
     if (!confirmed) return;
 
     const url =
@@ -403,8 +411,13 @@ export function mountLibraryPanel(opts: {
       flashBanner(`Registration failed: ${(err as Error).message}`, 'error');
       return;
     }
-    saveToLibrary(parsed.id, parsed.def);
-    flashBanner(`Imported "${parsed.id}".`);
+    if (saveToLibrary(parsed.id, parsed.def)) flashBanner(`Imported "${parsed.id}".`);
+    else {
+      flashBanner(
+        `"${parsed.id}" works until you reload, but was not saved: this browser is not storing anything for this site.`,
+        'error',
+      );
+    }
     refresh();
   }
 
@@ -413,7 +426,7 @@ export function mountLibraryPanel(opts: {
   function channelSummary(def: FixtureDef): string {
     const pieces: string[] = [];
     const manufacturer = def.manufacturer && def.manufacturer !== 'Generic' ? `${def.manufacturer} · ` : '';
-    pieces.push(`${manufacturer}${def.channelCount} channels`);
+    pieces.push(`${manufacturer}${def.channelCount} channel${def.channelCount === 1 ? '' : 's'}`);
     const stripChs = def.channels.filter((c) => c.type === 'strip');
     for (const sc of stripChs) {
       const layout = sc.pixelLayout ?? 'rgb';

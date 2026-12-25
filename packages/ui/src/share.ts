@@ -13,8 +13,8 @@
  * base64 adds about a third back, so a 2 kB scene lands near 900 characters
  * of link. Browsers handle very long URLs, but chat clients, QR codes, mail
  * gateways and some proxies start truncating somewhere around 2 kB. A scene
- * past MAX_JSON_BYTES is refused by the decoder (see that constant). Use
- * Save to file for anything large.
+ * past MAX_JSON_BYTES is refused by the decoder (see that constant). Send the
+ * code as text for anything large.
  *
  * SECURITY: this module decodes, it does not execute. Scene code runs
  * unsandboxed with full page privileges (see SECURITY.md and
@@ -181,13 +181,41 @@ async function inflateRaw(bytes: Bytes): Promise<Bytes | null> {
 
 // ─── encode ──────────────────────────────────────────────────────────────────
 
+/** The site a link points at when the page's own address means nothing to
+ *  anyone else. */
+export const HOSTED_URL = 'https://gobolive.cc/';
+
+/**
+ * Whether a host name only works on this computer or this network.
+ *
+ * The desktop app and npm start serve the page from localhost, and --lan from
+ * an address on the local network. 2.x.x.x is on the list because it is the
+ * range Art-Net rigs are set up on, whoever owns it on the internet.
+ */
+export function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === '') return true;                       // file:
+  if (h.includes(':')) return /^(::1$|f[cd]|fe[89ab])/.test(h);
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    const [a, b] = h.split('.').map(Number);
+    return a === 0 || a === 2 || a === 10 || a === 127
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168);
+  }
+  // A name with no dot in it is a machine on this network.
+  return !h.includes('.') || /\.(localhost|local|lan|internal|home\.arpa)$/.test(h);
+}
+
 /**
  * Build an absolute, self-contained share URL for a scene.
  *
  * The URL is derived from the current location, so it carries whatever base
- * path the app is served under. That covers GitHub Pages at `/gobo/` and a
- * localhost dev server alike, with no configured origin to get wrong. Any
- * existing hash is replaced, never appended to.
+ * path the app is served under, and a copy hosted elsewhere shares its own
+ * address. On this computer or a private network the page's address would open
+ * nothing at the other end, so the link goes to the hosted site. Any existing
+ * hash is replaced, never appended to.
  */
 export async function encodeShareLink(code: string): Promise<string> {
   const json = JSON.stringify({ code });
@@ -197,7 +225,8 @@ export async function encodeShareLink(code: string): Promise<string> {
   const version = compressed ? VERSION_DEFLATE : VERSION_PLAIN;
   const payload = bytesToBase64Url(compressed ?? bytes);
 
-  const url = new URL(globalThis.location.href);
+  const here = new URL(globalThis.location.href);
+  const url = isPrivateHost(here.hostname) ? new URL(HOSTED_URL) : here;
   url.hash = `${version}=${payload}`;
   return url.toString();
 }
@@ -275,6 +304,33 @@ export function hasSharePayload(): boolean {
   return new RegExp(`^#(${VERSION_DEFLATE}|${VERSION_PLAIN})=.`).test(hash);
 }
 
+// ─── the page's own copy ─────────────────────────────────────────────────────
+//
+// The app writes the running scene into the address bar as well, so a hash at
+// load is either somebody's link or this tab's own last run. The two are told
+// apart by a mark in history.state: it survives a reload and a restored tab,
+// and is absent from an address that was typed, pasted or bookmarked.
+
+const OWN_MARK = 'goboOwnScene';
+
+function stateWithout(state: unknown): Record<string, unknown> | null {
+  if (state === null || typeof state !== 'object') return null;
+  const { [OWN_MARK]: _mark, ...rest } = state as Record<string, unknown>;
+  return Object.keys(rest).length > 0 ? rest : null;
+}
+
+/** Put a scene's hash in the address bar, marked as this tab's own. */
+export function writeOwnHash(hash: string): void {
+  const hist = globalThis.history;
+  hist.replaceState({ ...stateWithout(hist.state), [OWN_MARK]: true }, '', hash);
+}
+
+/** Whether the hash in the address bar is one this tab wrote. */
+export function isOwnHash(): boolean {
+  const state = globalThis.history?.state as Record<string, unknown> | null | undefined;
+  return state?.[OWN_MARK] === true;
+}
+
 // ─── cleanup ─────────────────────────────────────────────────────────────────
 
 /**
@@ -295,7 +351,7 @@ export function clearShareFromLocation(): void {
   try {
     // pathname + search, with the hash omitted. Passing '' or '#'
     // would keep a bare '#' hanging off the URL in some browsers.
-    hist.replaceState(hist.state, '', `${loc.pathname}${loc.search}`);
+    hist.replaceState(stateWithout(hist.state), '', `${loc.pathname}${loc.search}`);
   } catch {
     // Some embedded/sandboxed contexts refuse replaceState for a URL they
     // consider cross-origin. Cosmetic only: the scene is already loaded.

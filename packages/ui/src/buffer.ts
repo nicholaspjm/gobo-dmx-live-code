@@ -2,7 +2,7 @@
  * The working buffer: one editor document, autosaved to the browser.
  *
  * gobo behaves like a text editor: one document open, saved to
- * localStorage on every keystroke so a crash costs nothing. The durable
+ * localStorage as you type so a crash costs nothing. The durable
  * copy is the text itself, copied to the clipboard or carried whole in a
  * share link (share.ts). A browser key cannot be backed up.
  *
@@ -17,10 +17,13 @@
 
 import { EXAMPLES } from './examples.js';
 
-const BUFFER_KEY = 'gobo-buffer-v1';
+export const BUFFER_KEY = 'gobo-buffer-v1';
 /** Snapshot of the buffer at the last moment it was known to be safe to
  *  discard. See isUnsavedSinceFileSave(). */
 const FILE_REF_KEY = 'gobo-buffer-file-ref-v1';
+/** The id of the bundled scene somebody last opened on purpose. See
+ *  isStaleSeed(). */
+const CHOSEN_KEY = 'gobo-buffer-chosen-v1';
 const LEGACY_NOTICE_KEY = 'gobo-legacy-notice-dismissed-v1';
 
 // ─── Storage helpers ─────────────────────────────────────────────────────────
@@ -36,15 +39,18 @@ function readKey(key: string): string | null {
   }
 }
 
-/** Write a key, swallowing failures. Called on every keystroke, so a full
- *  quota or private-browsing mode must degrade to "this session is
- *  in-memory only" instead of throwing into the editor's change handler. */
-function writeKey(key: string, value: string): void {
+/** Write a key, reporting failure instead of throwing. Called while someone
+ *  types, so a full quota or private-browsing mode must degrade to "this
+ *  session is in-memory only" and not throw into the editor's change
+ *  handler. False when the browser refused. */
+function writeKey(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    // Quota exhausted or storage disabled. Carry on: the buffer still
-    // lives in the editor, and Save to file still works.
+    // Quota exhausted or storage disabled. The scene still lives in the
+    // editor, and a share link still carries it.
+    return false;
   }
 }
 
@@ -78,13 +84,13 @@ export function loadBuffer(): { code: string } {
  * changed, however slightly, stops matching and is left alone; so is anything
  * they wrote themselves, which was never going to equal a bundled scene.
  *
- * The cost of the rule is that someone who deliberately loaded an older demo
- * and left it sitting there gets moved to the opening example once. They lose
- * nothing: it is bundled content, still one click away in the docs panel.
+ * A bundled scene somebody opened on purpose is theirs to come back to, from
+ * a short link most of all, so the id saveExample() recorded is left alone.
  */
 function isStaleSeed(code: string): boolean {
   if (code === EXAMPLES[0].code) return false;   // already current
-  return EXAMPLES.some((ex) => ex.code === code);
+  const chosen = readKey(CHOSEN_KEY);
+  return EXAMPLES.some((ex) => ex.code === code && ex.id !== chosen);
 }
 
 /** Write the opening example into the buffer and return it. */
@@ -99,14 +105,25 @@ function seedBuffer(): { code: string } {
 }
 
 /**
- * Persist the buffer. Called from the editor's change handler on every
- * edit, so it does the minimum: one write. No debounce or dirty-check,
- * because an extra localStorage write is cheaper than a lost set, and
- * skipping writes based on a cached value would let a second tab's write
- * win.
+ * Persist the buffer. One write, with no check against what is stored: when
+ * to write, and which tab may, is buffer-saver.ts. False when the browser
+ * refused.
  */
-export function saveBuffer(code: string): void {
-  writeKey(BUFFER_KEY, code);
+export function saveBuffer(code: string): boolean {
+  return writeKey(BUFFER_KEY, code);
+}
+
+/**
+ * Persist a bundled scene that was opened on purpose.
+ *
+ * It is also the reference point: untouched example text is not the user's
+ * work, so whatever replaces it next has nothing to ask about, on this visit
+ * or after a refresh.
+ */
+export function saveExample(id: string, code: string): boolean {
+  writeKey(CHOSEN_KEY, id);
+  writeKey(FILE_REF_KEY, code);
+  return saveBuffer(code);
 }
 
 /**

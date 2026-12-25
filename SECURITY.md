@@ -8,7 +8,8 @@ send me is about a real bug rather than a documented design choice.
 
 | version | supported |
 |---------|-----------|
-| 0.5.x   | yes; fixes land on the latest release only |
+| latest release | yes; fixes land here only |
+| 0.5.0 and later | update to the latest release |
 | < 0.5   | no. Connectors before 0.5.0 accept connections from any website and any machine on the network; replace yours |
 
 There are no long-term or maintenance branches. If you're running something older than the

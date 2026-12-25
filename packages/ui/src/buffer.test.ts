@@ -24,6 +24,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   loadBuffer,
   saveBuffer,
+  saveExample,
   isUnsavedSinceFileSave,
   markSavedToFile,
   listLegacyScenes,
@@ -163,6 +164,33 @@ describe('stale seeds', () => {
   });
 });
 
+// ─── a bundled scene opened on purpose ───────────────────────────────────────
+
+describe('a chosen example', () => {
+  const showcase = EXAMPLES[EXAMPLES.length - 1];
+
+  it('is still there after a refresh', () => {
+    loadBuffer();
+    saveExample(showcase.id, showcase.code);
+    expect(loadBuffer().code).toBe(showcase.code);
+    expect(loadBuffer().code).toBe(showcase.code);
+  });
+
+  it('is nobody\'s unsaved work until it is edited', () => {
+    saveBuffer('my scene');
+    saveExample(showcase.id, showcase.code);
+    expect(isUnsavedSinceFileSave()).toBe(false);
+    saveBuffer(`${showcase.code}\nwash.dim(1)`);
+    expect(isUnsavedSinceFileSave()).toBe(true);
+  });
+
+  it('does not shelter a different bundled scene', () => {
+    saveExample(showcase.id, showcase.code);
+    saveBuffer(EXAMPLES[1].code);
+    expect(loadBuffer().code).toBe(EXAMPLES[0].code);
+  });
+});
+
 // ─── save / load ─────────────────────────────────────────────────────────────
 
 describe('save and load', () => {
@@ -184,6 +212,8 @@ describe('save and load', () => {
   it('does not throw when the quota is full', () => {
     store.failWrites = true;
     expect(() => saveBuffer('anything')).not.toThrow();
+    expect(saveBuffer('anything')).toBe(false);
+    expect(saveExample('hello', 'anything')).toBe(false);
     expect(() => markSavedToFile()).not.toThrow();
   });
 });

@@ -201,8 +201,9 @@ function columnsOf(args: string[]): number | null {
 /** `12 channels from 1 to 12`, or the vaguer form when the address is an
  *  expression rather than a literal. */
 function channelSpan(start: number | null, count: number): string {
-  if (start === null) return `${count} channels`;
-  return `${count} channels · ${start} to ${start + count - 1}`;
+  const channels = `${count} channel${count === 1 ? '' : 's'}`;
+  if (start === null) return channels;
+  return count === 1 ? `channel ${start}` : `${channels} · ${start} to ${start + count - 1}`;
 }
 
 /** Grid suffix for a strip that declared its columns. */
@@ -424,18 +425,22 @@ export function describeLight(decl: LightDecl, lights: readonly LightDecl[] = []
  *
  * The sim is handed addresses, not names. Without this, a rig of four pars
  * reads "dim-rgbw" four times over while the code says wash, key and back.
- * Only a declaration whose address is written as plain numbers can be
- * matched; a light made in a loop keeps its kind as its label. When two
- * declarations share an address, neither name is used.
+ * The address has to be a plain number, or a name given one by a const at the
+ * top of the scene, `const U1 = 1`; a light made in a loop keeps its kind as
+ * its label. When two declarations share an address, neither name is used.
  */
 export function lightNamesByAddress(doc: string): Map<string, string> {
   const out = new Map<string, string>();
   const clashed = new Set<string>();
+  const numbers = new Map(
+    [...doc.matchAll(/^const[ \t]+([\w$]+)[ \t]*=[ \t]*(\d+)[ \t]*;?[ \t]*(?:\/\/.*)?$/gm)]
+      .map((m) => [m[1], Number(m[2])]),
+  );
+  const read = (arg = ''): number | null => (/^\d+$/.test(arg) ? Number(arg) : numbers.get(arg) ?? null);
   for (const d of findLights(doc)) {
     if (d.kind === 'group' || d.kind === 'screen') continue;
-    const start = /^\d+$/.test(d.args[0] ?? '') ? Number(d.args[0]) : null;
-    const uniArg = d.args[2];
-    const universe = uniArg === undefined ? 0 : /^\d+$/.test(uniArg) ? Number(uniArg) : null;
+    const start = read(d.args[0]);
+    const universe = d.args[2] === undefined ? 0 : read(d.args[2]);
     if (start === null || universe === null) continue;
     const key = `${universe}:${start}`;
     if (out.has(key)) clashed.add(key);

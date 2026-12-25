@@ -8,7 +8,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { proseMatcher, isCodeName } from './docs.js';
+import { APP_VERSION } from '@gobo/core/connector-version';
+import { proseMatcher, isCodeName, docsTarget, DOCS } from './docs.js';
 
 /** Does the query match this text as prose? */
 function hits(q: string, text: string): boolean {
@@ -86,5 +87,38 @@ describe('proseMatcher', () => {
     // A query is typed, not authored, so "c++" must not compile as a quantifier.
     expect(() => proseMatcher('c++')).not.toThrow();
     expect(hits('a+b', 'a+b in the text')).toBe(true);
+  });
+});
+
+describe('docsTarget', () => {
+  it('opens a tab by its name', () => {
+    expect(docsTarget('patterns')).toEqual({ tab: 'patterns' });
+    expect(docsTarget('Fixtures')).toEqual({ tab: 'fixtures' });
+  });
+
+  it('opens the tab that holds a section', () => {
+    expect(docsTarget('about')).toEqual({ tab: 'welcome', section: 'about' });
+  });
+
+  it('looks anything else up', () => {
+    expect(docsTarget('fadeOut')).toEqual({ search: 'fadeOut' });
+  });
+});
+
+describe('the about section', () => {
+  const about = DOCS.find((s) => s.title === 'about');
+
+  it('gives the version, the licence and the warranty', () => {
+    expect(about?.blurb).toContain(`gobo ${APP_VERSION} `);
+    expect(about?.blurb).toContain('GNU Affero General Public License, version 3 or later');
+    expect(about?.blurb).toContain('no warranty');
+    expect(about?.blurb).toContain('Strudel');
+  });
+
+  it('links to the source of the version that is running, and to the notices', () => {
+    const links = about?.entries.map((e) => e.href) ?? [];
+    expect(links).toContain(`https://github.com/nicholaspjm/gobo-dmx-live-code/tree/v${APP_VERSION}`);
+    expect(links).toContain('/LICENSE.txt');
+    expect(links).toContain('/THIRD_PARTY_NOTICES.txt');
   });
 });
