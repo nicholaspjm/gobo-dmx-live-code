@@ -207,11 +207,11 @@ ch(7, 0.75)
 // Set tempo
 setBPM(140)
 
-// Sawtooth chase across 4 channels
-ch(1, saw)
-ch(2, saw.add(0.25))
-ch(3, saw.add(0.5))
-ch(4, saw.add(0.75))
+// A chase across 4 channels, each a quarter of a bar behind the last
+ch(1, '1 - - -'.fadeOut(2))
+ch(2, '- 1 - -'.fadeOut(2))
+ch(3, '- - 1 -'.fadeOut(2))
+ch(4, '- - - 1'.fadeOut(2))
 
 // Named fixture access
 fixture(1, 'rgb').red(sine)
@@ -232,13 +232,18 @@ A share link is the durable copy. **share** in the top bar copies a link carryin
 scene and shows you what it copied (details below). The same dialog can give you the code as
 plain text instead, for a scene too long to paste as a link.
 
-The five bundled demos live under the panel's **docs** tab, on its examples sub-tab: *start here*
-(the two lines a new browser opens on), *four pars and a strobe* (a small real rig), *language
-tour* (everything the language does), *four-colour bar demo* (one custom fixture end to end), and
-*showcase* (a full set for a 124 BPM track on moving bars, Atomics, pars and the page as a light,
-kept in `demos/showcase.js`). Loading one replaces the editor, and asks first. Each also has a
-short link of its own: `https://gobolive.cc/#example=showcase` opens the showcase, and the same
-works for `hello`, `small-rig`, `starter` and `four-color-bar`.
+The bundled scenes live under the panel's **docs** tab, on its examples sub-tab. Nine of them teach
+one idea each in a few lines: a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a
+pixel grid, moving heads, looks and cues, and a scene that needs no lights at all. After those come
+*four pars and a strobe* (a small real rig), *language tour* (most of the language in one file),
+*one custom fixture*, *a set that plays itself*, and *showcase* (a set to perform against a 124 BPM
+track). Most are files in `demos/`. Loading one replaces the editor, and asks first. Each has a
+short link of its own, such as `https://gobolive.cc/#example=light-show`; the last word is the
+scene's id in `packages/ui/src/examples.ts`.
+
+> **Some scenes flash.** The showcase, the drop in the self-playing set and any strobe pattern can
+> flash fast enough to trigger seizures in people with photosensitive epilepsy. Warn an audience
+> before you use them.
 
 **save** writes the scene to a `.js` file (`Ctrl+S`) and **open** reads one back. The file is
 the code and nothing else, so it opens with syntax highlighting in any editor and diffs line by
@@ -380,7 +385,7 @@ Set the output from your code, at the top of the editor. Switching modes while r
 
 ```js
 usb()                      // USB DMX box on this computer, nothing installed
-// td('localhost', 9980)   // TouchDesigner WebSocket DAT, nothing installed
+// td('localhost', 9980)   // TouchDesigner Web Server DAT, nothing installed
 // artnet('2.0.0.100')     // Art-Net: node IP to unicast, or a broadcast address
 // sacn(1, 100)            // sACN E1.31: second arg is priority
 // osc('127.0.0.1', 9000)  // OSC: /gobo/<uni>/<ch> floats
@@ -399,7 +404,7 @@ override it at runtime.
 
 Two routes, and they differ in what has to be running:
 
-- `td('localhost', 9980)` sends straight from the page to a WebSocket DAT, with no connector
+- `td('localhost', 9980)` sends straight from the page to a Web Server DAT, with no connector
   involved. TD then puts Art-Net on the network itself. This one works from the hosted site with
   nothing installed, as long as TD is open on the same machine.
 - `osc('127.0.0.1', 9000)` feeds an OSC In CHOP, one channel per driven DMX address. OSC is

@@ -23,7 +23,7 @@
         "offset": 2,
         "name": "pixels",
         "type": "strip",
-        "description": "48 RGB pixels as a 12 x 4 grid, channels 3 to 146. Wired rows-first from the bottom right, running right to left then upward, which origin 'bottom-right' corrects so pixelXY(0, 0) is the top left of the picture. Use .pixelXY(x, y, r, g, b), .row(y, …), .column(x, …) or .eachXY(fn).",
+        "description": "48 RGB pixels as a 12 x 4 grid, channels 3 to 146. Wired rows-first from the bottom right, running right to left then upward, which origin 'bottom-right' corrects so pixelXY(0, 0) is the top left of the picture. Use .pixelXY(x, y, r, g, b), .row(y, …), .column(x, …) or .eachXY(pattern).",
         "pixelCount": 48,
         "pixelLayout": "rgb",
         "columns": 12,
@@ -33,7 +33,7 @@
         "offset": 146,
         "name": "strip",
         "type": "strip",
-        "description": "White strobe strip, 8 segments at one intensity channel each, channels 147 to 154. Segment order is reversed relative to the picture, which origin 'top-right' corrects. Use .fill(v), .pixel(i, v) or .each(fn).",
+        "description": "White strobe strip, 8 segments at one intensity channel each, channels 147 to 154. Segment order is reversed relative to the picture, which origin 'top-right' corrects. Use .fill(v), .pixel(i, v) or .each(pattern).",
         "pixelCount": 8,
         "pixelLayout": "mono",
         "origin": "top-right"

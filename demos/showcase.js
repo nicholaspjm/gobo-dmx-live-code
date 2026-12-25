@@ -21,6 +21,8 @@
 // prefer picking sections with keys? the looks at the bottom do the same set
 // as alt+1 to alt+7: mute the four layers and unmute the cue line there.
 
+// this scene strobes in the build and the lift: warn your audience
+
 setBPM(124)
 
 // ── patch · addresses from the DMX patch sheet ──────────────────────────────
@@ -99,13 +101,15 @@ $: {
   // pars.temp(3200)
   // pars.each(sine.slow(8).range(0.1, 0.5), 8)                   // intro: a slow wave through the pars
   // pars.color(cyan)
-  // pars.dim('1*4'.fast('<1 1 2 2 4 4 8 8>').settle(0.25))       // build: flashes doubling every two bars
+  // pars.dim('1*4'.fast('<1 1 2 2 4 4 8 8>').clip(0.5))          // build: flashes doubling every two bars
   // pars.color(hot)
-  // pars.dim('1 - 1 -  1 - 1 1'.fadeOut(1).roll())               // drop  · move: .fast(2) on the second eight
+  // pars.dim('1 - 1 -  1 - 1 1'.settle(0.45).roll())             // drop  · move: .fast(2) on the second eight
   // pars.color(blue)
-  // pars.dim(sine.slow(4).range(0.2, 0.8).fan(0.6))              // breakdown: brightest in the middle
+  // pars.dim(sine.slow(4).range(0.2, 0.8).fan(0.6))              // breakdown: brighter along the rig
   // pars.color('<0 1 2 3>'.palette(warm))
   // pars.dim('1(5,8)'.fadeOut(0.5))                              // lift: a palette step every bar
+  // pars.temp(3200)
+  // pars.each(sine.slow(8).range(0, 0.5), 8)                     // outro: one slow wave, warm again
 }
 
 // ── layer 3 · the moving bars ───────────────────────────────────────────────
@@ -125,6 +129,8 @@ _$: {
   // bars.dim('1 0 1 1'.jux(rev))                                // lift, in place of bars.dim(1): the bars answer each other
   // bars.set('direction', 0.5)
   // bars.set('speed', 0)                                        // breakdown: centred and still
+  // barPix.temp(2700)
+  // barPix.each(saw.slow(8).range(0, 0.3), 8)                   // outro: a warm glow, with the two lines above
 }
 
 // ── layer 4 · the Atomics ───────────────────────────────────────────────────
@@ -173,7 +179,7 @@ build: {
   page.color(white)
   page.each('- - 1 -'.settle(0.25).fast('<1 2 4 8>'))
   pars.color(cyan)
-  pars.dim('1*4'.fast('<1 1 2 2 4 4 8 8>').settle(0.25))
+  pars.dim('1*4'.fast('<1 1 2 2 4 4 8 8>').clip(0.5))
   bars.dim(1)
   barPix.color(white)
   barPix.each(saw.fast('<1 1 2 2 4 4 8 8>'), 1)
@@ -185,7 +191,7 @@ drop: {
   page.color(hot)
   page.each('1 - - -'.fadeOut(2))
   pars.color(hot)
-  pars.dim('1 - 1 -  1 - 1 1'.fadeOut(1))
+  pars.dim('1 - 1 -  1 - 1 1'.settle(0.45))
   bars.dim(1)
   barPix.color(hot)
   barPix.each('1 - - -'.fadeOut(2), 2)
