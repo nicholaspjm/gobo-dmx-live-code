@@ -39,6 +39,8 @@ interface SerialPortLike {
 interface SerialLike {
   requestPort(options?: unknown): Promise<SerialPortLike>;
   getPorts(): Promise<SerialPortLike[]>;
+  /** Fires 'connect' and 'disconnect' with the port as the event's target. */
+  addEventListener?(type: 'connect' | 'disconnect', fn: (e: { target: unknown }) => void): void;
 }
 
 function serialApi(): SerialLike | null {
@@ -86,6 +88,18 @@ let _writing = false;
 let _dropped = 0;
 /** The newest frame that arrived while a write was in flight, or null. */
 let _pending: Uint8Array | null = null;
+/** The last frame meant for the interface, sent again when it is plugged back in. */
+let _last: Uint8Array | null = null;
+/** See isUsbLost(). */
+let _lost = false;
+/** False once the operator disconnects, so plugging in does not undo that. */
+let _wanted = true;
+/** The port being shut. Opening one waits for it, since it can be the same port. */
+let _closing: Promise<void> = Promise.resolve();
+
+/** Longest wait for each step of closing a port. */
+const CLOSE_STEP_MS = 300;
+const REOPEN_RETRY_MS = 1000;
 
 export function onUsbStatusChange(fn: (connected: boolean) => void): void {
   _onStatusChange.add(fn);
@@ -101,6 +115,16 @@ export function getUsbDroppedFrames(): number {
 }
 
 /**
+ * Whether the interface went away without anybody asking for that.
+ *
+ * True from the unplug until it is back, or until the operator connects or
+ * disconnects one by hand.
+ */
+export function isUsbLost(): boolean {
+  return _lost;
+}
+
+/**
  * Ask the user to choose a USB DMX interface, then open it.
  *
  * Must be called from a user gesture: browsers refuse requestPort() otherwise,
@@ -111,57 +135,129 @@ export async function connectUsbDmx(): Promise<void> {
   if (!serial) {
     throw new Error('This browser has no WebSerial. Chrome or Edge support it; Firefox and Safari do not.');
   }
-  await disconnectUsbDmx();
-
+  // Chosen before the old one is let go, so closing the chooser changes nothing.
   const port = await serial.requestPort();
-  await port.open({ baudRate: BAUD });
-  if (!port.writable) throw new Error('The serial port opened but is not writable.');
-
-  _port = port;
-  _writer = port.writable.getWriter();
-  _connected = true;
-  _dropped = 0;
-  for (const fn of _onStatusChange) fn(true);
+  await disconnectUsbDmx();
+  if (!await openPort(port)) throw new Error('The serial port opened but is not writable.');
 }
 
-/** Reopen a port the user has already granted, with no prompt. */
-export async function reconnectUsbDmx(): Promise<boolean> {
+/**
+ * Reopen a port the user has already granted, with no prompt.
+ *
+ * `preferred` is the one that has just been plugged in. Without it the first
+ * granted port is used, which can be the wrong one of two.
+ */
+export async function reconnectUsbDmx(preferred?: unknown): Promise<boolean> {
   const serial = serialApi();
   if (!serial) return false;
+  await _closing;
+  if (_connected) return true;
   try {
-    const [port] = await serial.getPorts();
-    if (!port) return false;
-    await port.open({ baudRate: BAUD });
-    if (!port.writable) return false;
-    _port = port;
-    _writer = port.writable.getWriter();
-    _connected = true;
-    for (const fn of _onStatusChange) fn(true);
-    return true;
+    const ports = await serial.getPorts();
+    const port = ports.find((p) => p === preferred) ?? ports[0];
+    return port ? await openPort(port) : false;
   } catch {
     return false;
   }
 }
 
+async function openPort(port: SerialPortLike): Promise<boolean> {
+  await port.open({ baudRate: BAUD });
+  if (!port.writable) return false;
+  const wasLost = _lost;
+  _port = port;
+  _writer = port.writable.getWriter();
+  _connected = true;
+  _lost = false;
+  _wanted = true;
+  _dropped = 0;
+  // A box that has been unplugged comes back dark. A running scene sends its
+  // next frame in a moment; a rig stopped on a held look would stay dark, and
+  // one blacked out during the outage has to be told.
+  if (wasLost && _last) writeFrame(_last);
+  for (const fn of _onStatusChange) fn(true);
+  return true;
+}
+
+/**
+ * Follow the interface being unplugged and plugged back in.
+ *
+ * The browser reports both for a port the page has been granted, so plugging
+ * the box back in restores output with no click. An interface that was
+ * disconnected from the panel stays disconnected.
+ */
+export function watchUsbPorts(): void {
+  const serial = serialApi();
+  serial?.addEventListener?.('disconnect', (e) => {
+    if (_port !== null && e.target === _port) void closePort(true);
+  });
+  serial?.addEventListener?.('connect', (e) => {
+    if (_connected || !_wanted) return;
+    void reconnectUsbDmx(e.target).then((ok) => {
+      // The system can still be setting the device up when the event arrives.
+      if (!ok) setTimeout(() => { if (_wanted) void reconnectUsbDmx(e.target); }, REOPEN_RETRY_MS);
+    });
+  });
+}
+
+/**
+ * Let go of the interface on purpose.
+ *
+ * It is sent a dark frame first. An Enttec Pro goes on transmitting the last
+ * frame it was given, so closing the port on a lit one would leave the rig lit
+ * with nothing connected that could change it.
+ */
 export async function disconnectUsbDmx(): Promise<void> {
-  if (_writer) {
-    try { await _writer.close(); } catch { /* already closing */ }
-    try { _writer.releaseLock(); } catch { /* already released */ }
-    _writer = null;
-  }
-  if (_port) {
-    try { await _port.close(); } catch { /* already closed */ }
-    _port = null;
-  }
-  // Clear the in-flight flag. A write that was outstanding when the interface
-  // went away never settles, so without this the next connection is stuck:
-  // every send takes the "already writing" branch and the rig stays dark.
+  _wanted = false;
+  _lost = false;
+  _last = null;
+  await closePort(false);
+}
+
+/** `lost` when the interface has already gone, so there is nothing to darken. */
+async function closePort(lost: boolean): Promise<void> {
+  const port = _port;
+  const writer = _writer;
+  // Cleared before anything is awaited. A write that was outstanding when the
+  // interface went away may never settle, and waiting on it here would leave
+  // the page reading connected and refusing every later frame.
+  _port = null;
+  _writer = null;
   _writing = false;
-  // Nothing queued survives the port going away.
   _pending = null;
   if (_connected) {
     _connected = false;
+    _lost = lost;
+    _wanted = lost;
     for (const fn of _onStatusChange) fn(false);
+  }
+  if (port || writer) _closing = shutPort(port, writer, lost);
+  await _closing;
+}
+
+async function shutPort(
+  port: SerialPortLike | null,
+  writer: WritableStreamDefaultWriter<Uint8Array> | null,
+  lost: boolean,
+): Promise<void> {
+  if (writer) {
+    if (!lost) await settled(() => writer.write(buildEnttecFrame(new Uint8Array(512))));
+    await settled(() => writer.close());
+    try { writer.releaseLock(); } catch { /* already released */ }
+  }
+  if (port) await settled(() => port.close());
+}
+
+/** Wait for a step of closing the port, but not for ever, and whatever it does. */
+async function settled(step: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const giveUp = new Promise<void>((resolve) => { timer = setTimeout(resolve, CLOSE_STEP_MS); });
+  try {
+    await Promise.race([step(), giveUp]);
+  } catch {
+    // Already closed, or the device is gone.
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -187,11 +283,13 @@ export function buildEnttecFrame(channels: Uint8Array): Uint8Array {
  * sent. Anything on another universe is a network output's job.
  */
 export function sendUsbDmx(channels: Uint8Array): void {
-  if (!_connected || !_writer) return;
+  if (!_lost && (!_connected || !_writer)) return;
   // Built now because the argument is the live universe buffer and keeps
   // changing. buildEnttecFrame copies, so this is a snapshot of what the caller
   // meant to send.
   const frame = buildEnttecFrame(channels);
+  _last = frame;
+  if (!_connected) return;
   if (_writing) {
     // Held for sending after the current write. DMX is state, so only the
     // newest frame matters, but it must go out. Losing an ordinary frame is
@@ -210,18 +308,22 @@ export function sendUsbDmx(channels: Uint8Array): void {
 
 /** Write one built frame, then whatever arrived while it was in flight. */
 function writeFrame(frame: Uint8Array): void {
-  if (!_writer) return;
+  const writer = _writer;
+  if (!writer) return;
   _writing = true;
-  _writer.write(frame)
+  writer.write(frame)
     .catch(() => {
       // The interface was unplugged, or the port errored. Drop the connection
       // so later ticks do not throw.
-      void disconnectUsbDmx();
+      if (_writer === writer) void closePort(true);
     })
     .finally(() => {
+      // A write left over from a port that has since been closed says nothing
+      // about the one open now.
+      if (_writer !== writer) return;
       _writing = false;
       const next = _pending;
       _pending = null;
-      if (next && _connected && _writer) writeFrame(next);
+      if (next) writeFrame(next);
     });
 }

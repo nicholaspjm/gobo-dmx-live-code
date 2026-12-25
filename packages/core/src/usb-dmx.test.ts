@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   buildEnttecFrame,
   isUsbDmxSupported,
@@ -7,6 +7,9 @@ import {
   isUsbConnected,
   sendUsbDmx,
   getUsbDroppedFrames,
+  isUsbLost,
+  reconnectUsbDmx,
+  watchUsbPorts,
 } from './usb-dmx.js';
 
 /**
@@ -214,3 +217,167 @@ describe('reconnecting after a drop', () => {
     expect(fresh.written).toHaveLength(1);
   });
 });
+
+/** A box that can be unplugged, on a port that behaves like a browser's. */
+class FakeBox {
+  written: number[] = [];
+  opened = 0;
+  gone = false;
+  hang = false;
+  writable: WritableStream<Uint8Array> | null = null;
+  async open(): Promise<void> {
+    if (this.gone) throw new Error('device gone');
+    if (this.writable) throw new Error('already open');
+    this.opened++;
+    this.writable = new WritableStream<Uint8Array>({
+      write: (bytes) => {
+        if (this.hang) return new Promise(() => {});
+        if (this.gone) throw new Error('device gone');
+        this.written.push(bytes[5]);
+        return undefined;
+      },
+    });
+  }
+  async close(): Promise<void> {
+    if (this.writable?.locked) throw new Error('locked');
+    this.writable = null;
+  }
+}
+
+function plugIn(...ports: FakeBox[]) {
+  const on: Record<string, (e: { target: unknown }) => void> = {};
+  (globalThis as unknown as { navigator: unknown }).navigator = {
+    serial: {
+      requestPort: async () => ports[0],
+      getPorts: async () => ports,
+      addEventListener: (type: string, fn: (e: { target: unknown }) => void) => { on[type] = fn; },
+    },
+  };
+  watchUsbPorts();
+  return {
+    unplug(box: FakeBox) { box.gone = true; on.disconnect({ target: box }); },
+    replug(box: FakeBox) { box.gone = false; box.writable = null; on.connect({ target: box }); },
+  };
+}
+
+const level = (v: number): Uint8Array => new Uint8Array(512).fill(v);
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
+
+describe('letting go of the interface', () => {
+  it('leaves the rig dark when it is disconnected by hand', async () => {
+    const box = new FakeBox();
+    plugIn(box);
+    await connectUsbDmx();
+    sendUsbDmx(level(200));
+    await disconnectUsbDmx();
+    expect(box.written).toEqual([200, 0]);
+    expect(box.writable).toBeNull();
+    expect(isUsbLost()).toBe(false);
+  });
+
+  it('finishes even when a write never does', async () => {
+    const box = new FakeBox();
+    plugIn(box);
+    await connectUsbDmx();
+    box.hang = true;
+    sendUsbDmx(level(200));
+    const done = disconnectUsbDmx();
+    expect(isUsbConnected()).toBe(false);
+    await done;
+  });
+
+  it('keeps the interface in use when the chooser is closed without a choice', async () => {
+    const box = new FakeBox();
+    plugIn(box);
+    await connectUsbDmx();
+    (globalThis as unknown as { navigator: { serial: { requestPort: unknown } } }).navigator.serial.requestPort =
+      () => Promise.reject(new Error('No port selected'));
+    await expect(connectUsbDmx()).rejects.toThrow(/No port/);
+    expect(isUsbConnected()).toBe(true);
+  });
+});
+
+describe('unplugging and plugging back in', () => {
+  it('notices with no frame being sent, and picks up again with no click', async () => {
+    const box = new FakeBox();
+    const usb = plugIn(box);
+    await connectUsbDmx();
+    usb.unplug(box);
+    expect(isUsbConnected()).toBe(false);
+    expect(isUsbLost()).toBe(true);
+    await settle();
+    usb.replug(box);
+    await settle();
+    expect(isUsbConnected()).toBe(true);
+    expect(isUsbLost()).toBe(false);
+    sendUsbDmx(level(80));
+    await settle();
+    expect(box.written).toEqual([80]);
+  });
+
+  it('brings back the look a stopped rig was holding', async () => {
+    const box = new FakeBox();
+    const usb = plugIn(box);
+    await connectUsbDmx();
+    sendUsbDmx(level(80));
+    await settle();
+    usb.unplug(box); await settle();
+    usb.replug(box); await settle();
+    expect(box.written).toEqual([80, 80]);
+  });
+
+  it('comes back dark when stop was pressed while it was out', async () => {
+    const box = new FakeBox();
+    const usb = plugIn(box);
+    await connectUsbDmx();
+    sendUsbDmx(level(80));
+    await settle();
+    usb.unplug(box); await settle();
+    sendUsbDmx(level(0));
+    usb.replug(box); await settle();
+    expect(box.written).toEqual([80, 0]);
+  });
+
+  it('opens the box that was plugged in, not the first one ever granted', async () => {
+    const other = new FakeBox();
+    const box = new FakeBox();
+    other.gone = true;
+    const usb = plugIn(other, box);
+    usb.replug(box);
+    await settle();
+    expect(box.opened).toBe(0);              // disconnected by hand in beforeEach
+    await reconnectUsbDmx(box);
+    usb.unplug(box); await settle();
+    other.gone = false;
+    usb.replug(box); await settle();
+    expect([other.opened, box.opened]).toEqual([0, 2]);
+  });
+
+  it('leaves an interface alone that was disconnected by hand', async () => {
+    const box = new FakeBox();
+    const usb = plugIn(box);
+    await connectUsbDmx();
+    await disconnectUsbDmx();
+    usb.replug(box);
+    await settle();
+    expect(isUsbConnected()).toBe(false);
+  });
+
+  it('tries once more when the system is slow to bring the box up', async () => {
+    const box = new FakeBox();
+    const usb = plugIn(box);
+    await connectUsbDmx();
+    usb.unplug(box); await settle();
+    vi.useFakeTimers();
+    const open = box.open.bind(box);
+    box.open = () => Promise.reject(new Error('busy'));
+    usb.replug(box);
+    await vi.advanceTimersByTimeAsync(20);
+    box.open = open;
+    expect(isUsbConnected()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(isUsbConnected()).toBe(true);
+  });
+});
+
+afterEach(() => { vi.useRealTimers(); });
