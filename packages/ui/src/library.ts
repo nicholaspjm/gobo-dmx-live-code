@@ -471,7 +471,7 @@ export function mountLibraryPanel(opts: {
     // Every row, whatever its tier, can be patched into the scene.
     if (onPatch) {
       actions = `
-        <button type="button" class="lib-action lib-primary" data-lib-action="patch" data-lib-id="${idAttr}" title="Write fixture() lines for this light into the scene">add to rig</button>${actions}`;
+        <button type="button" class="lib-action lib-primary" data-lib-action="patch" data-lib-id="${idAttr}" title="Write fixture() lines for this light into the scene">add to scene</button>${actions}`;
     }
     const extraClass =
       tier === 'session' ? ' lib-row-unsaved' :

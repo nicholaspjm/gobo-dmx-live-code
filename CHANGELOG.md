@@ -116,6 +116,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   lights while they were open.
 - Muted text and errors in the default theme have more contrast.
 - Running the connector or building gobo from source needs Node 22.12 or later.
+- "add to rig" on the fixtures tab is **add to scene**, which is what it does. My
+  rig is the box above it.
+- `wash.color('red').dim(1)` says that each setting goes on its own line, and a
+  scene whose output drops out says it is not getting through.
 
 ### Removed
 

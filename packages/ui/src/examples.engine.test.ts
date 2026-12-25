@@ -413,6 +413,8 @@ describe('what the whole-project review found', () => {
 
   it('a change chained after a setter says to put it inside', () => {
     expect(errorOf("const w = fixture(1, 'dim')\nw.dim('1 0').fast(2)")).toContain("goes inside it, on the pattern: wash.dim('1 0'.fast(…))");
+    // Two settings on one line, which is how Strudel would have it.
+    expect(errorOf("const w = fixture(1, 'dim-rgb')\nw.color('red').dim(1)")).toContain('write .dim(…) on its own line');
   });
 
   it('arrange and polymeter take quoted patterns', () => {

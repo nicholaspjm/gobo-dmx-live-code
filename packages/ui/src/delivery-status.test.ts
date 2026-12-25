@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { DeliveryStatus, type Bar } from './delivery-status.js';
 
 const reached: Bar = { kind: 'ok', msg: '✓ running · art-net 2.0.0.100:6454' };
-const lost: Bar = { kind: 'error', msg: 'running, but artnet() was never reached.' };
+const lost: Bar = { kind: 'error', msg: 'running, but artnet() is not getting through.' };
 const evalError: Bar = { kind: 'error', msg: 'line 4: wsh is not defined' };
 
 describe('DeliveryStatus', () => {

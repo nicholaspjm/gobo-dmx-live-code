@@ -20,7 +20,7 @@ describe('the status line of a running scene', () => {
     const both = { td: { url: 'ws://localhost:9980', connected: true }, connector: artnet };
     expect(line(both).msg).toBe('✓ running · td() → ws://localhost:9980 + art-net 10.0.0.5:6454');
     const out = line({ ...both, connector: { ...artnet, delivered: false } });
-    expect(out).toEqual({ kind: 'error', msg: 'running, but artnet() was never reached. HINT' });
+    expect(out).toEqual({ kind: 'error', msg: 'running, but artnet() is not getting through. HINT' });
   });
 
   it('says so for as long as another scene is in the editor', () => {
@@ -32,7 +32,7 @@ describe('the status line of a running scene', () => {
     // An output that is not reached is the more urgent of the two.
     const lost = swapped({ connector: { ...artnet, delivered: false } });
     expect(lost.kind).toBe('error');
-    expect(lost.msg).toMatch(/^the last scene is running, but artnet\(\) was never reached/);
+    expect(lost.msg).toMatch(/^the last scene is running, but artnet\(\) is not getting through/);
   });
 
   it('turns red when the usb interface is unplugged', () => {

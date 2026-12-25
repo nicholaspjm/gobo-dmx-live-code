@@ -102,7 +102,7 @@ export function runningStatus(
   const out = describeLinks(links);
   if (out && !out.delivered) {
     const msg = out.short !== 'usb()'
-      ? `${running}, but ${out.short} was never reached. ${hint}`
+      ? `${running}, but ${out.short} is not getting through. ${hint}`
       : links.usb.lost
         ? `${running}, but the usb interface is unplugged. Plug it back in and it picks up where the scene is.`
         : `${running}, but the usb interface is disconnected. ${hint}`;

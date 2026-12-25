@@ -1,18 +1,20 @@
 # gobo → TouchDesigner
 
-Drive TouchDesigner from gobo patterns. Every DMX channel arrives as an OSC float in `[0, 1]`, one message per channel per frame.
+Drive TouchDesigner from gobo patterns. There are two ways in:
 
-[← back to README](../README.md)
+- **OSC**, through the connector. Every DMX channel arrives as a float in `[0, 1]`, one message
+  per channel per frame. TouchDesigner can be on another computer. This is the first half of the
+  page.
+- **[Direct mode](#direct-mode)**, `td()`, from the browser with nothing to install.
+  TouchDesigner has to be on the same computer.
 
----
-
-## Route
+## OSC route
 
 ```
 browser (gobo)   ──ws://localhost:3001──▶  connector  ──UDP OSC──▶  TouchDesigner
 ```
 
-The connector is the only piece that speaks UDP, so it has to be running. TouchDesigner never talks to the browser directly.
+OSC goes over UDP, which a web page is not allowed to send, so the connector has to be running.
 
 ## Setup
 

@@ -43,7 +43,7 @@ New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one lig
 - Opens with no internet in a browser that has opened it before
 - A share link that holds the whole scene, with no server involved
 - Fifteen bundled scenes, on the examples tab of the docs, from two lines to a full set on a real rig
-- Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to rig button on any of them writes the `fixture()` lines for as many as you own, at the next free address
+- Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to scene button on any of them writes the `fixture()` lines for as many as you own, at the next free address
 - The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, and says when a scene sends somewhere the rig cannot hear
 - Errors name their line and tint it, and a misspelt name gets a "did you mean"
 - One panel behind the ☰ button (docs, fixtures, log, outputs, settings), plus hover help and autocomplete in the editor

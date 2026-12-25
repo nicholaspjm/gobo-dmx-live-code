@@ -781,7 +781,7 @@ function mockConfig(): BridgeConfig {
  *
  * A scene that calls artnet() in a plain browser with nothing listening runs
  * clean and lights nothing. Otherwise the only sign is the status line
- * reporting some seconds later that the target "was never reached", which
+ * reporting some seconds later that the target "is not getting through", which
  * reads as a fault in the rig. So the run that asked for the output says why,
  * and points at the connector.
  *
@@ -1780,6 +1780,11 @@ export function methodHint(
   const chainedOff = /^Cannot read properties of undefined \(reading '([\w$]+)'\)$/.exec(message);
   if (chainedOff) {
     const name = chainedOff[1];
+    // wash.color('red').dim(1): two settings on one line.
+    if (lightMethodNames().has(name)) {
+      return `.${name}() has no light in front of it. A light takes one setting to a line, since .color() and the rest hand nothing back: `
+        + `write .${name}(…) on its own line, after the light's name. If there is only one here, check that name is spelt the way it was declared.`;
+    }
     if (!patternHas(name)) {
       return `${message}. What comes before .${name} is nothing: check that name is spelt the way it was declared, and that this light has it.`;
     }

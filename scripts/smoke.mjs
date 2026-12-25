@@ -244,14 +244,14 @@ async function throughEditor() {
   await press('Enter', 'Enter', 13, CTRL);
   await until(lit(1, 102), 'channel 1 at 102 again');
 
-  // Another scene over this one. It has been typed in, so the page asks.
+  // Another scene over this one. The one that was here goes to the recent list.
   await evaluate("location.hash = '#example=colours'");
-  await until(() => evaluate("document.getElementById('ask-dialog').open"), 'the page to ask before replacing the scene');
-  await evaluate("document.getElementById('ask-yes').click()");
   await until(() => evaluate("document.querySelector('.cm-content').textContent.includes('colours in time')"),
     'the other scene to be in the editor');
   await sleep(300);
   check(last[0] === 102 && last[1] === 153, 'opening another scene leaves the lights on the last one');
+  check(await evaluate("(localStorage.getItem('gobo-recent-v1') ?? '').includes('ch(2, 0.6)')"),
+    'and keeps the last one in the recent scenes');
 
   await press('Enter', 'Enter', 13, CTRL);
   await until(() => last[1] === 0, 'channel 2 to go out with the last scene');

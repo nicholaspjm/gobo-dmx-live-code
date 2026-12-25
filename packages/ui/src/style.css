@@ -1309,10 +1309,12 @@ button:focus-visible,
   z-index: 100;
   display: flex;
   flex-direction: column;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
 }
 
+/* The shadow only while it is open: from off screen it still reaches the edge
+   of the page. */
 .panel.open {
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
   transform: translateX(0);
 }
 
@@ -1575,6 +1577,11 @@ button:focus-visible,
   border: 1px solid var(--border);
   border-left: 2px solid var(--border);
   border-radius: 3px;
+}
+
+/* The inputs sit straight in the panel, outside the list and its gap. */
+.panel-body > .output-row + .output-row {
+  margin-top: 14px;
 }
 
 /* The output this scene asked for. */
@@ -2250,7 +2257,7 @@ a.doc-link {
   margin-bottom: 22px;
 }
 .rig-box .lib-heading {
-  margin-top: 4px;
+  margin-top: 14px;
 }
 .rig-code {
   display: block;

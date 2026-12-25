@@ -898,7 +898,8 @@ export function mountOutputsPanel(opts: {
         'This browser has no Web MIDI, so the page cannot see a controller. Chrome, Edge and '
         + 'Firefox have it; Safari does not.';
     } else if (!isMidiEnabled()) {
-      midiReason.textContent = 'Turn it on here and allow the browser prompt. midi(74) then works in a scene.';
+      midiReason.textContent = 'Turn it on here and allow the browser prompt. midi(74) then works in a scene, and gobo '
+        + 'can follow a MIDI clock.';
     } else {
       const names = getMidiInputNames();
       const seen = getSeenControllers();
