@@ -1,5 +1,5 @@
 /**
- * Which key presses mean run and which mean stop.
+ * Which key presses mean run, stop, save and open.
  *
  * Kept apart from the listeners in main.ts so the rules can be tested: they
  * decide whether a rig goes dark, and they differ by platform and layout.
@@ -52,4 +52,21 @@ export function isMetaStop(e: KeyPress): boolean {
  */
 export function isHeldRunKey(e: KeyPress): boolean {
   return e.repeat && (runKey(e) !== null || isMetaStop(e));
+}
+
+/**
+ * Save and open, which the browser would otherwise take as being about the
+ * web page.
+ *
+ * Ctrl+S or cmd+S saves. Open is ctrl+O, except on a Mac, where ctrl+O splits
+ * the line in every text field and cmd+O is what opens a file. With shift, both
+ * are the browser's own.
+ */
+export function fileKey(e: KeyPress & { shiftKey: boolean }, mac: boolean): 'save' | 'open' | null {
+  if (e.altKey || e.shiftKey || e.ctrlKey === e.metaKey) return null;
+  if (e.metaKey && !mac) return null;            // the Windows key
+  const key = e.key.toLowerCase();
+  if (key === 's') return 'save';
+  if (key === 'o' && (e.metaKey || !mac)) return 'open';
+  return null;
 }

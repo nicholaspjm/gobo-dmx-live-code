@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { isHeldRunKey, isMetaStop, runKey, type KeyPress } from './run-keys.js';
+import { fileKey, isHeldRunKey, isMetaStop, runKey, type KeyPress } from './run-keys.js';
 
 const press = (over: Partial<KeyPress>): KeyPress => ({
   key: '', code: '', ctrlKey: false, altKey: false, metaKey: false, repeat: false, ...over,
@@ -46,5 +46,38 @@ describe('isHeldRunKey', () => {
   it('knows cmd+. as a stop', () => {
     expect(isMetaStop(press({ key: '.', metaKey: true }))).toBe(true);
     expect(isMetaStop(press({ key: 's', metaKey: true }))).toBe(false);
+  });
+});
+
+describe('fileKey', () => {
+  const on = (mac: boolean) => (over: Partial<KeyPress & { shiftKey: boolean }>) =>
+    fileKey({ ...press(over), shiftKey: over.shiftKey ?? false }, mac);
+  const mac = on(true);
+  const pc = on(false);
+
+  it('saves on ctrl+s, and on cmd+s on a Mac', () => {
+    expect(pc({ key: 's', ctrlKey: true })).toBe('save');
+    expect(mac({ key: 's', ctrlKey: true })).toBe('save');
+    expect(mac({ key: 's', metaKey: true })).toBe('save');
+    // Caps lock.
+    expect(pc({ key: 'S', ctrlKey: true })).toBe('save');
+  });
+
+  it('opens on ctrl+o, or on cmd+o on a Mac, where ctrl+o splits the line', () => {
+    expect(pc({ key: 'o', ctrlKey: true })).toBe('open');
+    expect(mac({ key: 'o', metaKey: true })).toBe('open');
+    expect(mac({ key: 'o', ctrlKey: true })).toBeNull();
+  });
+
+  it('leaves typing, AltGr, the shifted chords and the Windows key alone', () => {
+    for (const key of ['s', 'o']) {
+      for (const at of [mac, pc]) {
+        expect(at({ key })).toBeNull();
+        expect(at({ key, ctrlKey: true, altKey: true })).toBeNull();
+        expect(at({ key, ctrlKey: true, shiftKey: true })).toBeNull();
+        expect(at({ key, metaKey: true, shiftKey: true })).toBeNull();
+      }
+      expect(pc({ key, metaKey: true })).toBeNull();
+    }
   });
 });

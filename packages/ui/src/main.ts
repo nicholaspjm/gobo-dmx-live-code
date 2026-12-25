@@ -80,7 +80,7 @@ import {
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
 import { RunSession } from './run-session.js';
-import { isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
+import { fileKey, isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
@@ -94,14 +94,15 @@ import {
 import { BufferSaver } from './buffer-saver.js';
 import { placeScene, readArrival } from './scene-arrival.js';
 import { ask } from './ask.js';
-import { isHandheld } from './platform.js';
+import { hasCmdKey, isHandheld } from './platform.js';
 import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 import { DeliveryStatus } from './delivery-status.js';
 import { firstVisitLine, isTouchOnly, readyHint, runKeys as keysToRun, stopKeys } from './hints.js';
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
-// Only the legacy-scene notice writes files: it offers scenes saved under the
-// pre-0.3 model as downloads, the only way to recover them.
-import { downloadScene, sceneFilename } from './scene-file.js';
+import {
+  DEFAULT_SCENE_NAME, downloadScene, openSceneFile, readDroppedScene, saveSceneFile, sceneFilename,
+  type OpenedScene, type SavedScene, type SceneFile,
+} from './scene-file.js';
 import { fateOfRunning, landedLine, planLoad, type RigNow, type SceneSource } from './scene-loading.js';
 import { mountPanel, type PanelHost } from './panel.js';
 import {
@@ -565,6 +566,16 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) selectCueIndex(Number(cueDigit));
     return;
   }
+  // Handled wherever focus is, and before the browser offers to save the web
+  // page or opens the file in place of it.
+  const file = fileKey(e, hasCmdKey());
+  if (file !== null) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (file === 'save') void handleSaveFile();
+    else void handleOpenFile();
+    return;
+  }
   // Ctrl+Shift+F formats the current buffer via prettier (lazy-loaded).
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
     e.preventDefault();
@@ -575,8 +586,7 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Editor + working buffer ────────────────────────────────────────────────
 // One document, autosaved to the browser so a refresh or a crash does not lose
-// work. Durable copies are share links, or the text copied out of the share
-// dialog.
+// work. The copies that outlive the browser are files and share links.
 
 noteVisit();
 const boot = loadBuffer();
@@ -600,7 +610,9 @@ const saver = new BufferSaver({
   read: () => editorView.state.doc.toString(),
   onFailing: () => {
     console.error('[gobo] this browser refused to store the scene: its storage is full or switched off for this site');
-    setStatus('error', 'this browser is not saving your scene · use share to keep a copy');
+    setStatus('error', isTouchOnly()
+      ? 'this browser is not saving your scene · use share to keep a copy'
+      : 'this browser is not saving your scene · ctrl+s saves it to a file');
   },
 });
 
@@ -1886,9 +1898,10 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Scene bar ───────────────────────────────────────────────────────────────
 // One button: share. Bundled examples are on the docs panel, beside the
-// reference that explains them, with a new scene above them. There is no scene
-// list and no name, because the browser holds one working buffer: it is the
-// document on screen, and nothing else exists for a name to tell it apart from.
+// reference that explains them, with new, open and save above them. There is
+// no scene list and no name, because the browser holds one working buffer: it
+// is the document on screen, and nothing else exists for a name to tell it
+// apart from.
 
 /** Shorten a name for a status line. A legal filename can still be too long
  *  to read in a one-line status message. */
@@ -2024,7 +2037,7 @@ function loadCodeIntoEditor(code: string): void {
  * Ask before throwing away work that exists nowhere else.
  *
  * Resolves true when it is safe to proceed. Called by every path that replaces
- * the whole buffer: a share link, an example or a new scene.
+ * the whole buffer: a share link, an example, a file or a new scene.
  */
 async function confirmReplace(title: string, source: SceneSource): Promise<boolean> {
   if (!_dirtySinceFileSave || editorView.state.doc.toString().trim() === '') return true;
@@ -2038,6 +2051,16 @@ async function confirmReplace(title: string, source: SceneSource): Promise<boole
     no: 'keep my scene',
   });
 }
+
+/**
+ * What the scene in the editor is called as a file, and the file once it has
+ * been saved to one. Not shown, because the scene has no name on screen.
+ *
+ * A new object for every scene that lands, so that a save which was waiting on
+ * its dialog can tell whether its scene is still the one in the editor. The
+ * file must never be handed to the next one, which would be saved over it.
+ */
+let _home: { name: string; file: SceneFile | null } = { name: DEFAULT_SCENE_NAME, file: null };
 
 /** What the rig is doing. Stopped with something still lit is a look held by
  *  "freeze last frame". */
@@ -2054,19 +2077,21 @@ function rigNow(): RigNow {
  * setting, and by default it is left alone: see scene-loading.ts. The new code
  * runs only when the operator asks for it.
  *
- * `what` says on the status bar what has landed.
+ * `what` says on the status bar what has landed, and `name` is what a save
+ * would call it.
  */
-function replaceBuffer(code: string, what: string, source: SceneSource): void {
+function replaceBuffer(code: string, what: string, source: SceneSource, name?: string): void {
   const plan = planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() });
   // A run still waiting for the formatter was asked for on the scene that is
   // going, and would pick up this one instead.
   _runTurn++;
   loadCodeIntoEditor(code);
-  // A link can hold an untouched bundled scene, so this goes by the text. The
-  // browser copy has to know which one was opened on purpose, or the next
-  // refresh takes it for an old opening scene and swaps it for the new.
+  // A link or a file can hold an untouched bundled scene, so this goes by the
+  // text. The browser copy has to know which one was opened on purpose, or the
+  // next refresh takes it for an old opening scene and swaps it for the new.
   const text = editorView.state.doc.toString();
   const bundled = exampleWithCode(text);
+  _home = { name: name ?? bundled?.id ?? DEFAULT_SCENE_NAME, file: null };
   // After the dispatch above, whose change event set the flag true. A scene
   // out of a link exists nowhere outside this browser, so whatever would
   // replace it next has to ask. The others do, or hold nothing.
@@ -2087,6 +2112,11 @@ function replaceBuffer(code: string, what: string, source: SceneSource): void {
   if (plan.run) void runEval(text);
 }
 
+// ─── Scene files ─────────────────────────────────────────────────────────────
+// A file is the copy that outlives this browser, and the one to edit somewhere
+// else, keep in git or carry to the gig. The rows for these three are at the
+// top of the docs panel's examples tab, and save and open have keys.
+
 /** An empty editor to write in. The last scene keeps the lights until this one
  *  runs, which is what makes it a way to build the next thing during a set. */
 async function handleNewScene(): Promise<void> {
@@ -2097,6 +2127,99 @@ async function handleNewScene(): Promise<void> {
   replaceBuffer('', 'new scene', 'new');
   editorView.focus();
 }
+
+/** Put a scene read from a file in the editor. */
+async function placeFile(opened: OpenedScene): Promise<void> {
+  const file = shortFilename(opened.filename);
+  if (editorView.state.toText(opened.code).eq(editorView.state.doc)) {
+    // Already here, which makes the file the copy of what is on screen.
+    _home = { name: opened.name, file: null };
+    markSaved();
+    setStatus('', `${file} is already in the editor · ${runKeys()} to run`);
+    return;
+  }
+  if (!await confirmReplace(`Open ${file}?`, 'file')) {
+    setStatus('', 'file not opened · nothing replaced');
+    return;
+  }
+  replaceBuffer(opened.code, `opened ${file}`, 'file', opened.name);
+}
+
+/** Open what `read` comes back with, or say why it could not be opened. */
+async function openWith(read: () => Promise<OpenedScene | null>): Promise<void> {
+  let opened: OpenedScene | null;
+  try {
+    opened = await read();
+  } catch (err) {
+    setStatus('error', (err as Error).message || 'that file could not be opened');
+    return;
+  }
+  if (opened !== null) await placeFile(opened);   // null: the picker was closed
+}
+
+const handleOpenFile = (): Promise<void> => openWith(openSceneFile);
+
+/** Record that what is on screen is in a file. */
+function markSaved(): void {
+  // markSavedToFile() takes the stored buffer as its reference, so that has to
+  // be the text on screen, with autosave off too.
+  saver.save();
+  markSavedToFile();
+  _dirtySinceFileSave = false;
+}
+
+let _saving = false;
+
+/** Save the scene to a file. The key writes to the file it was last saved to;
+ *  `ask` is the row in the docs, which always asks, for a second copy. */
+async function handleSaveFile(ask = false): Promise<void> {
+  const home = _home;
+  const doc = editorView.state.doc;
+  const code = doc.toString();
+  if (code.trim() === '') {
+    setStatus('', 'nothing to save · the editor is empty');
+    return;
+  }
+  // One dialog at a time. A second one is refused by the browser, which would
+  // look like a browser that has none and download a copy as well.
+  if (_saving) return;
+  _saving = true;
+  let saved: SavedScene | null;
+  try {
+    saved = await saveSceneFile(home.name, code, ask ? null : home.file);
+  } catch (err) {
+    setStatus('error', `the file could not be saved: ${(err as Error).message}`);
+    return;
+  } finally {
+    _saving = false;
+  }
+  if (saved === null) return;                     // the dialog was closed
+  if (_home === home) _home = { name: saved.name, file: saved.file };
+  // Anything that changed while the dialog was up is not in the file.
+  if (editorView.state.doc.eq(doc)) markSaved();
+  const file = shortFilename(saved.filename);
+  setStatus('ok', saved.file === null ? `downloading ${file}` : `✓ saved ${file}`);
+}
+
+// A scene file dropped anywhere on the page opens. Left alone, the editor would
+// paste one dropped on the code into the middle of the scene, and a browser may
+// open one dropped beside it in place of gobo, which takes the lights down.
+// Caught on the way down, before either sees it. Dragged text is not a file and
+// is left to the editor.
+const holdsFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+window.addEventListener('dragover', (e) => {
+  if (!holdsFiles(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+window.addEventListener('drop', (e) => {
+  if (!holdsFiles(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  // Taken now: the browser empties the list once this handler returns.
+  const files = [...(e.dataTransfer?.files ?? [])];
+  void openWith(() => readDroppedScene(files));
+}, true);
 
 // ─── Share link ──────────────────────────────────────────────────────────────
 
@@ -2453,7 +2576,10 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
 });
 
 docsBodyEl.addEventListener('gobo:scene-action', (ev) => {
-  if ((ev as CustomEvent<SceneAction>).detail === 'new') void handleNewScene();
+  const action = (ev as CustomEvent<SceneAction>).detail;
+  if (action === 'new') void handleNewScene();
+  else if (action === 'open') void handleOpenFile();
+  else void handleSaveFile(true);
 });
 
 docsBodyEl.addEventListener('gobo:try-example', (ev) => {

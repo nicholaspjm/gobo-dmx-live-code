@@ -24,3 +24,8 @@ export function isHandheld(nav: Described = here()): boolean {
 export function isMacSafari(nav: Described = here()): boolean {
   return /Macintosh.*Version\/\S+ Safari\//.test(nav.userAgent) && !isHandheld(nav);
 }
+
+/** A Mac, or an iPad or iPhone with a keyboard: cmd is the key for commands. */
+export function hasCmdKey(nav: Described = here()): boolean {
+  return /Mac OS X/.test(nav.userAgent);
+}

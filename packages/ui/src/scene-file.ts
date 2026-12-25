@@ -4,7 +4,7 @@
  * The editor holds a single working buffer that autosaves to the browser.
  * That covers a refresh, but the copy still lives in one origin on one
  * machine and a cleared cache loses it. A file is the durable copy the user
- * owns and can back up.
+ * owns, can open in the editor they already use, and can back up.
  *
  * A saved scene is the code and nothing else, written as a `.js` file.
  *
@@ -66,13 +66,93 @@ const RESERVED_FILENAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
  *  the extension plus whatever " (1)" suffix the browser adds on collision. */
 const MAX_FILENAME_BASE = 64;
 
-/** Scene names are shown in the topbar, so a pasted essay gets trimmed. */
+/** Scene names are shown on the status bar, so a pasted essay gets trimmed. */
 const MAX_SCENE_NAME = 80;
 
 const FALLBACK_FILENAME = 'scene';
 const FALLBACK_SCENE_NAME = 'untitled';
 
+/** What a save suggests until the scene has a file, or an example, to be called after. */
+export const DEFAULT_SCENE_NAME = 'gobo-scene';
+
 // ─── Save ────────────────────────────────────────────────────────────────────
+
+/**
+ * A file somebody picked in the save dialog, which can be written to again.
+ * The parts used here of what only Chromium has, and TypeScript's DOM types
+ * leave out.
+ */
+export interface SceneFile {
+  name: string;
+  createWritable(): Promise<{ write(text: string): Promise<void>; close(): Promise<void> }>;
+}
+type SavePicker = (opts: {
+  suggestedName: string;
+  types: Array<{ description: string; accept: Record<string, string[]> }>;
+}) => Promise<SceneFile>;
+
+/** What became of a save. */
+export interface SavedScene {
+  /** The file's name without its extension, to suggest at the next save. */
+  name: string;
+  filename: string;
+  /** The file, to write to again. Null for a download, which is handed to the
+   *  browser and never heard of again. */
+  file: SceneFile | null;
+}
+
+/**
+ * Save the scene to a file. Null when the person closed the dialog.
+ *
+ * The scene has no name on screen, so this is where it gets one: Chrome and
+ * Edge, and the desktop app, ask what to call the file and where to put it.
+ * The other browsers have no such dialog for a page, and download it under
+ * `name`.
+ *
+ * `last` is the file the same scene was saved to before. It is written to
+ * without asking, and the dialog comes up only if that no longer works.
+ *
+ * Rejects when a file was chosen and could not be written. It does not fall
+ * back to a download then, which would look like the save that was asked for.
+ */
+export async function saveSceneFile(
+  name: string, code: string, last: SceneFile | null = null,
+): Promise<SavedScene | null> {
+  if (last !== null) {
+    try {
+      return await writeScene(last, code);
+    } catch {
+      // Moved, deleted or locked since. Ask where to put it instead.
+    }
+  }
+  const filename = sceneFilename(name);
+  const picker = (globalThis as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    let file: SceneFile | null = null;
+    try {
+      file = await picker.call(globalThis, {
+        suggestedName: filename,
+        types: [{ description: 'gobo scene', accept: { 'text/javascript': [FILE_EXTENSION] } }],
+      });
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return null;
+      // Refused by a policy, or because the page is inside another one. The
+      // download below still works.
+    }
+    if (file !== null) return writeScene(file, code);
+  }
+  downloadScene(name, code);
+  return { name, filename, file: null };
+}
+
+/** Write the scene over what the file holds. The old text stays until the new
+ *  is complete, because the browser swaps them on close(). */
+async function writeScene(file: SceneFile, code: string): Promise<SavedScene> {
+  const out = await file.createWritable();
+  await out.write(code);
+  await out.close();
+  return { name: sceneNameFromFilename(file.name), filename: file.name, file };
+}
 
 /**
  * Write the buffer to a `.js` file and hand it to the browser's downloader.
@@ -113,8 +193,8 @@ export function downloadScene(name: string, code: string): void {
  * Sanitising can rename a scene once (`50/50` saves as
  * `50 50.js` and reopens as `50 50`), but re-saving that reopened name
  * produces the identical filename, so a name cannot drift further on every
- * save/open cycle. Every rewrite is visible to the user: in the filename
- * they were just handed, and in the topbar when they reopen it.
+ * save/open cycle. Every rewrite is visible to the user, in the filename
+ * they were just handed.
  *
  * Exported for tests, and for main.ts to tell the user which file it wrote.
  */
@@ -181,6 +261,14 @@ export function parseSceneText(text: string, filename: string): ParsedScene {
   return { ok: true, name: sceneNameFromFilename(filename), code: text };
 }
 
+/** A scene read from a file. */
+export interface OpenedScene {
+  /** The file's name without its extension. */
+  name: string;
+  filename: string;
+  code: string;
+}
+
 /**
  * Show a file picker and read the chosen scene. Resolves `null` when the
  * user cancels.
@@ -190,7 +278,7 @@ export function parseSceneText(text: string, filename: string): ParsedScene {
  * parseSceneText, ready to show. Callers must try/catch: `null` means "user
  * changed their mind, say nothing", a throw means "tell them why it failed".
  */
-export async function openSceneFile(): Promise<{ name: string; code: string } | null> {
+export async function openSceneFile(): Promise<OpenedScene | null> {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = ACCEPTED_EXTENSIONS;
@@ -204,12 +292,32 @@ export async function openSceneFile(): Promise<{ name: string; code: string } | 
   } finally {
     input.remove();
   }
-  if (!file) return null;
+  return file === null ? null : readSceneFile(file);
+}
 
-  const text = await file.text();
-  const result = parseSceneText(text, file.name);
+/** Read one file as a scene. Rejects with a message to show when it is not one. */
+export async function readSceneFile(file: Pick<File, 'name' | 'text'>): Promise<OpenedScene> {
+  const result = parseSceneText(await file.text(), file.name);
   if (!result.ok) throw new Error(result.reason);
-  return { name: result.name, code: result.code };
+  return { name: result.name, filename: file.name, code: result.code };
+}
+
+/** What a file dropped on the page has to end in. The picker above only
+ *  suggests its extensions; a drop has no picker to suggest them. */
+const DROPPED_SCENE = /\.(js|mjs|txt|gobo)$/i;
+
+/**
+ * Read the scene among files dropped on the page, or reject with why there is
+ * none. Judged by name before anything is read: a dropped video would
+ * otherwise be read into memory whole and put in the editor as text.
+ */
+export async function readDroppedScene(files: ReadonlyArray<Pick<File, 'name' | 'text'>>): Promise<OpenedScene> {
+  const file = files.find((f) => DROPPED_SCENE.test(f.name));
+  if (file) return readSceneFile(file);
+  const name = files[0]?.name ?? 'that';
+  throw new Error(/\.json$/i.test(name)
+    ? `${name} is not a scene. A fixture file is imported on the fixtures tab.`
+    : `${name} is not a scene. gobo opens .js, .txt and .gobo files.`);
 }
 
 /**

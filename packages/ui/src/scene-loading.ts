@@ -8,7 +8,7 @@
  *
  * Leaving the old scene running is the default. Nothing starts moving or
  * flashing that nobody asked for, and the stage does not go dark because
- * somebody opened an example.
+ * somebody opened a file.
  *
  * No DOM in here, so the rules can be tested; main.ts carries them out.
  */
@@ -16,9 +16,9 @@
 /** The setting: `keep` the last scene running, `run` the new one, or `stop`. */
 export type OnLoad = 'keep' | 'run' | 'stop';
 
-/** Where the scene comes from: a bundled example picked in the docs, a link of
- *  either kind, or blank. */
-export type SceneSource = 'example' | 'link' | 'new';
+/** Where the scene comes from: a bundled example picked in the docs, a file, a
+ *  link of either kind, or blank. */
+export type SceneSource = 'example' | 'file' | 'link' | 'new';
 
 /** What the rig is doing while the scene lands. `holding` is stopped with a
  *  look still up, which "freeze last frame" leaves behind. */
@@ -32,11 +32,11 @@ export interface LoadPlan {
 }
 
 /**
- * Only a bundled example picked here ever runs by itself. A link can hold
- * anybody's code and code is not sandboxed (SECURITY.md), so it waits to be
- * read and run whatever the setting says. So does a link to a bundled scene:
- * whoever sent it does not get to choose when the lights change. Running a
- * blank scene would only put them out.
+ * Only a bundled example picked here ever runs by itself. A link or a file can
+ * hold anybody's code and code is not sandboxed (SECURITY.md), so it waits to
+ * be read and run whatever the setting says. So does a link to a bundled
+ * scene: whoever sent it does not get to choose when the lights change.
+ * Running a blank scene would only put them out.
  */
 export function planLoad(opts: { onLoad: OnLoad; source: SceneSource; running: boolean }): LoadPlan {
   const { onLoad, source, running } = opts;

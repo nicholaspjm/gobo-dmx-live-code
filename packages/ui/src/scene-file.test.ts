@@ -27,8 +27,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   downloadScene,
   parseSceneText,
+  readDroppedScene,
+  readSceneFile,
+  saveSceneFile,
   sceneFilename,
   type LegacySceneFile,
+  type SceneFile,
 } from './scene-file.js';
 
 /** An envelope in the shape builds up to 0.2.0 wrote. Nothing writes this
@@ -154,6 +158,130 @@ describe('downloadScene', () => {
     expect(anchors[0].href).toBe('blob:gobo-test-0');
     // Twice would give the user two copies of the same file.
     expect(anchors[0].clicks).toBe(1);
+  });
+});
+
+// ─── Save dialog ─────────────────────────────────────────────────────────────
+
+describe('saveSceneFile', () => {
+  /** A file on a disk that may be `broken`. Holds what was last written and closed. */
+  function onDisk(name: string, broken?: string): SceneFile & { holds: string } {
+    const file: SceneFile & { holds: string } = {
+      name,
+      holds: 'the old scene',
+      createWritable: async () => {
+        let text = '';
+        return {
+          write: async (more: string) => {
+            if (broken !== undefined) throw new Error(broken);
+            text += more;
+          },
+          close: async () => { file.holds = text; },
+        };
+      },
+    };
+    return file;
+  }
+
+  /** A save dialog with that answer. Returns the names it suggested, one for each time it was shown. */
+  function dialog(answer: SceneFile | Error): string[] {
+    const suggested: string[] = [];
+    vi.stubGlobal('showSaveFilePicker', async (opts: { suggestedName: string }) => {
+      suggested.push(opts.suggestedName);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    return suggested;
+  }
+  const named = (name: string): Error => Object.assign(new Error(name), { name });
+
+  it('writes the code verbatim to the file that was chosen, under the name it was given', async () => {
+    const file = onDisk('friday late.js');
+    const asked = dialog(file);
+    const code = "// café\nwash.dim('1 0')\n";
+    expect(await saveSceneFile('friday', code)).toEqual({
+      name: 'friday late', filename: 'friday late.js', file,
+    });
+    expect(asked).toEqual(['friday.js']);
+    expect(file.holds).toBe(code);
+    expect(anchors).toHaveLength(0);
+  });
+
+  it('writes to the same file again without asking', async () => {
+    const file = onDisk('friday.js');
+    const asked = dialog(onDisk('another.js'));
+    expect((await saveSceneFile('friday', 'wash.dim(1)', file))?.file).toBe(file);
+    expect(file.holds).toBe('wash.dim(1)');
+    expect(asked).toEqual([]);
+  });
+
+  it('asks again when that file can no longer be written', async () => {
+    const moved = onDisk('friday.js', 'not found');
+    const file = onDisk('friday 2.js');
+    const asked = dialog(file);
+    expect((await saveSceneFile('friday', 'wash.dim(1)', moved))?.file).toBe(file);
+    expect(asked).toEqual(['friday.js']);
+    expect(file.holds).toBe('wash.dim(1)');
+  });
+
+  it('writes nothing anywhere when the dialog is closed', async () => {
+    dialog(named('AbortError'));
+    expect(await saveSceneFile('friday', 'wash.dim(1)')).toBeNull();
+    expect(anchors).toHaveLength(0);
+  });
+
+  it('downloads when the browser has no dialog, and does not claim it was kept', async () => {
+    expect(await saveSceneFile('friday', 'wash.dim(1)')).toEqual({
+      name: 'friday', filename: 'friday.js', file: null,
+    });
+    expect(anchors[0].download).toBe('friday.js');
+    expect(await blobs[0].text()).toBe('wash.dim(1)');
+  });
+
+  it('downloads when the browser has a dialog and will not show it', async () => {
+    dialog(named('SecurityError'));
+    expect((await saveSceneFile('friday', 'wash.dim(1)'))?.file).toBeNull();
+    expect(anchors).toHaveLength(1);
+  });
+
+  it('reports a file that could not be written, which keeps what it held', async () => {
+    const file = onDisk('friday.js', 'the disk is full');
+    dialog(file);
+    await expect(saveSceneFile('friday', 'wash.dim(1)')).rejects.toThrow('the disk is full');
+    expect(file.holds).toBe('the old scene');
+    expect(anchors).toHaveLength(0);
+  });
+});
+
+// ─── Files dropped on the page ───────────────────────────────────────────────
+
+describe('reading a file', () => {
+  const file = (name: string, text = 'wash.dim(1)') => ({ name, text: async () => text });
+
+  it('gives the code, the name and the filename', async () => {
+    expect(await readSceneFile(file('friday late.js'))).toEqual({
+      name: 'friday late', filename: 'friday late.js', code: 'wash.dim(1)',
+    });
+  });
+
+  it('rejects a file with nothing in it', async () => {
+    await expect(readSceneFile(file('friday.js', '  \n'))).rejects.toThrow(/empty/);
+  });
+
+  it('takes the scene out of whatever was dropped', async () => {
+    const dropped = [file('stage plot.png'), file('FRIDAY.JS'), file('other.js')];
+    expect((await readDroppedScene(dropped)).filename).toBe('FRIDAY.JS');
+  });
+
+  it('does not read a file that cannot be a scene, and says what can', async () => {
+    let read = false;
+    const video = { name: 'set.mov', text: async () => { read = true; return ''; } };
+    await expect(readDroppedScene([video])).rejects.toThrow(/set\.mov is not a scene.*\.js/);
+    expect(read).toBe(false);
+  });
+
+  it('points a fixture file at the tab that imports it', async () => {
+    await expect(readDroppedScene([file('my-par.json', '{}')])).rejects.toThrow(/fixtures tab/);
   });
 });
 

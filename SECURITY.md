@@ -65,8 +65,10 @@ access as in a browser tab, and no access to Node.
 ## Share links carry someone else's code into your browser
 
 The section above assumes the code in the editor is yours. Share links break that
-assumption. They are the one feature in gobo that lets a stranger choose what ends up in
-your buffer, so they get their own threat model.
+assumption: a stranger chooses what ends up in your buffer, so they get their own threat
+model. A scene file somebody sends you holds the same thing. You pick the file yourself, but
+opening one is as good as opening their link, and it is treated the same way: it never runs
+by itself.
 
 ### Threat
 
@@ -90,15 +92,16 @@ malicious scene from a harmless one.
 In `handleArrival()` / `replaceBuffer()` in `packages/ui/src/main.ts`, `planLoad()` in
 `scene-loading.ts`, and in `share.ts`:
 
-- A scene from a link never runs on arrival, whatever the "loading a scene" setting says;
-  only an example picked in the docs panel can. Running it is a deliberate `Ctrl+Enter` or a
-  press of the run button. The same holds for a link pasted into a tab that already has
+- A scene from a link or a file never runs on arrival, whatever the "loading a scene" setting
+  says; only an example picked in the docs panel can. Running it is a deliberate `Ctrl+Enter`
+  or a press of the run button. The same holds for a link pasted into a tab that already has
   gobo open, which is handled on `hashchange`.
 - What was running before keeps running, so what the lights do is still your own last scene.
   Picking a look, by button, key or MIDI, picks it from that scene and does not run the new
   one, and neither does a run that was still waiting for the formatter when the scene arrived.
 - Your own work is not replaced without asking. If you have typed anything since the buffer
-  was last replaced, you are asked to confirm before the shared scene takes its place.
+  was last replaced or saved to a file, you are asked to confirm before the shared scene takes
+  its place.
   Saying no leaves both your buffer and the link where they were, so you can copy your work
   out first and then open the link.
 - The decoder never executes the payload and never throws. It refuses anything that does

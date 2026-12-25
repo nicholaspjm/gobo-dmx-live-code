@@ -423,7 +423,7 @@ export function mountSettingsPanel(opts: {
         ${row({
           key: 'onLoad',
           label: 'loading a scene',
-          hint: 'what the lights do when you open an example or a link, or start a new scene. only the bundled examples can start by themselves: a link waits for you to run it.',
+          hint: 'what the lights do when you open an example, a file or a link, or start a new scene. only the bundled examples can start by themselves: a file or a link waits for you to run it.',
           control: select('onLoad', s.onLoad, [
             { value: 'keep', label: 'lights stay on (default)' },
             { value: 'run',  label: 'start the examples' },
@@ -445,7 +445,7 @@ export function mountSettingsPanel(opts: {
         ${row({
           key: 'autosave',
           label: 'autosave',
-          hint: 'saves every edit to the browser after 500 ms idle. off still saves when you run and when the tab closes, so a crash loses only the edits since the last run. to keep a copy outside this browser, use share.',
+          hint: 'saves every edit to the browser after 500 ms idle. off still saves when you run and when the tab closes, so a crash loses only the edits since the last run. ctrl+s saves a copy outside this browser, as a file.',
           control: toggle('autosave', s.autosave),
         })}
 

@@ -42,7 +42,7 @@ function renderTiers(tiers: readonly FixtureTier[] | undefined): string {
 }
 
 /** What a row under "your scene" does. main.ts, which owns the editor, does it. */
-export type SceneAction = 'new';
+export type SceneAction = 'new' | 'open' | 'save';
 
 interface DocEntry {
   name: string;
@@ -118,6 +118,8 @@ export const DOCS: DocSection[] = [
       'Opening or starting another scene leaves the lights on the last one until you run it, so you can write the next one while this one plays. "loading a scene" in settings can start the examples straight away or stop the lights first.',
     entries: [
       { name: 'new scene', signature: 'an empty editor', description: '', sceneAction: 'new' },
+      { name: 'open a file', signature: 'Ctrl+O, or Cmd+O on a Mac · or drop a .js file on the page', description: '', sceneAction: 'open' },
+      { name: 'save to a file', signature: 'Ctrl+S · the code, as a .js file', description: '', sceneAction: 'save' },
     ],
   },
   // Built from the bundled scenes rather than written out, so a scene added
@@ -149,7 +151,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. share copies a link carrying the whole scene, and that link is the durable copy. The share dialog also gives you the code as text, which is the copy to keep for a long scene. New scene and the bundled demos are on the examples tab here. Putting another scene in the editor asks first if you have edited the one that is there, and leaves the lights as they are until you run it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled demos are on the examples tab here. Putting another scene in the editor asks first if you have edited the one that is there, and leaves the lights as they are until you run it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
     entries: [],
   },
   {
@@ -2068,6 +2070,16 @@ export const DOCS: DocSection[] = [
         description: 'Minimal view: tucks away the top bar, the sim panel and the level strip, leaving the code. They are a hover away: the top bar comes back while the pointer is at the top edge, the sim and level strip while it is on the status bar. Clicking the mark at the top left does the same as the key. The same key brings everything back, and the status bar says so while it is on. Not remembered across a reload.',
       },
       {
+        name: 'Ctrl+S',
+        signature: 'Ctrl+S  ·  Cmd+S',
+        description: 'Save the scene to a .js file. Chrome, Edge and the desktop app ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time.',
+      },
+      {
+        name: 'Ctrl+O',
+        signature: 'Ctrl+O  ·  Cmd+O on a Mac',
+        description: 'Open a scene from a file. The lights stay on the last scene until you run it. Dropping the file on the page does the same.',
+      },
+      {
         name: 'Ctrl+Shift+F',
         signature: 'Ctrl+Shift+F',
         description: 'Format the buffer.',
@@ -2534,7 +2546,7 @@ export function renderDocs(body: HTMLElement): DocsPanel {
     body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
   });
 
-  // The same for a new scene.
+  // The same for a new scene, open and save.
   body.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scene-action]');
     const action = btn?.dataset.sceneAction as SceneAction | undefined;

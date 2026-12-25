@@ -5,7 +5,7 @@ import {
 } from './scene-loading.js';
 
 const SETTINGS: OnLoad[] = ['keep', 'run', 'stop'];
-const SOURCES: SceneSource[] = ['example', 'link', 'new'];
+const SOURCES: SceneSource[] = ['example', 'file', 'link', 'new'];
 
 describe('planLoad', () => {
   it('leaves the running scene alone by default', () => {
@@ -14,10 +14,11 @@ describe('planLoad', () => {
     }
   });
 
-  it('never runs a scene that came from a link, whatever the setting', () => {
+  it('never runs a scene that came from a link or a file, whatever the setting', () => {
     for (const onLoad of SETTINGS) {
       for (const running of [true, false]) {
         expect(planLoad({ onLoad, source: 'link', running }).run).toBe(false);
+        expect(planLoad({ onLoad, source: 'file', running }).run).toBe(false);
       }
     }
   });
@@ -49,8 +50,8 @@ describe('what the person is told', () => {
   });
 
   it('says which scene is lit, after', () => {
-    const line = (rig: RigNow): string => landedLine('new scene', 'ctrl+enter', rig);
-    expect(line('dark')).toBe('new scene · ctrl+enter to run');
+    const line = (rig: RigNow): string => landedLine('opened friday.js', 'ctrl+enter', rig);
+    expect(line('dark')).toBe('opened friday.js · ctrl+enter to run');
     expect(line('running')).toMatch(/last scene runs until then/);
     expect(line('holding')).toMatch(/holds its last look/);
   });

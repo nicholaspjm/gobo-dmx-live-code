@@ -235,9 +235,9 @@ There is one working scene, with no name. It autosaves to the browser as you typ
 **autosave** in settings, and it is saved when you run it and when the tab closes. With gobo open
 in two tabs, the one edited last is what a refresh brings back.
 
-A share link is the durable copy. **share** in the top bar copies a link carrying the entire
-scene and shows you what it copied (details below). The same dialog can give you the code as
-plain text instead, for a scene too long to paste as a link.
+**share** in the top bar copies a link carrying the entire scene and shows you what it copied
+(details below). The same dialog can give you the code as plain text instead, for a scene too long
+to paste as a link.
 
 The bundled scenes live under the panel's **docs** tab, on its examples sub-tab. Nine of them teach
 one idea each in a few lines: a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a
@@ -253,18 +253,31 @@ that tab, and any other word, `#docs=fadeOut`, is looked up.
 > flash fast enough to trigger seizures in people with photosensitive epilepsy. Warn an audience
 > before you use them.
 
+### Files
+
+`Ctrl+S` saves the scene to a `.js` file. `Ctrl+O` (`Cmd+O` on a Mac) opens one, and so does
+dropping it on the page. **new scene**, **open a file** and **save to a file** are also at the top
+of the examples sub-tab. The file is the code and nothing else, so any text editor highlights it,
+git diffs it line by line, and pasting it into gobo does the same as opening it. A scene that lives
+only in this browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
+
+Chrome, Edge and the desktop app ask what to call the file and where to put it the first time, and
+`Ctrl+S` writes to the same file after that. **save to a file** always asks, for a second copy.
+Other browsers download a new file each time, called `gobo-scene.js` or after the file or example the
+scene came from.
+
 ### Changing scenes while the lights are on
 
 Putting another scene in the editor does not touch the rig. The last scene runs until you press
-`Ctrl+Enter` on the new one, and the status bar says so. The same goes for **new scene**, at the top
-of the examples sub-tab, which makes it a way to write the next one during a set. The looks on the
-cue bar are still the running scene's, and stop still stops it.
+`Ctrl+Enter` on the new one, and the status bar says so. The same goes for **new scene**, which makes
+it a way to write the next one during a set. The looks on the cue bar are still the running scene's,
+and stop still stops it.
 
 **loading a scene** in settings has the two other choices: start a bundled example straight away, as
-Strudel does, or stop the lights first. A scene from a link never starts by itself.
+Strudel does, or stop the lights first. A scene from a link or a file never starts by itself.
 
-gobo asks before it replaces a scene you have edited, and undo brings the old one back until you
-reload.
+gobo asks before it replaces a scene you have edited since you last saved it to a file, and undo
+brings the old one back until you reload.
 
 ### Share links
 
@@ -289,7 +302,8 @@ scene itself to work on someone else's machine.
 
 > **A shared link is someone else's code, and scene code is not sandboxed.** Opening one and
 > pressing `Ctrl+Enter` runs it on your machine. A shared scene never runs by itself, and asks
-> before it replaces what you had. Read it before you run it.
+> before it replaces what you had. Read it before you run it. The same goes for a scene file
+> somebody sends you.
 > [SECURITY.md](SECURITY.md#share-links-carry-someone-elses-code-into-your-browser) has the
 > detail.
 
@@ -310,6 +324,8 @@ anything else in this version.
 | `Ctrl+.` or `Alt+.` | Stop. Blackout by default, `freeze` if set that way in settings. A second press blacks out either way |
 | `Ctrl+Space` | Stop, as an alias that also preempts the autocomplete popup |
 | `Ctrl+Shift+Enter` | Evaluate only the edits inside the selection, or the block around the cursor |
+| `Ctrl+S` | Save the scene to a file. `Cmd+S` as well |
+| `Ctrl+O` | Open a scene from a file. `Cmd+O` on a Mac |
 | `Ctrl+Shift+F` | Format the buffer |
 | `Alt+1`…`Alt+9` | Pick that look, when the scene calls `cue()` |
 | `T` | Tap tempo (ignored while typing in the editor or any input) |

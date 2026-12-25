@@ -36,8 +36,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   key to press. They are gone after the first run.
 - **About and privacy** sections in the docs, with the version, the licence, the
   source of this version and the notices for every package gobo ships.
-- **A new scene** row at the top of the docs panel's examples tab empties the
-  editor to write in.
+- **Scene files are back.** `Ctrl+S` saves the scene to a `.js` file, `Ctrl+O`
+  (`Cmd+O` on a Mac) opens one, and a file dropped on the page opens too. Chrome,
+  Edge and the desktop app ask where the first time and write to the same file
+  after that. The same two are on the docs panel's examples tab, with **new
+  scene** above them.
 - **"loading a scene" in settings** picks what the lights do when another scene
   goes in the editor: stay on the last one, start a bundled example straight
   away, or stop first.
@@ -51,8 +54,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - **Opening another scene leaves the lights on.** The last scene runs until you
   run the new one, as in Strudel, and the status bar says so. It used to stop
-  the rig, which put the stage in the dark. A scene from a link still never runs
-  by itself.
+  the rig, which put the stage in the dark. A scene from a link or a file still
+  never runs by itself.
 - **Changing the output moves the show.** The old output goes dark and is let
   go. It used to hold its last look. A run that names no output keeps the one it
   has.
