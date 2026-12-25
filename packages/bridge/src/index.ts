@@ -551,7 +551,7 @@ function serveUi(req: IncomingMessage, res: ServerResponse): void {
   }
   // Resolve inside the root and verify it stayed there. Local-only is not a
   // reason to serve arbitrary files off the disk.
-  const candidate = resolve(root, '.' + (urlPath === '/' ? '/index.html' : urlPath));
+  const candidate = resolve(root, '.' + (urlPath.endsWith('/') ? `${urlPath}index.html` : urlPath));
   const target = isInsideRoot(root, candidate) && existsSync(candidate) && statSync(candidate).isFile()
     ? candidate
     : resolve(root, 'index.html'); // single page app, unknown paths get the shell

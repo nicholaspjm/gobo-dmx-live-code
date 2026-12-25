@@ -35,7 +35,9 @@ A change that breaks one of these seven invariants is wrong, however useful it l
    that line is deleted. The one exception is putting another scene in the editor,
    which leaves the last one running until the new one is run, as Strudel does. The
    status bar says so for as long as that lasts. An error takes its place, other
-   messages do for a few seconds, and minimal view hides the bar.
+   messages do for a few seconds, and minimal view hides the bar. My rig, on the
+   fixtures tab, runs before every scene and is not on screen, so it may say what
+   the lights are and never light one.
 4. **An evaluation is atomic and phase-preserving.** The swap happens at a tick
    boundary and the clock is never reset by a run, so re-running unchanged code is
    invisible on the rig. Much of the design rests on this, so check it still
@@ -46,9 +48,6 @@ A change that breaks one of these seven invariants is wrong, however useful it l
 6. **Prefer a value read at query time over a reason to re-evaluate.** `slider()`,
    `midi()` and `pick()` are the model: the rig follows the hand without the
    document being run again.
-   The rig is the exception to "the document": it is on the fixtures tab, it runs
-   before every scene, and it may say what the lights are but never light one.
-   That keeps invariant 3 true.
 7. **Warnings stay rare.** A guard that fires on the common case gets ignored, so
    no feature may make the overwrite note, or any other warning, routine.
 

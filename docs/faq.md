@@ -1,0 +1,64 @@
+# Questions
+
+## What is it for?
+
+Playing lights live, by writing and changing code while they run. It suits small shows, parties, installations and anybody who live codes music and wants the lights to keep up. It is not a lighting desk. The code is the whole of it.
+
+## Do I need lights?
+
+No. gobo draws the lights you patch and shows every channel. A scene made that way runs on real ones when you add a line for the output.
+
+## What can it send to?
+
+- **A USB DMX box** of the Enttec DMX USB Pro type, straight from the page in Chrome or Edge.
+- **TouchDesigner**, straight from the page, when it runs on the same computer.
+- **Art-Net, sACN and OSC**, through the connector. That is a small program that runs beside the browser, because a web page is not allowed to send those itself.
+
+The cheapest USB cables, the ones sold as "open DMX", don't work. They leave the timing of every frame to the computer, and gobo has no way to do that from a page.
+
+## Which browser?
+
+Chrome or Edge for everything. Firefox runs the editor, the drawn lights and MIDI, but it can't open a USB box. Safari can do neither MIDI nor USB. The scene runs in the page, so keep its tab open during a show. It can be behind other windows.
+
+## My light isn't in the list. What do I do?
+
+If you know what its channels are, from the manual or the sticker on the back, you can describe it in a few lines with `defineFixture()`. The fixtures page has one to copy for any light in the list. A light with a plain `dim`, `red`, `green`, `blue` layout already works as `'dim-rgb'`.
+
+## Nothing lights up. Where do I start?
+
+1. Is the light on in the page? If not, it is the scene. An error names its line at the bottom of the window.
+2. Does the connection light at the top say it is sending? If not, click it.
+3. Does the address in the scene match the one on the light, and is the light in the DMX mode with that many channels?
+4. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one.
+
+## Can it follow the music?
+
+It can follow a MIDI clock, which a DJ mixer, Ableton, most drum machines and Strudel can send. Click the connection light, go to **inputs**, turn on MIDI and choose **follow the clock**. If the bar starts in the wrong place, press `sync` at the top on the one.
+
+Without a clock, press `tap` in time. gobo does not listen to sound.
+
+## Where do my scenes go?
+
+They stay in your browser. There are no accounts and nothing is uploaded. The one you are writing is saved as you type, and the last forty are on the examples tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
+
+A share link holds the whole scene in the address itself. Whoever has the link has the scene.
+
+## Is it safe to open somebody's link?
+
+Read it first. A scene is code and it can do what the page can do, so gobo never runs one from a link or a file until you press `Ctrl+Enter`.
+
+## Does it work without the internet?
+
+Yes, in a browser that has opened it before. Open it once at home, and it opens at the venue. The connector needs no internet either.
+
+## What does it have to do with Strudel?
+
+The patterns run on Strudel's own engine, and gobo uses its words wherever they make sense for a light, so what you know from one works in the other. It is a separate project, made by different people.
+
+## What does it cost?
+
+Nothing. It is free software under the [AGPL](https://github.com/nicholaspjm/gobo-dmx-live-code/blob/main/LICENSE), and the [source](https://github.com/nicholaspjm/gobo-dmx-live-code) is public.
+
+## Something is broken
+
+The log page behind the ☰ button has a **report a problem** button that fills in your versions.

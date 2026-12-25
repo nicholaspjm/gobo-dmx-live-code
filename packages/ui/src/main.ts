@@ -88,6 +88,7 @@ import {
 
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
+import { keepOffline } from './offline.js';
 import { getRig, readRig, RIG_KEY, withRig } from './rig.js';
 import { mountRigBox } from './rig-box.js';
 import { ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
@@ -3187,6 +3188,12 @@ if (!servedLocally()) {
   });
   void watchLocalAccess();
 }
+
+if (!servedLocally()) keepOffline(() => {
+  // Never by itself: a reload takes the lights down.
+  if (_statusKind !== 'error') setStatus('', 'a new version of gobo is ready · refresh when it suits you');
+  else console.log('[gobo] a new version is ready. Refresh when it suits you.');
+});
 
 // Once something is listening, the banner closes.
 

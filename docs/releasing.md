@@ -36,6 +36,19 @@ Afterwards, check that <https://gobolive.cc> shows the new version, that
 `npm view gobo-connector version` does too, and that `main` has the formula
 commit.
 
+## The copy browsers keep
+
+The build writes `sw.js`, which keeps gobo in the browser for opening offline. A
+new deploy replaces it by itself. If it ever misbehaves, deploy a `sw.js` that
+only does this, and leave it up for a few weeks:
+
+```js
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', () => self.registration.unregister());
+```
+
+Deleting the file is not enough: browsers keep the last one they had.
+
 ## Undoing one
 
 A connector only moves to a higher version. Deleting a release, or marking an

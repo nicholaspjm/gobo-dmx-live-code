@@ -44,7 +44,7 @@ function renderTiers(tiers: readonly FixtureTier[] | undefined): string {
 /** What a row under "your scene" does. main.ts, which owns the editor, does it. */
 export type SceneAction = 'new' | 'open' | 'save';
 
-interface DocEntry {
+export interface DocEntry {
   name: string;
   signature: string;
   description: string;
@@ -97,7 +97,7 @@ type DocCategory = 'welcome' | 'examples' | 'patterns' | 'fixtures' | 'viz' | 'o
 
 // Tab layout: welcome · examples · patterns · fixtures · viz · output · reference.
 // The viz tab covers the inline editor decorations.
-const DOC_TABS: Array<{ id: DocCategory; label: string }> = [
+export const DOC_TABS: Array<{ id: DocCategory; label: string }> = [
   { id: 'welcome',   label: 'welcome' },
   { id: 'examples',  label: 'examples' },
   { id: 'patterns',  label: 'patterns' },
@@ -161,13 +161,14 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled demos are on the examples tab here. Putting another scene in the editor asks first if you have edited the one that is there, and leaves the lights as they are until you run it. With gobo open in two tabs, the one edited last is what a refresh brings back.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled demos are on the examples tab here. Putting another scene in the editor leaves the lights as they are until you run it, and the one that was there goes to recent scenes on the same tab. With gobo open in two tabs, the one edited last is what a refresh brings back.",
     entries: [],
   },
   {
     category: 'welcome',
     title: 'steps',
     entries: [
+      { name: 'your first ten minutes', signature: 'from one light to two looks, step by step', description: '', href: 'https://gobolive.cc/docs/first-ten-minutes/' },
       { name: 'try a scene',      signature: 'nine short ones, one idea each',         description: '', tabLink: 'examples' },
       { name: 'write patterns',   signature: "sine · '1 - 1 -' · .slow · .every",       description: '', tabLink: 'patterns' },
       { name: 'chases and fades', signature: '.each · .fadeOut · .across · all',       description: '', tabLink: 'patterns' },
@@ -2188,12 +2189,12 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'privacy',
     blurb:
-      "gobo has no accounts, no analytics and no cookies. Scenes, saved fixtures and settings are kept in this browser. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The connector asks GitHub whether there is a newer release.",
+      "gobo has no accounts, no analytics and no cookies. Scenes, your rig, saved fixtures and settings are kept in this browser, and so is a copy of gobo itself, for opening it offline. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The connector asks GitHub whether there is a newer release.",
     entries: [],
   },
 ];
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

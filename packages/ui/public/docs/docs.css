@@ -1,0 +1,86 @@
+/* The docs pages. They share the app's colours and nothing else with it: the
+   app is one screen that never scrolls, and these are for reading. */
+:root {
+  color-scheme: dark light;
+  --bg: #1a1714;
+  --raised: #24201c;
+  --text: #e8dfd0;
+  --muted: #a1978f;
+  --accent: #d98a62;
+  --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #faf6ef;
+    --raised: #efe8dc;
+    --text: #2b2520;
+    --muted: #6c6159;
+    --accent: #a04a1f;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1rem; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.65 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+header, main, footer {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .4rem 1.75rem;
+  padding-top: 1.5rem;
+  font: 14px/1.6 var(--mono);
+}
+nav { display: flex; flex-wrap: wrap; gap: .2rem 1.25rem; }
+a { color: var(--accent); text-underline-offset: .18em; }
+header a { color: var(--muted); text-decoration: none; }
+header a:hover, header a[aria-current] { color: var(--text); }
+header .mark { color: var(--text); font-weight: 600; }
+.mark span { color: var(--accent); letter-spacing: -.05em; }
+main { padding-top: 2.5rem; padding-bottom: 3rem; }
+footer { padding-bottom: 4rem; font: 14px var(--mono); }
+h1, h2, h3, h4 { line-height: 1.25; text-wrap: balance; }
+h1 { margin: 0 0 1.25rem; font-size: 2.1rem; letter-spacing: -.02em; }
+h2 { margin: 2.75rem 0 .75rem; font-size: 1.35rem; }
+h3 { margin: 2rem 0 .5rem; font-size: 1.1rem; }
+p, ul, ol, table, .code, blockquote { margin: 0 0 1.1rem; }
+ul, ol { padding-left: 1.3rem; }
+li { margin-bottom: .35rem; }
+code { font: .87em/1.6 var(--mono); }
+:not(pre) > code { padding: .12em .35em; border-radius: 3px; background: var(--raised); }
+pre {
+  margin: 0;
+  padding: .9rem 1.1rem;
+  border-radius: 6px;
+  background: var(--raised);
+  overflow-x: auto;
+}
+.open { display: inline-block; margin-top: .35rem; font: 13px var(--mono); }
+blockquote { padding: .8rem 1.1rem; border-radius: 6px; background: var(--raised); }
+blockquote p:last-child { margin: 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .95em; }
+th, td { padding: .45rem 1.25rem .45rem 0; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+hr { height: 0; margin: 2rem 0; border: 0; }
+img { max-width: 100%; }
+.contents { padding: 0; list-style: none; }
+.contents strong { display: block; }
+.entry { margin: 1.4rem 0; overflow-wrap: break-word; }
+.entry h4 { margin: 0 0 .3rem; font: 600 .95rem/1.5 var(--mono); }
+.entry h4 a { color: var(--text); text-decoration: none; }
+.entry h4 a:hover { color: var(--accent); }
+.entry h4 code { padding: 0; background: none; color: var(--muted); font-weight: 400; }
+.entry p { font-size: .95em; }
+.entry:target h4 a { color: var(--accent); }
+@media (max-width: 30rem) {
+  body { font-size: 16px; }
+  h1 { font-size: 1.7rem; }
+}

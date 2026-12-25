@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite';
 
+import { docsPages } from './docs-pages.js';
+import { offlineFiles } from './offline-files.js';
 import { licenceFiles } from './third-party.js';
 
 export default defineConfig({
   base: '/',
-  plugins: [licenceFiles()],
+  plugins: [licenceFiles(), docsPages(), offlineFiles()],
   server: {
     port: 3000,
     // This computer only unless asked, the same rule the connector follows.

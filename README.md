@@ -20,6 +20,8 @@ The pattern engine is [@strudel/core](https://strudel.cc): the same waveform and
 
 **[Open gobo in your browser](https://gobolive.cc/)**. No install required.
 
+New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one light to two looks. There are [answers to common questions](docs/faq.md), and [every word gobo knows](https://gobolive.cc/docs/reference/) on one page.
+
 > The web version runs the full editor and visualizer. A USB DMX interface and TouchDesigner are driven from the page with nothing installed; Art-Net, sACN and OSC need the connector running on your machine. Both routes are below.
 
 ---
@@ -38,6 +40,7 @@ The pattern engine is [@strudel/core](https://strudel.cc): the same waveform and
 - One working scene, autosaved to the browser as you type, and a list of the last forty
 - "My rig": your lights patched once, on the fixtures tab, for every scene to use
 - Follows a MIDI clock from a DJ mixer, Ableton, a drum machine or a Strudel tab
+- Opens with no internet in a browser that has opened it before
 - A share link that holds the whole scene, with no server involved
 - Fifteen bundled scenes, on the examples tab of the docs, from two lines to a full set on a real rig
 - Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to rig button on any of them writes the `fixture()` lines for as many as you own, at the next free address
@@ -64,7 +67,7 @@ send, so something native has to run on your computer.
 | The browser asks permission | | once, in Chrome | never |
 
 For a network rig, add the connector: you install it once and keep using the website. For a
-venue with no internet, run gobo from a checkout, which needs none once installed.
+venue with no internet, open the website there once beforehand, and it opens again without one.
 
 ### The website
 
