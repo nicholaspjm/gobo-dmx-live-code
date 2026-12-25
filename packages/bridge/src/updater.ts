@@ -18,16 +18,18 @@
  * pointing at the right thing.
  *
  * LIMITS
- * It never restarts during a show. index.ts only swaps and restarts once nothing has been
+ * It never works during a show. index.ts looks for a release and downloads it
+ * only while no page is connected, and swaps and restarts once nothing has been
  * connected for a while, so an update lands at login, or after the tab is
  * closed, never while a page is driving the rig. It does not run for a copy a
  * package manager owns (Homebrew upgrades those), for npm (npx fetches the
  * latest itself), inside the desktop app, or in CI.
  *
- * This module holds the testable parts, with no timers and no process
- * lifecycle in it. index.ts decides when.
+ * This module holds the testable parts. index.ts decides when, and restarts the
+ * process.
  */
 
+import { execFile } from 'child_process';
 import { createHash } from 'crypto';
 import { createWriteStream, existsSync, renameSync, rmSync, unlinkSync, chmodSync } from 'fs';
 import { Readable, Transform } from 'stream';
@@ -237,4 +239,59 @@ export function cleanupOld(execPath: string): void {
  */
 export function downloadPathFor(execPath: string, platform: string = process.platform): string {
   return platform === 'win32' ? `${execPath.replace(/\.exe$/i, '')}.update.exe` : `${execPath}.download`;
+}
+
+/**
+ * What version a downloaded file says it is, by running it once.
+ *
+ * Not the synchronous call: the first run of a file near 100 MB can take a
+ * second or more while the system scans it, and nothing else in this process,
+ * frames for the rig included, would move until it answered.
+ */
+export function askVersion(file: string, timeout = 20_000): Promise<string> {
+  return new Promise((done, fail) => {
+    execFile(file, ['--version'], { timeout, encoding: 'utf8', windowsHide: true }, (err, stdout) => {
+      if (err) fail(err);
+      else done(stdout.trim());
+    });
+  });
+}
+
+/**
+ * Hold a job back while a page is connected.
+ *
+ * Looking for a release and downloading it uses the network a show may be
+ * running on, and there is nothing in it that cannot wait until the page has
+ * gone.
+ */
+export interface IdleGate {
+  /** The job is wanted: now if nothing is connected, otherwise once it is idle. */
+  request(): void;
+  /** The last page has left. */
+  idle(): void;
+}
+
+export function createIdleGate(opts: {
+  busy: () => boolean;
+  run: () => void;
+  /** How long after the last page leaves, so that a reload is not a gap. */
+  delayMs: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+}): IdleGate {
+  const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref());
+  let wanted = false;
+  const attempt = (): void => {
+    if (!wanted || opts.busy()) return;
+    wanted = false;
+    opts.run();
+  };
+  return {
+    request() {
+      wanted = true;
+      attempt();
+    },
+    idle() {
+      if (wanted) setTimer(attempt, opts.delayMs);
+    },
+  };
 }

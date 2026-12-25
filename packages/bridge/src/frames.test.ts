@@ -1,5 +1,5 @@
 /**
- * The bridge's first tests, on the path that matters most.
+ * The router, on the path that matters most.
  *
  * A blackout that does not arrive leaves a rig lit with nobody sending
  * anything further, so these pin the retransmit and, just as importantly, that
@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createFrameRouter, BLACKOUT_REPEATS_MS } from './frames.js';
+import { createFrameRouter, BLACKOUT_REPEATS_MS, DARK_KEEP_ALIVE_MS, KEEP_ALIVE_MS, type FrameRouterOpts } from './frames.js';
 
 /** A router with a fake clock, so nothing waits in real time. */
 function harness() {
@@ -38,6 +38,12 @@ const lit = [255, 0, 0];
 const dark = new Array<number>(512).fill(0);
 
 describe('frame routing', () => {
+  it('repeats a blackout at least twice', () => {
+    // Written as a number: every other test here compares with the constant, so
+    // emptying it would pass them all.
+    expect(BLACKOUT_REPEATS_MS.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('passes a lit frame straight through', () => {
     const h = harness();
     h.router.handle(0, lit);
@@ -133,5 +139,267 @@ describe('frame routing', () => {
     h.router.handle(0, dark);
     h.router.dispose();
     expect(h.pending()).toBe(0);
+  });
+});
+
+/**
+ * A router whose sends name the target they went to, with a clock that only
+ * moves when it is told to.
+ */
+function wire(opts: Partial<FrameRouterOpts<string>> = {}) {
+  let clock = 0;
+  let nextId = 0;
+  let timers: Array<{ id: number; at: number; fn: () => void }> = [];
+  const sent: string[] = [];
+  const router = createFrameRouter<string>({
+    target: 'A',
+    address: (target, universe) => `${target}${universe}`,
+    send: (universe, channels, target) => sent.push(`${target}${universe}=${Math.max(...channels)}`),
+    setTimer: (fn, ms) => {
+      timers.push({ id: nextId, at: clock + ms, fn });
+      return nextId++;
+    },
+    clearTimer: (h) => { timers = timers.filter((t) => t.id !== h); },
+    now: () => clock,
+    ...opts,
+  });
+  const advance = (ms: number): void => {
+    const end = clock + ms;
+    for (;;) {
+      const next = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      timers = timers.filter((t) => t !== next);
+      clock = next.at;
+      next.fn();
+    }
+    clock = end;
+  };
+  /** What has been sent since the last time this was asked. */
+  const take = (): string[] => sent.splice(0);
+  return { router, advance, take };
+}
+
+const level = (v: number): number[] => [v, 0, 0];
+
+describe('which page lit what', () => {
+  it('darkens what a page was lighting when it goes, with another still connected', () => {
+    const h = wire();
+    h.router.handle(0, level(255), 'one');
+    h.take();
+    expect(h.router.clientGone('one')).toEqual([0]);
+    h.advance(200);
+    expect(h.take()).toEqual(['A0=0', 'A0=0', 'A0=0']);
+  });
+
+  it('leaves alone what another page is driving', () => {
+    const h = wire();
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(1, level(200), 'one');
+    h.router.handle(0, level(100), 'two');
+    h.take();
+    expect(h.router.clientGone('one')).toEqual([1]);
+    expect(h.take()).toEqual(['A1=0']);
+    expect(h.router.live()).toEqual([0]);
+  });
+
+  it('puts back the look of the page still here when the other one spoke last', () => {
+    const h = wire();
+    h.router.handle(0, level(100), 'two');
+    h.router.handle(0, level(255), 'one');
+    h.take();
+    expect(h.router.clientGone('one')).toEqual([]);
+    expect(h.take()).toEqual(['A0=100']);
+  });
+
+  it('has nothing to darken for a page that stopped first', () => {
+    const h = wire();
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(0, dark, 'one');
+    h.advance(200);
+    h.take();
+    expect(h.router.clientGone('one')).toEqual([]);
+    expect(h.take()).toEqual([]);
+  });
+
+  it('keeps the light of a page that reconnected before its old socket closed', () => {
+    const h = wire();
+    h.router.handle(0, level(255), 'old socket');
+    h.router.handle(0, level(255), 'new socket');
+    h.take();
+    expect(h.router.clientGone('old socket')).toEqual([]);
+    expect(h.take()).toEqual([]);
+  });
+
+  it('darkens a frozen look when another page presses stop', () => {
+    const h = wire();
+    h.router.handle(0, level(255), 'one');
+    h.take();
+    h.router.blackout(0, 'two');
+    h.advance(200);
+    expect(h.take()).toEqual(['A0=0', 'A0=0', 'A0=0']);
+    expect(h.router.live()).toEqual([]);
+  });
+
+  it('repeats an explicit stop for a universe it thinks is dark', () => {
+    const h = wire();
+    h.router.blackout(0, 'one');
+    h.advance(200);
+    expect(h.take()).toEqual(['A0=0', 'A0=0', 'A0=0']);
+  });
+
+  it('says when the rig lights and when it is dark again', () => {
+    const heard: boolean[] = [];
+    const h = wire({ onDriving: (d) => heard.push(d) });
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(1, level(255), 'one');
+    h.router.handle(0, dark, 'one');
+    expect(heard).toEqual([true]);
+    h.router.clientGone('one');
+    expect(heard).toEqual([true, false]);
+  });
+});
+
+describe('changing the output', () => {
+  it('darkens the old target, repeats included, and carries the look to the new one', () => {
+    const h = wire();
+    h.router.handle(0, level(255));
+    h.take();
+    expect(h.router.retarget('B')).toEqual([0]);
+    expect(h.take()).toEqual(['A0=0', 'B0=255']);
+    // Frames for the new target do not call off the repeats for the old one.
+    h.router.handle(0, level(200));
+    h.advance(200);
+    expect(h.take()).toEqual(['B0=200', 'A0=0', 'A0=0']);
+  });
+
+  it('sends nothing when the target is the same', () => {
+    const h = wire();
+    h.router.handle(0, level(255));
+    h.take();
+    expect(h.router.retarget('A')).toEqual([]);
+    h.advance(200);
+    expect(h.take()).toEqual([]);
+  });
+
+  it('darkens once, before the new look, when one box may hear both', () => {
+    const h = wire({ mayShare: () => true });
+    h.router.handle(0, level(255));
+    h.take();
+    h.router.retarget('B');
+    h.advance(200);
+    expect(h.take()).toEqual(['A0=0', 'B0=255']);
+  });
+
+  it('calls off the repeats when the output goes straight back', () => {
+    const h = wire();
+    h.router.handle(0, level(255));
+    h.router.retarget('B');
+    h.advance(20);
+    h.router.retarget('A');
+    h.take();
+    h.advance(200);
+    expect(h.take()).toEqual(['B0=0', 'B0=0']);
+  });
+
+  it('finishes a stop on the target it was pressed for', () => {
+    const h = wire();
+    h.router.handle(0, level(255));
+    h.router.handle(0, dark);
+    h.router.retarget('B');
+    h.take();
+    h.advance(200);
+    expect(h.take()).toEqual(['A0=0', 'A0=0']);
+  });
+
+  it('does not darken an address the new target still uses', () => {
+    // sACN: universe 0 moves from wire 1 to wire 5, and universe 1 was on wire
+    // 1 all along.
+    const h = wire({ target: '1', address: (base, u) => (u === 0 ? base : String(u)) });
+    h.router.handle(0, level(255));
+    h.router.handle(1, level(100));
+    h.take();
+    expect(h.router.retarget('5')).toEqual([]);
+    h.advance(200);
+    expect(h.take()).toEqual(['50=255']);
+  });
+
+  it('skips the repeats for a target that has been said goodbye to', () => {
+    const left: string[][] = [];
+    const h = wire({ leave: (old, stillUsed) => { left.push([old, ...stillUsed]); return true; } });
+    h.router.handle(0, level(255));
+    h.take();
+    h.router.retarget('B');
+    h.advance(200);
+    expect(left).toEqual([['A', 'B0']]);
+    expect(h.take()).toEqual(['A0=0', 'B0=255']);
+  });
+});
+
+describe('keeping a quiet universe alive', () => {
+  const run = (h: ReturnType<typeof wire>, ms: number): void => {
+    for (let t = 0; t < ms; t += 100) { h.advance(100); h.router.keepAlive(); }
+  };
+
+  it('sends a held look again about once a second while its page is connected', () => {
+    const h = wire({ keepsAlive: () => true });
+    h.router.handle(0, level(255), 'one');
+    h.take();
+    run(h, 4000);
+    const again = h.take();
+    expect(again.length).toBe(4000 / KEEP_ALIVE_MS);
+    expect(new Set(again)).toEqual(new Set(['A0=255']));
+  });
+
+  it('adds nothing while frames are arriving', () => {
+    const h = wire({ keepsAlive: () => true });
+    for (let i = 0; i < 40; i++) {
+      h.router.handle(0, level(255), 'one');
+      h.advance(25);
+      h.router.keepAlive();
+    }
+    expect(h.take()).toHaveLength(40);
+  });
+
+  it('stops for good when the page goes', () => {
+    const h = wire({ keepsAlive: () => true });
+    h.router.handle(0, level(255), 'one');
+    h.router.clientGone('one');
+    h.advance(200);
+    h.take();
+    run(h, 4000);
+    expect(h.take()).toEqual([]);
+  });
+
+  it('keeps a dark universe alive only for a while, and only where asked', () => {
+    const h = wire({ keepsAlive: () => true });
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(0, dark, 'one');
+    h.advance(200);
+    h.take();
+    run(h, DARK_KEEP_ALIVE_MS);
+    const during = h.take();
+    expect(during.length).toBeGreaterThan(30);
+    expect(new Set(during)).toEqual(new Set(['A0=0']));
+    run(h, 5000);
+    expect(h.take()).toEqual([]);
+
+    const quiet = wire({ keepsAlive: (_target, lit) => lit });
+    quiet.router.handle(0, level(255), 'one');
+    quiet.router.handle(0, dark, 'one');
+    quiet.advance(200);
+    quiet.take();
+    run(quiet, 4000);
+    expect(quiet.take()).toEqual([]);
+  });
+
+  it('lets go of a dark universe when the output changes', () => {
+    const h = wire({ keepsAlive: () => true });
+    h.router.handle(0, level(255), 'one');
+    h.router.handle(0, dark, 'one');
+    h.advance(200);
+    h.router.retarget('B');
+    h.take();
+    run(h, 4000);
+    expect(h.take()).toEqual([]);
   });
 });

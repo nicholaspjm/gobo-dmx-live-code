@@ -16,8 +16,10 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import {
+  askVersion,
   assetNameFor,
   cleanupOld,
+  createIdleGate,
   download,
   downloadPathFor,
   isNewer,
@@ -203,5 +205,77 @@ describe('the swap', () => {
     expect(() => swapInPlace(exe, join(dir, 'missing.update.exe'), 'win32')).toThrow();
     expect(readFileSync(exe, 'utf8')).toBe('old');
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('running the new file once', () => {
+  // A shell script stands in for the connector, so not on Windows.
+  it.skipIf(process.platform === 'win32')('does not hold up anything else while it starts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gobo-version-'));
+    const file = join(dir, 'slow');
+    writeFileSync(file, '#!/bin/sh\nsleep 0.4\necho 1.2.3\n', { mode: 0o755 });
+    let ticks = 0;
+    const frames = setInterval(() => ticks++, 25);
+    expect(await askVersion(file)).toBe('1.2.3');
+    clearInterval(frames);
+    // Sixteen would be every one of them. A blocked process counts none.
+    expect(ticks).toBeGreaterThan(4);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('fails on a file that will not start', async () => {
+    await expect(askVersion(join(tmpdir(), 'gobo-no-such-file'))).rejects.toThrow();
+  });
+});
+
+describe('waiting until nothing is connected', () => {
+  function harness(connected: number) {
+    const state = { connected, runs: 0 };
+    const timers: Array<() => void> = [];
+    const gate = createIdleGate({
+      busy: () => state.connected > 0,
+      run: () => { state.runs++; },
+      delayMs: 20_000,
+      setTimer: (fn) => timers.push(fn),
+    });
+    return { state, gate, runTimers: () => { for (const fn of timers.splice(0)) fn(); } };
+  }
+
+  it('looks at once when no page is connected', () => {
+    const h = harness(0);
+    h.gate.request();
+    expect(h.state.runs).toBe(1);
+  });
+
+  it('waits for the last page to go, and looks once', () => {
+    const h = harness(1);
+    h.gate.request();
+    expect(h.state.runs).toBe(0);
+    h.state.connected = 0;
+    h.gate.idle();
+    h.gate.idle();
+    h.runTimers();
+    expect(h.state.runs).toBe(1);
+  });
+
+  it('goes on waiting when the page was only reloading', () => {
+    const h = harness(1);
+    h.gate.request();
+    h.state.connected = 0;
+    h.gate.idle();
+    h.state.connected = 1;
+    h.runTimers();
+    expect(h.state.runs).toBe(0);
+    h.state.connected = 0;
+    h.gate.idle();
+    h.runTimers();
+    expect(h.state.runs).toBe(1);
+  });
+
+  it('does nothing when a page leaves and nothing was waiting', () => {
+    const h = harness(0);
+    h.gate.idle();
+    h.runTimers();
+    expect(h.state.runs).toBe(0);
   });
 });

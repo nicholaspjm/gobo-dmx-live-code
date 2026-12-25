@@ -11,6 +11,10 @@
  * Wire format expected from the UI:
  *   { type: "dmx", universes: { "1": [0, 128, 255, ...], ... } }
  *
+ * { ..., blackout: true } marks a frame sent by the stop key. Going the other
+ * way, the connector says hello (version.ts) and how its output is doing
+ * (status.ts).
+ *
  * Every socket and server here has an error handler and every send has a
  * callback, so a bad host or an unplugged cable costs frames rather than the
  * process.
@@ -19,18 +23,27 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createSocket, Socket } from 'dgram';
+import {
+  applyConfig, describeTarget, mayShareReceiver, readConfigFile, sacnBaseProblem, targetOf,
+  type BridgeConfig, type Target,
+} from './config.js';
 import { createFrameRouter } from './frames.js';
+import { createHeartbeat, PING_EVERY_MS } from './heartbeat.js';
+import { dropLoginItem, ensureLoginItem, loginItemPath, type LoginItemSystem } from './login-item.js';
+import { createOutput } from './output.js';
 import { isInsideRoot } from './serve-ui.js';
-import { oscPacketsFor } from './osc.js';
+import { createShutdown, stopOnSignals } from './shutdown.js';
+import { createStatusBoard } from './status.js';
 import { connectorHello, CONNECTOR_VERSION } from './version.js';
-import { localNetworks } from './networks.js';
+import { createNetworkWatch, localNetworks } from './networks.js';
 import { bindAddresses, createPolicy, parseAccessArgs, printable } from './access.js';
 import { listenAll, type Listening, type Refusal } from './listen.js';
-import { cleanupOld, download, downloadPathFor, fetchLatest, planUpdate, swapInPlace } from './updater.js';
+import {
+  askVersion, cleanupOld, createIdleGate, download, downloadPathFor, fetchLatest, planUpdate, swapInPlace,
+} from './updater.js';
 import { readFileSync, existsSync, statSync, writeFileSync, mkdirSync, unlinkSync, rmSync } from 'fs';
 import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { randomBytes } from 'crypto';
 import { networkInterfaces, homedir, hostname } from 'os';
 import { spawn, execFileSync } from 'child_process';
 
@@ -62,33 +75,6 @@ https://github.com/nicholaspjm/gobo-dmx-live-code`);
 }
 
 // ─── Config ──────────────────────────────────────────────────────────────────
-
-/** The output modes the router below implements. */
-const OUTPUT_MODES = ['artnet', 'sacn', 'osc', 'mock'] as const;
-
-type OutputMode = (typeof OUTPUT_MODES)[number];
-
-interface BridgeConfig {
-  mode: OutputMode;
-  artnet?: { host: string; port?: number };
-  sacn?: { universe?: number; priority?: number };
-  osc?: { host: string; port: number };
-  mock?: { logIntervalFrames?: number };
-}
-
-/**
- * Both entry points (the config file and runtime config messages) check this
- * before assigning config.mode, so an invalid value cannot reach the router.
- * The router has no fallback branch: a fallback to mock would turn a typo like
- * "artnett" into mock output while nothing reached the rig.
- */
-function isOutputMode(value: unknown): value is OutputMode {
-  return typeof value === 'string' && (OUTPUT_MODES as readonly string[]).includes(value);
-}
-
-function unknownModeMessage(value: unknown): string {
-  return `unknown output mode ${JSON.stringify(value)}; valid modes are ${OUTPUT_MODES.join(', ')}`;
-}
 
 /**
  * Where to read bridge.config.json from.
@@ -160,16 +146,16 @@ const configPath = resolveConfigPath();
 
 let config: BridgeConfig = { mode: 'mock' };
 try {
-  const loaded = JSON.parse(readFileSync(configPath, 'utf-8')) as BridgeConfig;
-  if (isOutputMode(loaded.mode)) {
-    config = loaded;
+  const loaded = JSON.parse(readFileSync(configPath, 'utf-8')) as Record<string, unknown>;
+  const { config: usable, refused, warning } = readConfigFile(loaded);
+  config = usable;
+  if (warning) console.error(`[bridge] bridge.config.json: ${warning}`);
+  if (refused === null) {
     console.log(`[bridge] config loaded, mode: ${config.mode}`);
   } else {
-    // Keep the rest of the file so correcting the mode is the only edit
-    // needed. Logged as an error so it does not look like a working output.
-    config = { ...loaded, mode: 'mock' };
-    console.error(`[bridge] bridge.config.json: ${unknownModeMessage(loaded.mode)}`);
-    console.error('[bridge] falling back to mock: nothing reaches the rig until the mode is corrected.');
+    // Logged as an error so it does not look like a working output.
+    console.error(`[bridge] bridge.config.json: ${refused}`);
+    console.error('[bridge] falling back to mock: nothing reaches the rig until that is corrected.');
   }
 } catch (err) {
   // A missing file is a normal first run. Unreadable or malformed JSON is a
@@ -204,7 +190,11 @@ function explainSocketError(err: NodeJS.ErrnoException): string {
     case 'ENETUNREACH':
     case 'EHOSTUNREACH':
     case 'ENETDOWN':
-      return 'no route to that address: check the interface is up and on the same subnet as the node';
+      return 'no route to that address: check the interface is up and on the same subnet as the node'
+        // macOS answers the same way when it has not allowed the program onto
+        // the local network, and a login item gets no prompt anyone sees.
+        + (process.platform === 'darwin'
+          ? ', and that gobo is allowed in System Settings, Privacy & Security, Local Network' : '');
     case 'ENOTFOUND':
     case 'EAI_AGAIN':
       return 'that host name could not be resolved: pass a literal IP address instead';
@@ -228,10 +218,25 @@ function explainSocketError(err: NodeJS.ErrnoException): string {
 const SEND_ERROR_REPEAT_MS = 5000;
 const _sendErrors = new Map<string, { last: number; suppressed: number }>();
 
+/** A send that fails now and then is one problem, not a new one each time. */
+const SEND_RECOVERED_MS = 2000;
+let _lastSendErrorAt = 0;
+
 function reportSendError(protocol: string, target: string, err: NodeJS.ErrnoException): void {
   const code = err.code ?? 'error';
   const key = `${protocol}|${code}|${target}`;
   const now = Date.now();
+  // Only for where output goes now. The dark frames for a target that is being
+  // left can fail too, and nobody needs to act on that.
+  if (isCurrentTarget(protocol, target)) {
+    _lastSendErrorAt = now;
+    // One entry per kind for the page. sACN has an address per universe, and
+    // naming each would push everything else off the list.
+    const id = `send:${protocol}:${code}`;
+    if (!_status.has(id)) {
+      _status.raise(id, 'error', `${protocol} to ${target} is not getting out, ${code}: ${explainSocketError(err)}`);
+    }
+  }
   const seen = _sendErrors.get(key);
 
   if (seen && now - seen.last < SEND_ERROR_REPEAT_MS) {
@@ -244,6 +249,25 @@ function reportSendError(protocol: string, target: string, err: NodeJS.ErrnoExce
     `[bridge] ${protocol} send to ${target} failed, ${code}: ${explainSocketError(err)}${repeats}`,
   );
   _sendErrors.set(key, { last: now, suppressed: 0 });
+}
+
+function isCurrentTarget(protocol: string, target: string): boolean {
+  switch (_target.mode) {
+    case 'sacn':
+      return protocol === 'sACN';
+    case 'artnet':
+      return protocol === 'Art-Net' && target === `${_target.host}:${_target.port}`;
+    case 'osc':
+      return protocol === 'OSC' && target === `${_target.host}:${_target.port}`;
+    case 'mock':
+      return false;
+  }
+}
+
+function reportSendOk(): void {
+  if (_lastSendErrorAt === 0 || Date.now() - _lastSendErrorAt < SEND_RECOVERED_MS) return;
+  _lastSendErrorAt = 0;
+  _status.clear('send');
 }
 
 // ─── UDP socket (shared by Art-Net, sACN and OSC) ────────────────────────────
@@ -261,6 +285,7 @@ function createUdpSocket(reason: string): Socket {
 
   socket.on('error', (err: NodeJS.ErrnoException) => {
     console.error(`[bridge] UDP socket error ${err.code ?? 'error'}: ${explainSocketError(err)}`);
+    _status.raise('socket', 'error', `UDP socket error ${err.code ?? 'error'}: ${explainSocketError(err)}`);
   });
 
   // Node closes the socket after a fatal socket error. Drop the reference so
@@ -294,385 +319,53 @@ if (config.mode === 'artnet' || config.mode === 'sacn' || config.mode === 'osc')
   udp = createUdpSocket(`startup, mode ${config.mode}`);
 }
 
-// sACN CID: 16-byte identifier, generated once per process
-const SACN_CID = randomBytes(16);
-
-// ─── ArtNet ──────────────────────────────────────────────────────────────────
-
-const ARTNET_PORT = 6454;
-const ARTNET_DEFAULT_HOST = '255.255.255.255';
-
-/**
- * Build an ArtDmx packet per Art-Net 4 spec.
- *
- * Layout (530 bytes total = 18 header + 512 data):
- *   0..7   ID string "Art-Net" + null terminator (8 bytes, ASCII)
- *   8..9   OpCode:  OpOutput = 0x5000, transmitted LOW BYTE FIRST on the wire
- *                   (bytes 0x00, 0x50; writeUInt16LE(0x5000) does this)
- *   10..11 ProtVer: 14, HIGH BYTE FIRST (big-endian)
- *   12     Sequence (0 disables ordering enforcement on the receiver)
- *   13     Physical input port on the sender (cosmetic, 0 is fine)
- *   14     SubUni:  low byte of the 15-bit universe address (sub-net << 4 | uni)
- *   15     Net:     upper 7 bits of the universe address
- *   16..17 Length:  DMX data byte count, HIGH BYTE FIRST (512 for a full frame)
- *   18..529 DMX data (start-code is implicit 0 and NOT included here)
- *
- * `OpOutput` is 0x5000, not 0x0050. A receiver reads the two OpCode bytes as a
- * little-endian uint16, so the byte pattern 0x50 0x00 reads as 0x0050 (unknown,
- * silently dropped) and 0x00 0x50 reads as 0x5000 (ArtDmx, accepted).
- */
-function buildArtDmxPacket(universe: number, data: number[]): Buffer {
-  const buf = Buffer.alloc(530);
-
-  // ID: "Art-Net\0"
-  buf.write('Art-Net\0', 0, 'ascii');
-
-  // OpCode: OpOutput / OpDmx = 0x5000, wire order is low byte first.
-  buf.writeUInt16LE(0x5000, 8);
-
-  // Protocol version 14, high byte first
-  buf.writeUInt16BE(14, 10);
-
-  // Sequence + Physical
-  buf[12] = 0;
-  buf[13] = 0;
-
-  // Universe split into SubUni (low 8 bits) and Net (high 7 bits).
-  buf[14] = universe & 0xff;
-  buf[15] = (universe >> 8) & 0x7f;
-
-  // Length of DMX data, high byte first. 512 = full universe.
-  buf.writeUInt16BE(512, 16);
-
-  // DMX data. Start code is implicit 0 and NOT transmitted as part of the data.
-  for (let i = 0; i < 512; i++) {
-    buf[18 + i] = data[i] ?? 0;
-  }
-
-  return buf;
-}
-
-let _artnetSendCount = 0;
-
-function sendArtNet(universe: number, data: number[]): void {
-  if (!udp) return;
-  const host = config.artnet?.host ?? ARTNET_DEFAULT_HOST;
-  const port = config.artnet?.port ?? ARTNET_PORT;
-  const packet = buildArtDmxPacket(universe, data);
-  udp.send(packet, port, host, (err) => {
-    if (err) reportSendError('Art-Net', `${host}:${port}`, err);
-  });
-  _artnetSendCount++;
-  if (_artnetSendCount === 1 || _artnetSendCount % 100 === 0) {
-    const active = data.filter(v => v > 0).length;
-    console.log(`[bridge] ArtNet → ${host}:${port} uni${universe} (${active} active ch, packet #${_artnetSendCount})`);
-  }
-}
-
-// ─── sACN (E1.31) ────────────────────────────────────────────────────────────
-
-const SACN_PORT = 5568;
-
-// Source name, and the width of the framing-layer field that carries it.
-// E1.31 §6.2.2 fixes that field at 64 bytes: null-terminated, null-padded,
-// followed immediately by Priority at offset 108. The write below is capped at
-// SACN_SOURCE_NAME_BYTES, so a longer name would be truncated rather than run
-// over Priority and shift every field after it.
-const SACN_SOURCE_NAME = 'gobo';
-const SACN_SOURCE_NAME_BYTES = 64;
-
-const ACN_IDENT = Buffer.from([
-  0x41, 0x53, 0x43, 0x2d, 0x45, 0x31, 0x2e, 0x31, 0x37, 0x00, 0x00, 0x00,
-]);
-
-// E1.31 reserves universe 0 and everything from 64000 up; 1-63999 is all a
-// conformant receiver will look at.
-const SACN_UNIVERSE_MIN = 1;
-const SACN_UNIVERSE_MAX = 63999;
-const SACN_DEFAULT_BASE = 1;
-
-/**
- * Sequence numbers are per universe (E1.31 §6.2.5): a receiver compares each
- * packet against the last one it saw for that universe and discards anything
- * out of order. A single process-wide counter would jump by the number of
- * universes in the rotation, and receivers would drop frames until the numbers
- * caught up, roughly 170ms of black per gap.
- *
- * Keyed on the WIRE universe, not the scene universe, because the wire number
- * is the only one the receiver sees. Two scene universes sharing one wire
- * universe must draw from the same counter or every packet looks out of order.
- */
-const _sacnSeq = new Map<number, number>();
-
-function nextSacnSeq(wireUniverse: number): number {
-  const current = _sacnSeq.get(wireUniverse) ?? 0;
-  _sacnSeq.set(wireUniverse, (current + 1) & 0xff);
-  return current;
-}
-
-/** Invalid bases already named in the log, so the warning stays a one-off. */
-const _sacnBaseWarned = new Set<number>();
-
-/**
- * The base universe to use: the configured one if it can legally go on the
- * wire, otherwise the default.
- *
- * Scene code can call sacn(0). The argument defaults to 1, but nothing stops a
- * 0, and E1.31 reserves universe 0. An unchecked base produces packets no
- * conformant receiver accepts, which looks like a dead rig. Fall back to the
- * default and log the fallback.
- */
-function sacnBase(): number {
-  const configured = config.sacn?.universe;
-  if (configured === undefined) return SACN_DEFAULT_BASE;
-  if (
-    Number.isInteger(configured) &&
-    configured >= SACN_UNIVERSE_MIN &&
-    configured <= SACN_UNIVERSE_MAX
-  ) {
-    return configured;
-  }
-
-  if (!_sacnBaseWarned.has(configured)) {
-    _sacnBaseWarned.add(configured);
-    console.error(
-      `[bridge] sACN: base universe ${JSON.stringify(configured)} is not a whole number in the legal E1.31 ` +
-      `range ${SACN_UNIVERSE_MIN}-${SACN_UNIVERSE_MAX}; using ${SACN_DEFAULT_BASE} instead. ` +
-      `Correct the sacn(<base>) call or bridge.config.json.`,
-    );
-  }
-  return SACN_DEFAULT_BASE;
-}
-
-/**
- * Map a scene universe onto the sACN universe that goes on the wire.
- *
- * Only scene universe 0 is remapped; every other universe goes out unchanged.
- *
- * Every scene call defaults to universe 0, the fixture family and the channel
- * family (ch(), dim(), rgb()) alike. E1.31 reserves 0, so a scene that never
- * names a universe would otherwise multicast to one that conformant receivers
- * drop. Remapping only
- * that value leaves working rigs alone: scene uni 1 stays sACN uni 1, scene uni
- * 7 stays 7.
- *
- * Art-Net and OSC addressing is unchanged: both use the scene universe as-is.
- */
-function sacnUniverseFor(sceneUniverse: number): number {
-  return sceneUniverse === 0 ? sacnBase() : sceneUniverse;
-}
-
-/**
- * Which scene universe first claimed each wire universe, and which collisions
- * have been reported.
- *
- * Setting the base to B while the scene also writes universe B directly points
- * scene uni 0 and scene uni B at the same wire universe. Both still send and
- * each frame overwrites the other, so a fixture flickers between two looks.
- * Log both scene universes rather than merging silently.
- */
-const _sacnWireOwner = new Map<number, number>();
-const _sacnCollisionWarned = new Set<number>();
-
-function checkWireCollision(sceneUniverse: number, wireUniverse: number): void {
-  const owner = _sacnWireOwner.get(wireUniverse);
-  if (owner === undefined) {
-    _sacnWireOwner.set(wireUniverse, sceneUniverse);
-    return;
-  }
-  if (owner === sceneUniverse || _sacnCollisionWarned.has(wireUniverse)) return;
-
-  _sacnCollisionWarned.add(wireUniverse);
-  console.error(
-    `[bridge] sACN: scene uni ${owner} and scene uni ${sceneUniverse} both map to sACN uni ${wireUniverse}. ` +
-    `They are not merged; each frame overwrites the other on the wire. Scene uni 0 is remapped to the base ` +
-    `universe (currently ${sacnBase()}). Move one of them or pick another base with sacn(<base>).`,
-  );
-}
-
-/** Build a full E1.31 UDP packet for one (wire) universe. */
-function buildSACNPacket(universe: number, data: number[], priority = 100): Buffer {
-  const TOTAL = 638; // 126-byte header, whose last byte is the DMX start code, + 512 slots
-  const buf = Buffer.alloc(TOTAL, 0);
-
-  // ── Root Layer ──────────────────────────────────────────────────
-  buf.writeUInt16BE(0x0010, 0); // Preamble size
-  buf.writeUInt16BE(0x0000, 2); // Postamble size
-  ACN_IDENT.copy(buf, 4);      // ACN packet identifier [4-15]
-
-  // Root PDU length: from offset 16 to end = 638-16 = 622, flags = 0x7000
-  buf.writeUInt16BE(0x7000 | (TOTAL - 16), 16);
-  buf.writeUInt32BE(0x00000004, 18); // Root vector (E1.31 data)
-  SACN_CID.copy(buf, 22);           // CID [22-37]
-
-  // ── Framing Layer ───────────────────────────────────────────────
-  // PDU length from offset 38 to end = 638-38 = 600
-  buf.writeUInt16BE(0x7000 | (TOTAL - 38), 38);
-  buf.writeUInt32BE(0x00000002, 40);              // Framing vector (DATA_PACKET)
-
-  // Source name [44-107]: "gobo\0" padded. buf is allocated zero-filled, so the
-  // bytes after the name are already the nulls the spec asks for.
-  buf.write(SACN_SOURCE_NAME, 44, SACN_SOURCE_NAME_BYTES, 'ascii');
-
-  buf[108] = priority & 0xff;                     // Priority
-  buf[109] = 0x00;                                // Reserved hi
-  buf[110] = 0x00;                                // Reserved lo
-  buf[111] = nextSacnSeq(universe);               // Sequence number, per universe
-  buf[112] = 0x00;                                // Options
-  buf.writeUInt16BE(universe, 113);               // Universe [113-114]
-
-  // ── DMP Layer ───────────────────────────────────────────────────
-  // PDU length from offset 115 to end = 638-115 = 523
-  buf.writeUInt16BE(0x7000 | (TOTAL - 115), 115);
-  buf[117] = 0x02;                    // DMP vector (SET_PROPERTY)
-  buf[118] = 0xa1;                    // Address + data type
-  buf.writeUInt16BE(0x0000, 119);     // First property address
-  buf.writeUInt16BE(0x0001, 121);     // Address increment
-  buf.writeUInt16BE(513, 123);        // Property count (start code + 512)
-  buf[125] = 0x00;                    // DMX start code
-
-  // DMX data [126-637]
-  for (let i = 0; i < 512; i++) {
-    buf[126 + i] = data[i] ?? 0;
-  }
-
-  return buf;
-}
-
-/** Multicast group for a universe, per E1.31: 239.255.<hi>.<lo>. */
-function sacnMulticastAddr(universe: number): string {
-  return `239.255.${(universe >> 8) & 0xff}.${universe & 0xff}`;
-}
-
-let _sacnSendCount = 0;
-const _sacnRangeWarned = new Set<number>();
-
-function sendSACN(sceneUniverse: number, data: number[]): void {
-  if (!udp) return;
-
-  const universe = sacnUniverseFor(sceneUniverse);
-
-  if (universe < SACN_UNIVERSE_MIN || universe > SACN_UNIVERSE_MAX) {
-    // Only a scene universe can land here: scene uni 0 maps to the base, which
-    // sacnBase() has already forced into range. This runs once per universe per
-    // frame, so warn once and stay quiet after that; at 60Hz an unthrottled
-    // line floods the log.
-    if (!_sacnRangeWarned.has(sceneUniverse)) {
-      _sacnRangeWarned.add(sceneUniverse);
-      console.error(
-        `[bridge] sACN: scene uni ${sceneUniverse} is outside the legal E1.31 range ` +
-        `${SACN_UNIVERSE_MIN}-${SACN_UNIVERSE_MAX}; skipping this universe. Scene universes go on the wire ` +
-        `unchanged; only scene uni 0 is remapped, to the base universe.`,
-      );
-    }
-    return;
-  }
-
-  checkWireCollision(sceneUniverse, universe);
-
-  const priority = config.sacn?.priority ?? 100;
-  const packet = buildSACNPacket(universe, data, priority);
-  const addr = sacnMulticastAddr(universe);
-  udp.send(packet, SACN_PORT, addr, (err) => {
-    if (err) reportSendError('sACN', `${addr}:${SACN_PORT}`, err);
-  });
-
-  _sacnSendCount++;
-  if (_sacnSendCount === 1 || _sacnSendCount % 100 === 0) {
-    const active = data.filter(v => v > 0).length;
-    console.log(
-      `[bridge] sACN → ${addr}:${SACN_PORT} scene uni ${sceneUniverse} → sACN uni ${universe} ` +
-      `(${active} active ch, packet #${_sacnSendCount})`,
-    );
-  }
-}
-
-// ─── OSC output ──────────────────────────────────────────────────────────────
-
-// Building the packets lives in osc.ts, which holds no sockets and so can be
-// tested. This file only decides where to send them.
-
-let _oscSendCount = 0;
-const _oscPrevData = new Map<number, number[]>();
-
-function sendOSC(universe: number, data: number[]): void {
-  if (!udp) return;
-  const host = config.osc?.host ?? '127.0.0.1';
-  const port = config.osc?.port ?? 9000;
-  const prev = _oscPrevData.get(universe);
-
-  // Bundles, not a datagram per channel. A channel goes in when it is lit, or
-  // when it was lit last frame and has gone out: a receiver holds its last
-  // value, so a channel that merely stops being mentioned would stay put.
-  const packets = oscPacketsFor(universe, data, prev);
-  for (const msg of packets) {
-    udp.send(msg, port, host, (err) => {
-      if (err) reportSendError('OSC', `${host}:${port}`, err);
-    });
-  }
-
-  _oscPrevData.set(universe, [...data]);
-
-  _oscSendCount++;
-  if (_oscSendCount === 1 || _oscSendCount % 100 === 0) {
-    const active = data.filter(v => v > 0).length;
-    console.log(
-      `[bridge] OSC → ${host}:${port} uni${universe} ` +
-      `(${active} active ch in ${packets.length} packet(s), frame #${_oscSendCount})`,
-    );
-  }
-}
-
-// ─── Mock output ─────────────────────────────────────────────────────────────
-
-let _mockFrame = 0;
-
-/**
- * Console output for when no rig is attached. The interval is configurable
- * (mock.logIntervalFrames) because the send rate is: the default of 30 frames
- * is about two lines a second at the UI's default 60 Hz, and wants doubling if
- * the send rate is raised to 120.
- */
-function sendMock(universe: number, data: number[]): void {
-  _mockFrame++;
-  const interval = Math.max(1, Math.floor(config.mock?.logIntervalFrames ?? 30));
-  if (_mockFrame % interval !== 0) return;
-
-  const active = data
-    .map((v, i) => ({ ch: i + 1, v }))
-    .filter(({ v }) => v > 0);
-
-  if (active.length > 0) {
-    const summary = active.map(({ ch, v }) => `ch${ch}=${v}`).join('  ');
-    console.log(`[mock] uni${universe} | ${summary}`);
-  }
-}
-
 // ─── Where output is going ───────────────────────────────────────────────────
+//
+// The packets are built in artnet.ts, sacn.ts and osc.ts and sent by output.ts;
+// frames.ts decides what goes out and when. This part joins them to the socket.
+
+/** Worked out from the config whenever it changes, and never edited in place. */
+let _target: Target = targetOf(config);
+
+const _status = createStatusBoard({
+  output: () => ({ mode: _target.mode, target: describeTarget(_target) }),
+  broadcast: (status) => tellPages(status),
+});
+
+const _output = createOutput({
+  socket: () => udp,
+  onSendError: reportSendError,
+  onSendOk: reportSendOk,
+  onProblem: (id, text) => {
+    console.error(`[bridge] ${text}`);
+    _status.raise(id, id.startsWith('sacn-range') ? 'error' : 'warning', text);
+  },
+  mockInterval: () => config.mock?.logIntervalFrames ?? 30,
+});
+
+/** Told when the rig goes from dark to lit and back. See onDriving(). */
+const _drivingListeners = new Set<(driving: boolean) => void>();
 
 /**
- * One line describing where frames are going. The startup banner and the
- * runtime config log both use this, so they cannot drift from each other or
- * from the sender (a separate sACN line could print a universe number the
- * sender never puts on the wire).
+ * Which universes are live, who lit them, and how a blackout is repeated. Lives
+ * in its own module so it can be tested: importing this file starts listening
+ * sockets.
  */
-function describeOutput(): string {
-  switch (config.mode) {
-    case 'artnet':
-      return `artnet → ${config.artnet?.host ?? ARTNET_DEFAULT_HOST}:${config.artnet?.port ?? ARTNET_PORT}`;
-    case 'sacn': {
-      // sacnBase(), not the raw config value: this line describes what the
-      // sender does, including the fallback when the configured base is
-      // unusable. It calls the sender's own function, so it cannot drift.
-      const base = sacnBase();
-      return `sacn → multicast :${SACN_PORT}, priority ${config.sacn?.priority ?? 100} ` +
-        `(scene uni 0 → sACN uni ${base}; every other scene uni goes out unchanged, 1 → 1, 7 → 7)`;
-    }
-    case 'osc':
-      return `osc → ${config.osc?.host ?? '127.0.0.1'}:${config.osc?.port ?? 9000}`;
-    case 'mock':
-      return 'mock → console only, nothing leaves this machine';
-  }
+const _router = createFrameRouter<Target>({
+  target: _target,
+  send: _output.send,
+  address: _output.address,
+  leave: _output.leave,
+  mayShare: (a, b) => mayShareReceiver(a, b, ownNetworks().map((n) => n.broadcast)),
+  // Dark universes only on sACN, where silence means the source is lost. On
+  // Art-Net a page that has stopped would go on arguing with whatever else
+  // drives the same universe. OSC holds its values and mock only logs.
+  keepsAlive: (target, lit) => target.mode === 'sacn' || (lit && target.mode === 'artnet'),
+  onDriving: (driving) => { for (const fn of _drivingListeners) fn(driving); },
+});
+
+function ownNetworks(): ReturnType<typeof localNetworks> {
+  return localNetworks(networkInterfaces());
 }
 
 // ─── Runtime config update ───────────────────────────────────────────────────
@@ -683,54 +376,60 @@ function handleConfigMessage(msg: Record<string, unknown>): void {
     return;
   }
 
-  if (!isOutputMode(msg.mode)) {
-    // Keep the current mode: a typo must not take away a working output, and
-    // dropping to mock would look like success.
-    console.error(`[bridge] config message: ${unknownModeMessage(msg.mode)}. Staying in ${config.mode} mode.`);
+  _status.clear('config');
+  const change = applyConfig(config, msg);
+  if (change.refused !== null) {
+    const text = `${change.refused}. Output stays on ${describeTarget(_target)}`;
+    console.error(`[bridge] config message: ${text}`);
+    _status.raise('config', 'error', text);
     return;
   }
-
-  const newMode = msg.mode;
-  config.mode = newMode;
-
-  if (msg.artnet && typeof msg.artnet === 'object') {
-    const a = msg.artnet as Record<string, unknown>;
-    config.artnet = {
-      host: typeof a.host === 'string' ? a.host : config.artnet?.host ?? '127.0.0.1',
-      port: typeof a.port === 'number' ? a.port : config.artnet?.port ?? 6454,
-    };
+  if (change.warning !== null) {
+    console.error(`[bridge] config message: ${change.warning}`);
+    _status.raise('config', 'warning', change.warning);
   }
+  config = change.config;
 
-  if (msg.sacn && typeof msg.sacn === 'object') {
-    const s = msg.sacn as Record<string, unknown>;
-    config.sacn = {
-      universe: typeof s.universe === 'number' ? s.universe : config.sacn?.universe ?? SACN_DEFAULT_BASE,
-      priority: typeof s.priority === 'number' ? s.priority : config.sacn?.priority ?? 100,
-    };
-    // A new base moves scene uni 0 to a different wire universe, so the old
-    // collision bookkeeping describes a mapping that no longer exists. The
-    // warn-once state is cleared too, so a base that is still wrong is
-    // reported again.
-    _sacnRangeWarned.clear();
-    _sacnBaseWarned.clear();
-    _sacnWireOwner.clear();
-    _sacnCollisionWarned.clear();
-  }
-
-  if (msg.osc && typeof msg.osc === 'object') {
-    const o = msg.osc as Record<string, unknown>;
-    config.osc = {
-      host: typeof o.host === 'string' ? o.host : config.osc?.host ?? '127.0.0.1',
-      port: typeof o.port === 'number' ? o.port : config.osc?.port ?? 9000,
-    };
-  }
+  // A new base moves scene uni 0 to a different wire universe, so what was
+  // reported about the old mapping may no longer hold. Cleared on every sACN
+  // config, so a scene that is still wrong is reported again.
+  _output.forgetProblems();
+  _status.clear('sacn-clash');
+  _status.clear('sacn-range');
 
   // Create UDP socket if switching to a network mode and none exists
-  if ((newMode === 'artnet' || newMode === 'sacn' || newMode === 'osc') && !udp) {
-    udp = createUdpSocket(`switched to ${newMode}`);
+  if (config.mode !== 'mock' && !udp) {
+    _status.clear('socket');
+    udp = createUdpSocket(`switched to ${config.mode}`);
   }
 
-  console.log(`[bridge] config updated: ${describeOutput()}`);
+  const next = targetOf(config);
+  if (describeTarget(next) !== describeTarget(_target)) {
+    _lastSendErrorAt = 0;
+    _status.clear('send');
+  }
+  _target = next;
+  // Darkens what the old target was left showing. Every run of a scene sends
+  // its config again, and one that changes nothing does nothing here.
+  const darkened = _router.retarget(next);
+  if (darkened.length > 0) {
+    console.log(`[bridge] output changed: blacking out universe ${darkened.join(', ')} on the old one`);
+  }
+
+  console.log(`[bridge] config updated: ${describeTarget(_target)}`);
+  checkTarget();
+  _status.refresh();
+}
+
+/** Look for a target that can be sent to and still lights nothing. */
+function checkTarget(): void {
+  const base = sacnBaseProblem(config);
+  if (base === null) {
+    _status.clear('sacn-base');
+  } else {
+    console.error(`[bridge] ${base}`);
+    _status.raise('sacn-base', 'warning', base);
+  }
   warnIfSendingToSelf();
 }
 
@@ -743,18 +442,18 @@ function handleConfigMessage(msg: Record<string, unknown>): void {
  * system that can see the local interface list, so the check belongs here.
  */
 function warnIfSendingToSelf(): void {
-  const host = config.mode === 'artnet' ? config.artnet?.host
-    : config.mode === 'osc' ? config.osc?.host
-    : undefined;
-  if (!host || host === '127.0.0.1' || host === 'localhost') return;
+  _status.clear('own-address');
+  if (_target.mode !== 'artnet' && _target.mode !== 'osc') return;
+  const { host } = _target;
+  if (host === '127.0.0.1' || host === 'localhost') return;
 
   for (const addrs of Object.values(networkInterfaces())) {
     for (const a of addrs ?? []) {
       if (a.family === 'IPv4' && !a.internal && a.address === host) {
-        console.warn(
-          `[bridge] ${host} is this machine's own address, so nothing reaches the rig. ` +
-          `Use the node's IP, or the broadcast address for that subnet.`,
-        );
+        const text = `${host} is this machine's own address, so nothing reaches the rig. `
+          + "Use the node's IP, or the broadcast address for that subnet";
+        console.warn(`[bridge] ${text}.`);
+        _status.raise('own-address', 'warning', text);
         return;
       }
     }
@@ -766,51 +465,11 @@ function warnIfSendingToSelf(): void {
 let _dmxMsgCount = 0;
 
 /**
- * Put one frame on the wire, whichever wire this bridge is configured for.
- *
- * No `default:` on purpose. Every mode is listed and config.mode is validated
- * before it is assigned; a catch-all branch would route a mistyped mode into
- * mock with no complaint.
+ * `stop` marks a frame the operator's stop key sent. Its dark universes get the
+ * repeats even if they are thought to be dark already, because someone pressing
+ * stop again is looking at a light that is still on.
  */
-function sendFrame(universe: number, channels: number[]): void {
-  switch (config.mode) {
-    case 'artnet':
-      sendArtNet(universe, channels);
-      break;
-    case 'sacn':
-      sendSACN(universe, channels);
-      break;
-    case 'osc':
-      sendOSC(universe, channels);
-      break;
-    case 'mock':
-      sendMock(universe, channels);
-      break;
-  }
-}
-
-/**
- * Which universes are live, and how a blackout is repeated. Lives in its own
- * module so it can be tested: importing this file starts listening sockets.
- */
-const _router = createFrameRouter({ send: sendFrame });
-
-/**
- * Darken every universe that has carried data, then forget them.
- *
- * A closed tab, a crashed browser or a shut laptop lid ends the WebSocket
- * without any final frame, and DMX receivers hold their last value forever,
- * so the rig would stay lit on whatever was on screen at the time. The stop
- * action in the app blacks out when the operator asks; this covers the case
- * where nobody got to ask.
- */
-function blackoutAll(reason: string): void {
-  const darkened = _router.blackoutAll();
-  if (darkened.length === 0) return;
-  console.log(`[bridge] ${reason}: blacking out universe ${darkened.join(', ')}`);
-}
-
-function handleDmxMessage(universes: Record<string, number[]>): void {
+function handleDmxMessage(universes: Record<string, number[]>, client: WebSocket, stop: boolean): void {
   _dmxMsgCount++;
   if (_dmxMsgCount === 1) {
     console.log(`[bridge] receiving DMX data (${Object.keys(universes).length} universe(s))`);
@@ -818,7 +477,8 @@ function handleDmxMessage(universes: Record<string, number[]>): void {
   for (const [uniStr, channels] of Object.entries(universes)) {
     const universe = parseInt(uniStr, 10);
     if (isNaN(universe) || channels.length < 1) continue;
-    _router.handle(universe, channels);
+    if (stop && !channels.some((v) => v > 0)) _router.blackout(universe, client);
+    else _router.handle(universe, channels, client);
   }
 }
 
@@ -906,6 +566,37 @@ wss.on('error', (err) => {
   console.error(`[bridge] WebSocket server error ${(err as NodeJS.ErrnoException).code ?? 'error'}: ${err.message}`);
 });
 
+/** Send a message to every page that is connected. */
+function tellPages(message: object): void {
+  const text = JSON.stringify(message);
+  for (const ws of wss.clients) {
+    // The callback keeps a failed write off the socket's shared error path. The
+    // page it was for has gone, which its own close event deals with.
+    if (ws.readyState === WebSocket.OPEN) ws.send(text, () => { /* gone */ });
+  }
+}
+
+const _heartbeat = createHeartbeat<WebSocket>(() => wss.clients);
+
+const _networks = createNetworkWatch(ownNetworks, (networks) => {
+  console.log('[bridge] the networks on this computer changed');
+  tellPages(connectorHello(AUTO_UPDATE, networks));
+  warnIfSendingToSelf();
+});
+
+/** Fine enough that a universe is re-sent within the second E1.31 asks for. */
+const KEEP_ALIVE_CHECK_MS = 200;
+const NETWORK_CHECK_MS = 3000;
+const _timers = [
+  setInterval(() => _router.keepAlive(), KEEP_ALIVE_CHECK_MS),
+  setInterval(() => _heartbeat.beat(), PING_EVERY_MS),
+  setInterval(() => { if (wss.clients.size > 0) _networks.check(); }, NETWORK_CHECK_MS),
+];
+for (const timer of _timers) timer.unref();
+
+/** Set once the connector is on its way out, and never cleared. */
+let _stopping = false;
+
 wss.on('connection', (ws: WebSocket) => {
   console.log(`[bridge] client connected (${wss.clients.size} total)`);
   // A page is driving the rig, so a waiting update waits longer.
@@ -923,18 +614,25 @@ wss.on('connection', (ws: WebSocket) => {
   // silence as an old connector. Sent after the error handler above is
   // installed, so a client that vanishes during the write cannot take the
   // process with it.
-  ws.send(JSON.stringify(connectorHello(AUTO_UPDATE, localNetworks(networkInterfaces()))), (err) => {
+  ws.send(JSON.stringify(connectorHello(AUTO_UPDATE, ownNetworks())), (err) => {
     // A callback rather than none, so a failed write lands here instead of on
     // the socket's shared error path. Nothing to do about it: the only page
     // this mattered to has gone.
     if (err) console.log(`[bridge] client left before the version reached it: ${err.message}`);
   });
+  // Then how its output is doing, so a page opened after a problem started
+  // hears about it too.
+  ws.send(JSON.stringify(_status.snapshot()), () => { /* gone, as above */ });
+
+  ws.on('pong', () => _heartbeat.alive(ws));
 
   ws.on('message', (raw) => {
+    if (_stopping) return;
+    _heartbeat.alive(ws);
     try {
       const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
       if (msg.type === 'dmx' && msg.universes) {
-        handleDmxMessage(msg.universes as Record<string, number[]>);
+        handleDmxMessage(msg.universes as Record<string, number[]>, ws, msg.blackout === true);
       } else if (msg.type === 'config') {
         handleConfigMessage(msg);
       } else {
@@ -947,17 +645,28 @@ wss.on('connection', (ws: WebSocket) => {
 
   ws.on('close', () => {
     console.log(`[bridge] client disconnected (${wss.clients.size} remaining)`);
-    // Black out when the last client leaves. A closed tab sends no final
-    // frame, and receivers hold their last value indefinitely.
+    // Darken what this page was lighting. A closed tab, a crashed browser or a
+    // shut laptop lid sends no final frame, and receivers hold their last value
+    // indefinitely. The stop action in the app blacks out when the operator
+    // asks; this covers the case where nobody got to ask. Universes that
+    // another page is driving are left to it.
+    const darkened = _router.clientGone(ws);
+    if (darkened.length > 0) {
+      console.log(`[bridge] app disconnected: blacking out universe ${darkened.join(', ')}`);
+    }
     if (wss.clients.size === 0) {
-      blackoutAll('app disconnected');
       _lastClientLeftAt = Date.now();
       scheduleIdleUpdate();
+      _updateGate.idle();
     }
   });
 });
 
-const PORT = 3001;
+/**
+ * The page looks for the connector on 3001 and nowhere else. GOBO_PORT is for
+ * tests, so they can run beside a connector that is in use.
+ */
+const PORT = Number(process.env.GOBO_PORT) || 3001;
 
 /**
  * Where the app lives when the connector is not serving a local copy. Also the
@@ -1044,81 +753,53 @@ function logRefusal(req: IncomingMessage, refusal: Refusal): void {
 // Per-user only: no administrator rights, no registry, no system service, and
 // one flag to undo it.
 
-function loginItemPath(): string {
-  const home = homedir();
-  if (process.platform === 'win32') {
-    return resolve(home, 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'gobo-connector.vbs');
-  }
-  if (process.platform === 'darwin') {
-    return resolve(home, 'Library', 'LaunchAgents', 'dev.gobo.connector.plist');
-  }
-  return resolve(home, '.config', 'systemd', 'user', 'gobo-connector.service');
-}
+// What the file holds on each system, and how it is kept right, is in
+// login-item.ts.
 
-function loginItemBody(): string {
-  const exe = process.execPath;
-  if (process.platform === 'win32') {
-    // .vbs rather than .cmd so no console window appears at every login.
-    // Built with explicit CRLF escapes: Windows Script Host wants CRLF,
-    // and this file must not carry raw control characters.
-    return [
-      "' Starts the gobo connector at login, with no visible window.",
-      "' Remove it by deleting this file, or run the connector with --uninstall.",
-      'Set sh = CreateObject("WScript.Shell")',
-      `sh.Run """${exe}"" --no-install --no-open", 0, False`,
-      '',
-    ].join(String.fromCharCode(13, 10));
-  }
-  if (process.platform === 'darwin') {
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>dev.gobo.connector</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>${exe}</string>
-    <string>--no-install</string>
-    <string>--no-open</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-`;
-  }
-  return `[Unit]
-Description=gobo connector
-
-[Service]
-ExecStart=${exe} --no-install --no-open
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-`;
-}
+const _loginItems: LoginItemSystem = {
+  read: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+  write: (path, body) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, body, 'utf8');
+  },
+  remove: (path) => unlinkSync(path),
+  systemctl: (...args) => {
+    try {
+      execFileSync('systemctl', ['--user', ...args], { timeout: 5000, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+      return null;
+    } catch (err) {
+      const { stderr, message } = err as Error & { stderr?: string };
+      return `systemctl --user ${args.join(' ')}: ${(stderr || message).trim().split('\n')[0]}`;
+    }
+  },
+};
 
 function installLoginItem(): void {
-  const path = loginItemPath();
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, loginItemBody(), 'utf8');
-    console.log('[gobo] set to start automatically when you log in.');
-    console.log(`[gobo] undo that any time by running this with --uninstall, or deleting:`);
-    console.log(`       ${path}`);
-  } catch (err) {
-    // Not fatal: the connector still works for this session.
-    console.warn(`[gobo] could not set up automatic start: ${(err as Error).message}`);
+  const result = ensureLoginItem(process.platform, homedir(), process.execPath, _loginItems);
+  switch (result.did) {
+    case 'installed':
+      console.log('[gobo] set to start automatically when you log in.');
+      console.log(`[gobo] undo that any time by running this with --uninstall, or deleting:`);
+      console.log(`       ${loginItemPath(process.platform, homedir())}`);
+      break;
+    case 'repointed':
+      console.log(`[gobo] the copy that starts when you log in is now this one: ${process.execPath}`);
+      break;
+    case 'failed':
+      // Not fatal: the connector still works for this session.
+      console.warn(`[gobo] could not set up automatic start: ${result.why}`);
+      break;
+    case 'nothing':
+      break;
   }
 }
 
 function removeLoginItem(): void {
-  const path = loginItemPath();
+  const path = loginItemPath(process.platform, homedir());
   try {
-    if (existsSync(path)) {
-      unlinkSync(path);
+    if (dropLoginItem(process.platform, homedir(), _loginItems)) {
       console.log(`[gobo] removed ${path}`);
-      console.log('[gobo] it will not start on its own again. This session keeps running until you close it.');
+      console.log('[gobo] it will not start on its own again. A connector that is running keeps running until you stop it.');
     } else {
       console.log('[gobo] automatic start was not set up, nothing to remove.');
     }
@@ -1163,9 +844,9 @@ function cannotListen(err: NodeJS.ErrnoException): never {
 
 // ─── Keeping itself current ──────────────────────────────────────────────────
 // The mechanics are in updater.ts. What is here is when: look at start and once
-// a day, download and check in the background, and swap only once nothing has
-// been connected for a while, so an update never restarts the connector under
-// a show.
+// a day, or as soon as the last page has gone if one was connected then, and
+// swap only once nothing has been connected for a while, so an update never
+// takes the network or restarts the connector under a show.
 
 /** A little after start, so a login is not slowed by it. */
 const UPDATE_FIRST_CHECK_MS = 20_000;
@@ -1198,6 +879,12 @@ function scheduleIdleUpdate(): void {
   _idleTimer = setTimeout(applyUpdate, Math.max(0, UPDATE_IDLE_MS - waited));
 }
 
+const _updateGate = createIdleGate({
+  busy: () => wss.clients.size > 0,
+  run: () => void checkForUpdate(),
+  delayMs: UPDATE_FIRST_CHECK_MS,
+});
+
 async function checkForUpdate(): Promise<void> {
   if (_updateBusy || _pendingUpdate) return;
   _updateBusy = true;
@@ -1216,7 +903,7 @@ async function checkForUpdate(): Promise<void> {
     // Run it once before it goes anywhere near the login item. A file that
     // cannot start here, or that is not the version it was meant to be, stops
     // now rather than at the next login.
-    const said = execFileSync(file, ['--version'], { timeout: 20_000, encoding: 'utf8', windowsHide: true }).trim();
+    const said = await askVersion(file);
     if (said !== plan.version) throw new Error(`the new file says it is ${said || 'nothing'}, not ${plan.version}`);
     _pendingUpdate = { version: plan.version, file };
     console.log(`[gobo] ${plan.version} is downloaded and checked. It takes over once nothing is connected.`);
@@ -1269,9 +956,11 @@ function applyUpdate(): void {
     return;
   }
 
-  // The new version starts first and this one lets go of the port only once it
-  // has: if it cannot start, this one is still listening, rather than the
-  // computer being left with no connector until the next login. The new one is
+  // The new version is started before this one lets go of the port, so if the
+  // system will not start it at all, this one carries on. That is as far as it
+  // goes: a new version that starts and then stops by itself leaves no
+  // connector running until the next login, which is why the download was run
+  // once with --version before it was put in place. The new one is
   // told it follows an update, which makes it wait for the port, and never
   // open a browser or add a login item on the way. Its own session, so launchd
   // and a closing terminal leave it alone.
@@ -1334,17 +1023,18 @@ listenForUs().then((listening) => {
   }
   console.log(`[bridge] WebSocket server on ws://localhost:${PORT}`);
   describeAccess(bound);
-  console.log(`[bridge] output: ${describeOutput()}`);
-  warnIfSendingToSelf();
+  console.log(`[bridge] output: ${describeTarget(_target)}`);
+  checkTarget();
 
   // First run of a downloaded connector sets itself up, so this is the only
-  // time the user has to do anything. --no-install skips it, and the login
-  // item itself passes that flag so it never re-registers.
+  // time the user has to do anything. Later runs only make sure the login item
+  // still points here, because the file may have been moved or downloaded
+  // again. --no-install skips it, and the login item itself passes that flag so
+  // it never re-registers.
   if (
     PACKAGED &&
     !process.argv.includes('--no-install') &&
-    !UNDER_PACKAGE_MANAGER &&
-    !existsSync(loginItemPath())
+    !UNDER_PACKAGE_MANAGER
   ) {
     installLoginItem();
   } else if (PACKAGED && UNDER_PACKAGE_MANAGER && !process.argv.includes('--no-install')) {
@@ -1366,11 +1056,49 @@ listenForUs().then((listening) => {
 
   if (process.argv.includes('--after-update')) console.log(`[gobo] updated to ${CONNECTOR_VERSION}`);
   if (AUTO_UPDATE) {
-    setTimeout(() => void checkForUpdate(), UPDATE_FIRST_CHECK_MS).unref();
-    setInterval(() => void checkForUpdate(), UPDATE_EVERY_MS).unref();
+    setTimeout(() => _updateGate.request(), UPDATE_FIRST_CHECK_MS).unref();
+    setInterval(() => _updateGate.request(), UPDATE_EVERY_MS).unref();
   }
 }, cannotListen);
 
+// ─── Stopping ────────────────────────────────────────────────────────────────
+
+/**
+ * Darken the rig and let go of everything, within half a second. The process is
+ * left running, for whoever called to end. The desktop app calls this as it
+ * quits; run on its own, the connector calls it when it is told to stop.
+ */
+export const shutdown: () => Promise<void> = createShutdown({
+  stopInput: () => {
+    _stopping = true;
+    for (const timer of _timers) clearInterval(timer);
+    cancelIdleUpdate();
+    // The ports first, so a page that is cut off cannot come straight back.
+    void _listening?.close();
+    for (const ws of wss.clients) ws.close(1001, 'the connector is stopping');
+  },
+  darken: () => {
+    const darkened = _router.blackoutAll();
+    if (darkened.length > 0) console.log(`[bridge] stopping: blacking out universe ${darkened.join(', ')}`);
+  },
+  repeating: () => _router.pending() > 0,
+  farewell: () => { _output.leave(_target); },
+  flushed: () => _output.flushed(),
+});
+
+/**
+ * Hear when the rig goes from dark to lit and back, for the desktop app, which
+ * keeps the computer awake while it is lit.
+ */
+export function onDriving(listener: (driving: boolean) => void): void {
+  _drivingListeners.add(listener);
+}
+
+// Inside the desktop app the process is Electron's, and it decides how a signal
+// ends it. It calls shutdown() on the way.
+if (process.versions.electron === undefined) {
+  stopOnSignals(process, shutdown, (code) => process.exit(code));
+}
 
 /** Open the default browser. Best effort: a failure here is not worth exiting
  *  over, since the URL has already been printed. */

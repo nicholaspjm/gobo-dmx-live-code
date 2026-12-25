@@ -36,11 +36,11 @@ export const CONNECTOR_VERSION = '0.7.5';
 /**
  * What the connector says to a page the moment it connects.
  *
- * This is the only message this socket carries toward the page; everything
- * else on it travels the other way. `type` is the discriminator, the same field
- * the page's own messages use, so a further message from this end (throughput
- * counts, say) is a new value rather than a new shape. The page ignores values
- * it does not know, which makes adding one safe.
+ * Sent again when the computer's networks change. The only other message from
+ * this end is the status in status.ts. `type` is the discriminator, the same
+ * field the page's own messages use, so a further message is a new value rather
+ * than a new shape. The page ignores values it does not know, which makes
+ * adding one safe.
  */
 export interface ConnectorHello {
   type: 'hello';

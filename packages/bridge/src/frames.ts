@@ -1,103 +1,324 @@
 /**
- * What to put on the wire, and when to say it twice.
+ * What to put on the wire, when to say it twice, and on whose behalf.
  *
  * Separated from index.ts because index.ts starts listening sockets the moment
  * it is imported, which makes the one path that has to be right impossible to
  * test. This module holds no sockets and no config: it is handed a `send` and
- * decides what to hand back.
+ * a target, and decides what to hand back.
  *
  * Going dark is the only frame in a show that cannot afford to be dropped. Art-Net, sACN and OSC all ride on UDP, which does not
  * retransmit, and a DMX receiver holds its last value indefinitely. Every
  * other frame is corrected by the next one 30 milliseconds later; after a
  * blackout both ends consider the universe idle and nothing further is sent,
  * so one lost packet leaves the rig lit with no correction coming.
+ *
+ * It also remembers which page lit which universe, so a page that goes away
+ * takes its light with it even while another page is still connected.
  */
 
 /** Milliseconds after the first blackout frame to send it again. */
 export const BLACKOUT_REPEATS_MS = [55, 120];
 
-export interface FrameRouterOpts {
-  /** Put one frame on whatever wire this bridge is configured for. */
-  send: (universe: number, channels: number[]) => void;
+/**
+ * How long a universe may go without a packet before its last frame is sent
+ * again. E1.31 asks for one every 800 to 1000 ms while nothing changes, and a
+ * receiver gives a source up after 2.5 s of silence.
+ */
+export const KEEP_ALIVE_MS = 800;
+
+/**
+ * How long a dark universe is kept alive after it went dark. Limited, because
+ * a source that never lets go of a dark universe keeps a lower-priority backup
+ * desk from taking it over.
+ */
+export const DARK_KEEP_ALIVE_MS = 30_000;
+
+export interface FrameRouterOpts<T> {
+  /**
+   * Put one frame on the wire, to `target`. `previous` is what the receiver was
+   * last told, for a protocol that only sends what changed. Every repeat of a
+   * blackout gets the same one, so the repeats say as much as the first did.
+   */
+  send: (universe: number, channels: readonly number[], target: T, previous?: readonly number[]) => void;
+  /** Where frames go until retarget() is called. */
+  target?: T;
+  /** What a universe is called on the wire. Two that share a name are one. */
+  address?: (target: T, universe: number) => string;
+  /** Whether one receiver might hear both targets. See retarget(). */
+  mayShare?: (a: T, b: T) => boolean;
+  /**
+   * Say goodbye to a target that is being left. `stillUsed` holds the addresses
+   * the new target goes on using. Returns true when the target needs no
+   * repeated dark frames after it.
+   */
+  leave?: (old: T, stillUsed: ReadonlySet<string>) => boolean;
+  /** Whether a silent universe should be sent again on `target`. Default no. */
+  keepsAlive?: (target: T, lit: boolean) => boolean;
+  /** Called when the first universe lights, and when the last one goes dark. */
+  onDriving?: (driving: boolean) => void;
   /** Injected so tests do not wait in real time. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  now?: () => number;
 }
 
-export interface FrameRouter {
-  /** Route one universe of a frame that arrived from the app. */
-  handle(universe: number, channels: number[]): void;
+export interface FrameRouter<T> {
+  /** Route one universe of a frame that arrived from `client`. */
+  handle(universe: number, channels: readonly number[], client?: unknown): void;
   /**
-   * Darken every universe that has carried data, then forget them. For the
-   * case where nobody got to press stop: a closed tab, a crashed browser, a
-   * shut laptop lid.
+   * Darken a universe with the repeats whether or not it is thought to be lit.
+   * For a stop that says it is one: the operator pressing it again means the
+   * first one did not work.
    */
+  blackout(universe: number, client?: unknown): void;
+  /**
+   * A page has gone. Darkens the universes that nobody else is driving, and
+   * returns them.
+   */
+  clientGone(client: unknown): number[];
+  /** Darken every lit universe, whoever lit it, and return them. */
   blackoutAll(): number[];
+  /**
+   * Send to `next` from now on. Returns the universes darkened on the old
+   * target, which is none when both put them in the same place.
+   */
+  retarget(next: T): number[];
+  /** Send again whatever has gone quiet. Call it a few times a second. */
+  keepAlive(): void;
   /** Universes that have carried light since they were last darkened. */
   live(): number[];
+  /** Blackouts whose repeats have not all gone out. */
+  pending(): number;
   /** Drop pending repeats, for shutdown. */
   dispose(): void;
 }
 
-export function createFrameRouter(opts: FrameRouterOpts): FrameRouter {
-  const send = opts.send;
+interface UniverseState {
+  lit: boolean;
+  /** The last frame put on the wire. */
+  frame: readonly number[];
+  /** The last frame with light in it that the current target was sent. */
+  lastLit: readonly number[] | undefined;
+  /** Each client that is lighting this universe, with its latest frame. */
+  drivers: Map<unknown, readonly number[]>;
+  /** The driver `frame` came from. */
+  source: unknown;
+  /** Every connected client that has used this universe, lit or not. */
+  users: Set<unknown>;
+  sentAt: number;
+  darkSince: number;
+}
+
+interface Pending<T> {
+  target: T;
+  universe: number;
+  handles: Set<unknown>;
+}
+
+const DARK: readonly number[] = new Array<number>(512).fill(0);
+
+export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): FrameRouter<T> {
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const now = opts.now ?? Date.now;
+  const address = opts.address ?? ((_target, universe) => String(universe));
 
-  /** Universes this bridge has sent light for. Nothing else knows which are in
-   *  play: the bridge holds no scene, only what has passed through it. */
-  const liveUniverses = new Set<number>();
-  /** Repeats still pending, per universe, so a universe that lights up again
-   *  can call off the tail of its own blackout. */
-  const repeats = new Map<number, unknown[]>();
+  let target = opts.target as T;
+  let driving = false;
+  /** Every universe that has passed through. Nothing else knows which are in
+   *  play: the bridge holds no scene, only what has been sent to it. */
+  const universes = new Map<number, UniverseState>();
+  /** Blackouts still repeating. Each keeps the target it was meant for, so an
+   *  output that changes in between cannot receive the tail of one. */
+  let repeating: Pending<T>[] = [];
 
-  function cancelRepeats(universe: number): void {
-    const handles = repeats.get(universe);
-    if (!handles) return;
-    for (const h of handles) clearTimer(h);
-    repeats.delete(universe);
+  function stateOf(universe: number): UniverseState {
+    let st = universes.get(universe);
+    if (!st) {
+      st = {
+        lit: false, frame: DARK, lastLit: undefined, drivers: new Map(), source: undefined,
+        users: new Set(), sentAt: 0, darkSince: 0,
+      };
+      universes.set(universe, st);
+    }
+    return st;
   }
 
-  function blackout(universe: number): void {
-    const zeros = new Array<number>(512).fill(0);
-    cancelRepeats(universe);
-    send(universe, zeros);
-    repeats.set(
-      universe,
-      BLACKOUT_REPEATS_MS.map((ms) => setTimer(() => send(universe, zeros), ms)),
-    );
+  function put(universe: number, st: UniverseState, channels: readonly number[], previous: readonly number[] | undefined): void {
+    st.frame = channels;
+    st.sentAt = now();
+    opts.send(universe, channels, target, previous);
+  }
+
+  /** Call off the repeats that `which` picks. */
+  function cancelRepeats(which: (p: Pending<T>) => boolean): void {
+    if (repeating.length === 0) return;
+    repeating = repeating.filter((p) => {
+      if (!which(p)) return true;
+      for (const h of p.handles) clearTimer(h);
+      return false;
+    });
+  }
+
+  function scheduleRepeats(to: T, universe: number, previous: readonly number[] | undefined): void {
+    const entry: Pending<T> = { target: to, universe, handles: new Set() };
+    for (const ms of BLACKOUT_REPEATS_MS) {
+      const handle = setTimer(() => {
+        entry.handles.delete(handle);
+        if (entry.handles.size === 0) repeating = repeating.filter((p) => p !== entry);
+        opts.send(universe, DARK, to, previous);
+      }, ms);
+      entry.handles.add(handle);
+    }
+    repeating.push(entry);
+  }
+
+  function noteDriving(): void {
+    const any = [...universes.values()].some((st) => st.lit);
+    if (any === driving) return;
+    driving = any;
+    opts.onDriving?.(any);
+  }
+
+  function goDark(universe: number, st: UniverseState): void {
+    const here = address(target, universe);
+    cancelRepeats((p) => address(p.target, p.universe) === here);
+    st.lit = false;
+    st.drivers.clear();
+    st.source = undefined;
+    st.darkSince = now();
+    put(universe, st, DARK, st.lastLit);
+    scheduleRepeats(target, universe, st.lastLit);
+    noteDriving();
+  }
+
+  function light(universe: number, st: UniverseState, channels: readonly number[], client: unknown): void {
+    // Light arriving calls off a blackout still repeating for this universe,
+    // so a scene that comes straight back cannot be darkened by the tail of
+    // its own stop.
+    if (repeating.length > 0) {
+      const here = address(target, universe);
+      cancelRepeats((p) => address(p.target, p.universe) === here);
+    }
+    const previous = st.frame;
+    st.lastLit = channels;
+    st.source = client;
+    put(universe, st, channels, previous);
+    if (!st.lit) {
+      st.lit = true;
+      noteDriving();
+    }
+  }
+
+  function live(): number[] {
+    return [...universes].filter(([, st]) => st.lit).map(([universe]) => universe);
+  }
+
+  function blackoutAll(): number[] {
+    const darkened = live();
+    for (const universe of darkened) goDark(universe, stateOf(universe));
+    return darkened;
   }
 
   return {
-    handle(universe, channels) {
+    handle(universe, channels, client) {
+      const st = stateOf(universe);
+      st.users.add(client);
       if (channels.some((v) => v > 0)) {
-        liveUniverses.add(universe);
-        // Light arriving calls off a blackout still repeating for this
-        // universe, so a scene that comes straight back cannot be darkened by
-        // the tail of its own stop.
-        cancelRepeats(universe);
-        send(universe, channels);
+        st.drivers.set(client, channels);
+        light(universe, st, channels, client);
         return;
       }
       // All zero. If this universe was lit, this is the stop frame and it gets
       // the repeats. If it was already dark it is an ordinary idle frame.
-      if (liveUniverses.delete(universe)) blackout(universe);
-      else send(universe, channels);
+      if (st.lit) goDark(universe, st);
+      else put(universe, st, channels, st.frame);
     },
 
-    blackoutAll() {
-      const darkened = [...liveUniverses];
-      for (const universe of darkened) blackout(universe);
-      liveUniverses.clear();
+    blackout(universe, client) {
+      const st = stateOf(universe);
+      st.users.add(client);
+      goDark(universe, st);
+    },
+
+    clientGone(client) {
+      const darkened: number[] = [];
+      for (const [universe, st] of universes) {
+        st.users.delete(client);
+        if (!st.drivers.delete(client) || !st.lit) continue;
+        const others = [...st.drivers];
+        if (others.length === 0) {
+          goDark(universe, st);
+          darkened.push(universe);
+        } else if (st.source === client) {
+          // The last thing on the wire was the departed page's. Put back what
+          // the one still here last asked for, in case it is holding a look
+          // and has nothing new to send.
+          const [other, channels] = others[others.length - 1];
+          light(universe, st, channels, other);
+        }
+      }
       return darkened;
     },
 
-    live() {
-      return [...liveUniverses];
+    blackoutAll,
+
+    retarget(next) {
+      const old = target;
+      const moved = [...universes].filter(([u]) => address(old, u) !== address(next, u));
+      if (moved.length === 0) {
+        target = next;
+        return [];
+      }
+
+      // Dark on the old target first, then straight back on the new one. The
+      // order matters where one box hears both.
+      const litOnNext = new Set(live().map((u) => address(next, u)));
+      const leaving = moved.filter(([u, st]) => st.lit && !litOnNext.has(address(old, u)));
+      for (const [u, st] of leaving) opts.send(u, DARK, old, st.lastLit);
+      const stillUsed = new Set([...universes.keys()].map((u) => address(next, u)));
+      const said = opts.leave?.(old, stillUsed) ?? false;
+
+      // Repeats already on their way to somewhere the new look can be seen
+      // would blink it.
+      cancelRepeats((p) => (said && address(p.target, p.universe) === address(old, p.universe))
+        || stillUsed.has(address(p.target, p.universe))
+        || (opts.mayShare?.(p.target, next) ?? false));
+      if (!said && !(opts.mayShare?.(old, next) ?? false)) {
+        for (const [u, st] of leaving) scheduleRepeats(old, u, st.lastLit);
+      }
+
+      target = next;
+      for (const [u, st] of moved) {
+        if (st.lit) {
+          put(u, st, st.frame, undefined);
+        } else {
+          // The new target has never heard of this universe: nothing to keep
+          // alive there, and nothing to take back.
+          st.users.clear();
+          st.lastLit = undefined;
+        }
+      }
+      return leaving.map(([u]) => u);
+    },
+
+    keepAlive() {
+      const t = now();
+      for (const [universe, st] of universes) {
+        if (t - st.sentAt < KEEP_ALIVE_MS) continue;
+        if (!st.lit && (st.users.size === 0 || t - st.darkSince > DARK_KEEP_ALIVE_MS)) continue;
+        if (opts.keepsAlive?.(target, st.lit)) put(universe, st, st.frame, st.frame);
+      }
+    },
+
+    live,
+
+    pending() {
+      return repeating.length;
     },
 
     dispose() {
-      for (const universe of [...repeats.keys()]) cancelRepeats(universe);
+      cancelRepeats(() => true);
     },
   };
 }
