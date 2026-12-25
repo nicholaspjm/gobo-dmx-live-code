@@ -413,9 +413,13 @@ export function patchAt(universe: number, channel: number): { label: string; sta
  * how anything can tell what a run drove without hooking every path
  * that writes: a strip's pixels, a group's members and a plain `ch()` all end
  * up here, and only here.
+ *
+ * While a look is being captured, what the scene set around the looks counts
+ * too, since that is what the look would find if it were pressed.
  */
 export function isChannelDriven(universe: number, channel: number): boolean {
-  return (_capture ?? _staging ?? _defs).has(key(universe, channel));
+  const k = key(universe, channel);
+  return (_capture?.has(k) ?? false) || (_staging ?? _defs).has(k);
 }
 
 /** Alias for ch(): set a dimmer channel. Omit the value for full. */

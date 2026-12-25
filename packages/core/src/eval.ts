@@ -1041,6 +1041,11 @@ function sceneLine(err: unknown, code: string): number | null {
   return line >= 1 && line <= lines ? line : null;
 }
 
+/** Dimmers this run raised because a colour implied it. Reported, never silent. */
+let _implied: string[] = [];
+/** Emitters raised because a master was driven and nothing under it was. */
+let _impliedColour: string[] = [];
+
 /** Things cue() noticed during this run, to report as warnings rather than errors. */
 let _cueNotes: string[] = [];
 
@@ -1268,6 +1273,11 @@ function cueBySelector(
     beginCapture();
     try {
       (looks[name] as () => void)();
+      // Inside the capture, so each look gets the brightness it would have if
+      // its button were pressed. Worked out over the merged looks instead, one
+      // look setting a dimmer would leave it at zero in all the others.
+      _implied.push(...raiseImpliedDimmers());
+      _impliedColour.push(...raiseImpliedEmitters());
     } catch (err) {
       // The redirect must not outlive the look that threw, or every later
       // write in the run lands in a map nobody reads and the scene commits
@@ -1736,6 +1746,8 @@ export function evalCode(code: string): EvalResult {
   const refusal = strudelRefusal();
   if (refusal !== null) return { success: false, error: refusal };
   _cueNotes = [];
+  _implied = [];
+  _impliedColour = [];
   _soundNotes = new Set();
 
   const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usbUniverse: undefined };
@@ -1858,10 +1870,6 @@ export function evalCode(code: string): EvalResult {
   // finally without setting a result rolls back rather than publishing a scene
   // nobody confirmed.
   let result: EvalResult = { success: false, error: 'evaluation did not complete' };
-  /** Dimmers this run raised because a colour implied it. Reported, never silent. */
-  let implied: string[] = [];
-  /** Emitters raised because a master was driven and nothing under it was. */
-  let impliedColour: string[] = [];
   const putBack = [holdControls(), holdPatternViz(), beginCues()];
   beginStaging();
   try {
@@ -1883,8 +1891,8 @@ export function evalCode(code: string): EvalResult {
     // Inside the try and before the commit, so raised dimmers belong to the
     // same transaction: a scene that throws after this rolls them back with
     // everything else rather than leaving a rig lit by a run that failed.
-    implied = raiseImpliedDimmers();
-    impliedColour = raiseImpliedEmitters();
+    _implied.push(...raiseImpliedDimmers());
+    _impliedColour.push(...raiseImpliedEmitters());
     // Last, so the grand master also scales a dimmer gobo raised for the
     // scene. Still inside the run, so it commits or rolls back with it.
     applyAllChanges();
@@ -1916,6 +1924,8 @@ export function evalCode(code: string): EvalResult {
       // Raising a dimmer changes what a scene puts on the wire without the
       // scene saying so, which is infuriating when the guess is wrong, so it is
       // always reported.
+      const implied = [...new Set(_implied)];
+      const impliedColour = [...new Set(_impliedColour)];
       const impliedNote = implied.length === 0
         ? null
         : `brightness inferred: ${implied.join(', ')}. ` +

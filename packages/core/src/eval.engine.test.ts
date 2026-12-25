@@ -153,3 +153,42 @@ describe('a step that is not a level', () => {
     expect(failure("'1 0'.room(0.5).gain(0.5)")).toBe('');
   });
 });
+
+describe('a look chosen by a pattern', () => {
+  const head = "const s = fixture(1, 'dim-rgb')\n";
+  const looks = (verse: string, chorus: string): string => `${head}verse: { ${verse} }\nchorus: { ${chorus} }\n`;
+  /** The fixture's four channels with the look pressed, and with it selected. */
+  const both = (code: string, name: 'verse' | 'chorus'): [number[], number[]] => {
+    core.resetCues();
+    run(`${code}cue(verse, chorus)`);
+    core.selectCue(name);
+    run(`${code}cue(verse, chorus)`);
+    core.tick(0.1);
+    const pressed = Array.from(core.getUniverseBuffer(0).slice(0, 4));
+    run(`${code}cue(verse, chorus, '${name}')`);
+    core.tick(0.1);
+    return [pressed, Array.from(core.getUniverseBuffer(0).slice(0, 4))];
+  };
+
+  it('gets the brightness it has when pressed, whatever the other looks set', () => {
+    const code = looks('s.color(blue); s.dim(0.5)', 's.color(red)');
+    for (const name of ['verse', 'chorus'] as const) {
+      const [pressed, selected] = both(code, name);
+      expect(selected).toEqual(pressed);
+    }
+    expect(at(0.1)).toBe(255);
+  });
+
+  it('gets the colour it has when pressed, when it only sets the dimmer', () => {
+    const code = looks('s.dim(0.5)', 's.color(red)');
+    for (const name of ['verse', 'chorus'] as const) {
+      const [pressed, selected] = both(code, name);
+      expect(selected).toEqual(pressed);
+    }
+  });
+
+  it('leaves a dimmer set above the looks where it is', () => {
+    run(`${head}s.dim(0.2)\nverse: { s.color(blue) }\nchorus: { s.color(red) }\ncue(verse, chorus, '<verse chorus>')`);
+    expect([at(0.1), at(1.1)]).toEqual([51, 51]);
+  });
+});
