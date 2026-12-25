@@ -164,3 +164,48 @@ describe("a group's setters for the channels its members have", () => {
     expect(read(1, 10)).toEqual([255, 255, 255, 0, 0, 0, 255, 255, 255, 255]);
   });
 });
+
+describe('.temp() with a pattern', () => {
+  // On each light it is the colour the plain number gives.
+  const plain = (kelvin: number): number[] => {
+    run(`fixture(1, 'rgb').temp(${kelvin})`);
+    return read(1, 3);
+  };
+
+  it('steps and sweeps on a fixture, a strip and a group', () => {
+    const [warm, cold] = [plain(2700), plain(6500)];
+    for (const light of ["fixture(1, 'rgb')", 'rgbStrip(1, 1)', 'rgbwStrip(1, 1)', "group(fixture(1, 'rgb'))"]) {
+      run(`${light}.temp('<2700 6500>')`);
+      expect([read(1, 3, 0.1), read(1, 3, 1.1)], light).toEqual([warm, cold]);
+      run(`${light}.temp(saw.range(2700, 6500))`);
+      expect(read(1, 3, 0), light).toEqual(warm);
+    }
+  });
+
+  it('fans along a group in Kelvin', () => {
+    const [warm, cold] = [plain(3000), plain(6000)];
+    run("const r = group(fixture(1, 'rgb'), fixture(4, 'rgb'))\nr.temp('4500'.fan(3000))");
+    expect([read(1, 3), read(4, 6)]).toEqual([warm, cold]);
+  });
+
+  it('dims a placed step instead of changing its temperature', () => {
+    const warm = plain(2700);
+    run("const r = group(fixture(1, 'rgb'), fixture(4, 'rgb'))\nr.temp('2700'.across(0))");
+    expect([read(1, 3), read(4, 6)]).toEqual([warm, [0, 0, 0]]);
+  });
+
+  it('refuses a word as it refuses one outside a pattern', () => {
+    const r = core.evalCode("fixture(1, 'rgb').temp('<warm cold>')");
+    expect(r.success).toBe(false);
+    expect(r.error).toContain('a colour temperature is a number in Kelvin');
+  });
+
+  it('keeps its colour under a level, as the docs pair them', () => {
+    run("const w = fixture(1, 'dim-rgb')\nw.temp(2700)\nw.dim(0.4)\nconst p = fixture(5, 'rgb')\np.temp(2700)\ngroup(p).each(0.4)");
+    const [dim, ...warm] = read(1, 4);
+    expect([dim, ...warm]).toEqual([102, ...warm]);
+    expect(warm[0]).toBeGreaterThan(warm[2]);
+    expect(read(5, 7)).toEqual([102, 67, 35]);
+    expect(core.getOverwrittenChannels()).toEqual([]);
+  });
+});

@@ -35,7 +35,7 @@ import {
 import { validateFixture } from './fixture-validator.js';
 import { stringPattern } from './string-patterns.js';
 import {
-  kelvinToColor,
+  readTemperature,
   readColor,
   readColorStops,
   readColorRun,
@@ -1120,14 +1120,17 @@ export type FixtureInstance = {
    * White at a colour temperature, in Kelvin.
    *
    * 2000 is candlelight, 3200 tungsten, 5600 daylight, 6500 neutral; above
-   * that it goes blue. Sets the colour of the white only; pair it with .mono()
-   * or a dimmer for brightness.
+   * that it goes blue. Sets the colour of the white only: brightness is the
+   * dimmer, or a level over the colour on a light without one. .mono() is not
+   * that level: it sets every emitter alike, which is a plain white again.
    *
    * @example
-   *   wash.temp(3200)              // tungsten
-   *   wash.temp(5600); wash.mono(0.4)
+   *   wash.temp(3200)                        // tungsten
+   *   wash.temp(2700); wash.dim(0.4)         // a warm lamp, low
+   *   par.temp(2700); group(par).each(0.4)   // the same on a par with no dimmer
+   *   wash.temp('<2700 6500>')               // warm, then cold
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /**
    * Darken every other light this scene patched, and leave this one alone.
@@ -1854,13 +1857,7 @@ export function fixture(
       // Lighting talks in Kelvin: 3200 is tungsten, 5600 daylight, 2000
       // candlelight, and "warmer" means a smaller number. This saves mixing
       // that out of r, g and b by eye.
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          `Fixture "${def.name}".temp(): a colour temperature is a number in Kelvin, as in temp(3200). ` +
-          `Tungsten is about 3200, daylight about 5600.`,
-        );
-      }
-      inst.color(kelvinToColor(kelvin));
+      inst.color(readTemperature(kelvin, `Fixture "${def.name}".temp()`));
     },
 
     solo() {
@@ -2324,7 +2321,7 @@ export interface StripInstance {
    * Every pixel white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /** Darken every other light this scene patched, and leave this one alone. */
   solo(): void;
@@ -2560,13 +2557,7 @@ export function rgbStrip(
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          '.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
-      }
-      inst.fill(kelvinToColor(kelvin));
+      inst.fill(readTemperature(kelvin, '.temp()'));
     },
 
     solo() {
@@ -3055,7 +3046,7 @@ export interface RgbwStripInstance {
    * Every pixel white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /** Darken every other light this scene patched, and leave this one alone. */
   solo(): void;
@@ -3301,13 +3292,7 @@ export function rgbwStrip(
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          '.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
-      }
-      inst.fill(kelvinToColor(kelvin));
+      inst.fill(readTemperature(kelvin, '.temp()'));
     },
 
     solo() {
@@ -3727,7 +3712,7 @@ export interface GroupInstance {
    * Every member white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /** Darken every light this scene patched that is not in the group. */
   solo(): void;
@@ -4001,6 +3986,20 @@ export function group(...members: GroupMember[]): GroupInstance {
     }
   };
 
+  /** Put one colour on each element, in order. */
+  const paintRun = (run: readonly Color[], what: string): void => {
+    let painted = 0;
+    cells.forEach((cell, i) => {
+      const c = run[i];
+      for (const [role, value] of [['red', c.r], ['green', c.g], ['blue', c.b]] as const) {
+        if (!cell.mixes.has(role)) continue;
+        cell.paint(role, channelValue([value], `${what} ${role}`));
+        painted++;
+      }
+    });
+    if (painted === 0) throw new Error(`${what}: no member of this group has a colour channel.`);
+  };
+
   const roleSetter = (role: string) => (...v: [PatternOrValue?]) => {
     applyRole(role, channelValue(v, `group.${role}()`), `group.${role}()`);
   };
@@ -4043,18 +4042,7 @@ export function group(...members: GroupMember[]): GroupInstance {
         const run = placed
           ? cells.map((_, i) => readColorRun([placeAcross(given[0] as PatternOrValue, i, cells.length)], 1, 'group.color()')[0])
           : readColorRun(given, cells.length, 'group.color()');
-        let painted = 0;
-        cells.forEach((cell, i) => {
-          const c = run[i];
-          for (const [role, value] of [['red', c.r], ['green', c.g], ['blue', c.b]] as const) {
-            if (!cell.mixes.has(role)) continue;
-            cell.paint(role, channelValue([value], `group.color() ${role}`));
-            painted++;
-          }
-        });
-        if (painted === 0) {
-          throw new Error('group.color(): no member of this group has a colour channel.');
-        }
+        paintRun(run, 'group.color()');
         return;
       }
       const [r, g, b] = channelValues(args.slice(0, 3), ['r', 'g', 'b'], 'group.color()');
@@ -4090,13 +4078,14 @@ export function group(...members: GroupMember[]): GroupInstance {
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          'group.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
+      // Placed along the group with .fan() or .across(), it is read once per
+      // light, before the number becomes a colour that has no scale to fan.
+      if (isPatternLike(kelvin) && carriesPlacement(kelvin)) {
+        paintRun(cells.map((_, i) =>
+          readTemperature(placeAcross(kelvin, i, cells.length), 'group.temp()')), 'group.temp()');
+        return;
       }
-      inst.color(kelvinToColor(kelvin));
+      inst.color(readTemperature(kelvin, 'group.temp()'));
     },
 
     full() {

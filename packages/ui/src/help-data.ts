@@ -1274,9 +1274,9 @@ rig.color(warm)             // a palette across the members of a group`,
     description:
       'White at a colour temperature in kelvin. 2000 is candlelight, 3200 tungsten, 5600 '
       + 'daylight, 6500 neutral, and above that it goes blue; warmer means a smaller number. It sets the colour of the '
-      + 'white and leaves brightness alone, so pair it with .mono() or a dimmer. On a fixture, a group and a colour strip alike; '
+      + 'white and leaves brightness to .dim(), or to a level from .each() on a light with no dimmer. Takes a pattern too. On a fixture, a group and a colour strip alike; '
       + 'a single-channel strip has no colour to set.',
-    example: 'wash.temp(3200)      // tungsten\nwash.temp(5600)      // daylight\nwash.temp(2700); wash.mono(0.4)',
+    example: 'wash.temp(3200)      // tungsten\nwash.temp(5600)      // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low\npar.temp(2700); group(par).each(0.4)   // with no dimmer',
     context: 'fixture-method',
     kind: 'method',
   },

@@ -1384,12 +1384,15 @@ const FACTORY_NAMES = new Set([
  * `.dim(0.5)` on a fixture with a dimmer leaves
  * the colour alone, and on a strip there is nothing to leave alone, so a
  * silent alias would turn a blue wash white and report success.
+ *
+ * LIGHT stands for the name the scene called it on.
  */
 const METHOD_HINTS: Record<string, string> = {
   dim:
-    '.dim() drives a dimmer channel, and a colour strip has none: its brightness is '
-    + 'the colour itself. .mono(v) puts every emitter at one level, and a level over a '
-    + 'colour scales it: .color(red), then .each(sine.slow(4)) fades the red.',
+    '.dim() drives a dimmer channel, and this light has none: its brightness is the colour itself. '
+    + 'To dim a colour, set it and put a level over it: LIGHT.color(red), then group(LIGHT).each(0.5). '
+    + 'LIGHT.mono(0.5) is white at half.',
+  each: '.each() belongs to a group or a strip, and runs a pattern along it. group(LIGHT).each(0.5) puts a level on one light.',
   brightness: 'brightness is spelled .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
   intensity: 'intensity is spelled .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
   level: 'a level is .dim() on a fixture with a dimmer, and .mono(v) on a colour strip.',
@@ -1477,12 +1480,14 @@ export function methodHint(
 
   // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
   // the engine's message quotes that rewrite. The scene said '…'.method().
+  const light = (hint: string, name: string): string =>
+    hint.replaceAll('LIGHT', /^[\w$]+$/.test(name) ? name : 'par');
   const onPattern = /^(?:m|mini)\(\.\.\.\)\.(\w+) is not a function$/.exec(message);
   if (onPattern) {
     const name = onPattern[1];
     const head = `a pattern has no .${name}()`;
     const specific = METHOD_HINTS[name];
-    if (specific) return `${head}. ${specific}`;
+    if (specific) return `${head}. ${light(specific, 'par')}`;
     const near = nearestName(name, patternMethodNames());
     return near ? `${head}. Did you mean .${near}()?` : head;
   }
@@ -1501,7 +1506,7 @@ export function methodHint(
   }
 
   const specific = METHOD_HINTS[method];
-  if (specific) return `${message}. ${specific}`;
+  if (specific) return `${message}. ${light(specific, receiver)}`;
 
   // Anything else the sandbox binds. A pattern, a colour or a helper used as
   // if it were a method: it is a value, and it goes inside a setter.
