@@ -175,8 +175,11 @@ class ColorSwatchWidget extends VizWidget {
   update(ch: number[]): void {
     if (!this.dom) return;
     const start = this.entry.startChannel - 1;
-    const { rgbw, dim } = this.entry;
-    if (!rgbw && !dim) return;
+    const colours = this.entry.rgbw;
+    if (!colours && this.entry.dim === undefined) return;
+    // A lamp with nothing but a dimmer is drawn white, at the dimmer's level.
+    const rgbw = colours ?? { w: this.entry.dim };
+    const dim = colours ? this.entry.dim : undefined;
 
     const r = rgbw?.r !== undefined ? ch[start + rgbw.r] ?? 0 : 0;
     const g = rgbw?.g !== undefined ? ch[start + rgbw.g] ?? 0 : 0;

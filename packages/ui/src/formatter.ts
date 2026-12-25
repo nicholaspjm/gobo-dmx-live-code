@@ -82,7 +82,7 @@ function hideLabelledDeclarations(src: string): { code: string; words: string[] 
   let code = '';
   let last = 0;
   for (const m of stripNonCode(src).join('\n').matchAll(LABELLED_DECLARATION)) {
-    const at = m.index + m[1].length;
+    const at = (m.index ?? 0) + m[1].length;
     words.push(m[2]);
     code += `${src.slice(last, at)}var`;
     last = at + m[2].length;
@@ -96,7 +96,7 @@ function restoreLabelledDeclarations(src: string, words: readonly string[]): str
   let last = 0;
   let n = 0;
   for (const m of stripNonCode(src).join('\n').matchAll(LABELLED_DECLARATION)) {
-    const at = m.index + m[1].length;
+    const at = (m.index ?? 0) + m[1].length;
     out += src.slice(last, at) + (words[n++] ?? m[2]);
     last = at + m[2].length;
   }

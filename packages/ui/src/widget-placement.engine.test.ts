@@ -70,6 +70,21 @@ function editing(source: string) {
     insert(at: number, text: string) { view.dispatch({ changes: { from: at, insert: text } }); },
     remove(from: number, to: number) { view.dispatch({ changes: { from, to } }); },
     lineEnd: (n: number) => view.state.doc.line(n).to,
+    /** The first widget, drawn into a stand-in element. */
+    draw(levels: number[]): Record<string, string> {
+      const style: Record<string, string> = {};
+      const was = g.document;
+      g.document = { createElement: () => ({ style, setAttribute() {} }) };
+      try {
+        const drawn = viz.placedDecorations(view.state).iter().value!.spec.widget;
+        drawn.toDOM();
+        drawn.update(levels);
+        drawn.destroy();
+      } finally {
+        g.document = was;
+      }
+      return style;
+    },
     /** Every widget as `line text → what it draws`, top to bottom. */
     widgets(): string[] {
       const out: string[] = [];
@@ -218,5 +233,20 @@ describe('keys while a slider handle has the focus', () => {
     expect(viz.movesHandle(key('m', { altKey: true }))).toBe(false);
     expect(viz.movesHandle(key('F', { ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(viz.movesHandle(key('ArrowDown', { altKey: true }))).toBe(false);
+  });
+});
+
+describe("the colour in .viz('color')", () => {
+  it('is white at the level of the dimmer, on a light with nothing else', () => {
+    const e = editing("fixture(1, 'dim').viz('color')");
+    e.run();
+    expect(e.draw([255]).background).toBe('rgb(255,255,255)');
+    expect(e.draw([128]).background).toBe('rgb(128,128,128)');
+  });
+
+  it('is the mix scaled by the dimmer, on a light with colours', () => {
+    const e = editing("fixture(1, 'rgbw').viz('color')");
+    e.run();
+    expect(e.draw([255, 0, 0, 0]).background).toBe('rgb(255,0,0)');
   });
 });
