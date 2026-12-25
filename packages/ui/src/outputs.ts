@@ -30,6 +30,7 @@ import {
 } from '@gobo/core';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { BLOCKED_BY_BROWSER, browserBlocksConnector, servedLocally } from './browser-access.js';
+import { isHandheld, isMacSafari } from './platform.js';
 import { artnetTargetProblem, isLoopbackHost } from './artnet-target.js';
 
 // ─── The table ───────────────────────────────────────────────────────────────
@@ -287,6 +288,7 @@ export function outputVerdict(id: OutputId): OutputVerdict {
       reason: 'The connector is running, so this goes out as soon as a scene uses it.',
     };
   }
+  if (isHandheld()) return { ready: false, badge: 'needs a computer', reason: HANDHELD_CANNOT };
   if (isDesktopBuild()) {
     return {
       ready: false,
@@ -451,10 +453,25 @@ export const PANEL_INTRO_LOCAL =
   'gobo is running on this computer, so every output below works with nothing else to start. '
   + 'Art-Net, sACN and OSC go straight out on the network.';
 
-export const PANEL_INTRO =
-  'usb() and td() work in this browser. The other outputs send network packets, which a page '
-  + 'cannot do, so they need a program running on this computer: the connector, or gobo itself '
-  + 'run locally.';
+/** The intro on the website, which depends on what this browser can do. */
+export function panelIntro(can: { serial: boolean; handheld: boolean }): string {
+  if (can.handheld) {
+    return 'On a phone or tablet gobo runs with the simulated lamps. To drive real lights, open it on a '
+      + 'computer: the other outputs need a USB port or a program running beside the page.';
+  }
+  return `${can.serial ? 'usb() and td() work in this browser.' : 'td() works in this browser. usb() needs Chrome or Edge.'}`
+    + ' The other outputs send network packets, which a page cannot do, so they need a program running '
+    + 'on this computer: the connector, or gobo itself run locally. For a venue with no internet, use '
+    + 'the desktop app or npm start, which need none.';
+}
+
+/** Why a connector that is running may still not be reached. */
+export const SAFARI_MAY_BLOCK =
+  'Safari may not let a website connect to a program on this computer. If the connector is running '
+  + 'and this stays as it is, use Chrome or Edge, or the desktop app.';
+
+const HANDHELD_CANNOT =
+  'A phone or tablet cannot run the program that sends this. Open gobo on a computer to use it.';
 
 export const DESKTOP_PITCH =
   'The desktop version has the connector built in. Art-Net, sACN, OSC and the dry run work '
@@ -462,6 +479,7 @@ export const DESKTOP_PITCH =
 
 /** Message for a scene whose output the page cannot carry on its own. */
 export function blockedOutputMessage(output: string): string {
+  if (isHandheld()) return `${output} is going nowhere. ${HANDHELD_CANNOT}`;
   return `${output} sends network packets, which a page cannot do. Run the connector, then press `
     + 'ctrl+enter again. For a USB DMX box instead, open the outputs panel and pick usb.';
 }
@@ -614,7 +632,7 @@ export function mountOutputsPanel(opts: {
         : 'Listening for frames and putting Art-Net, sACN or OSC on the network. It starts with '
           + 'your computer, which is why you may not remember running it.'
       : blocked ? BLOCKED_BY_BROWSER
-      : 'Art-Net, sACN and OSC need it. usb() and td() work without it.';
+      : `Art-Net, sACN and OSC need it. usb() and td() work without it.${!local && isMacSafari() ? ` ${SAFARI_MAY_BLOCK}` : ''}`;
     box.append(head, what);
 
     // Shown in full: someone who does not know their connector is missing
@@ -743,10 +761,13 @@ export function mountOutputsPanel(opts: {
 
     const intro = document.createElement('p');
     intro.className = 'outputs-intro';
-    intro.textContent = isDesktopBuild() || servedLocally() ? PANEL_INTRO_LOCAL : PANEL_INTRO;
+    intro.textContent = isDesktopBuild() || servedLocally()
+      ? PANEL_INTRO_LOCAL
+      : panelIntro({ serial: isWebSerialAvailable(), handheld: isHandheld() });
     bodyEl.appendChild(intro);
 
-    bodyEl.appendChild(renderConnectorStatus());
+    // A phone gets no downloads it cannot open.
+    if (!isHandheld() || isBridgeConnected()) bodyEl.appendChild(renderConnectorStatus());
 
     const current = currentOutputId();
     const list = document.createElement('div');

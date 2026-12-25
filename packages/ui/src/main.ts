@@ -83,6 +83,7 @@ import {
 import { BufferSaver } from './buffer-saver.js';
 import { placeScene, readArrival } from './scene-arrival.js';
 import { ask } from './ask.js';
+import { isHandheld } from './platform.js';
 import { hasMoreRight, shownUniverse, stripUniverses } from './level-strip.js';
 import { DeliveryStatus } from './delivery-status.js';
 import { firstVisitLine, readyHint, runKeys, stopKeys } from './hints.js';
@@ -2707,6 +2708,13 @@ function showConnectorBanner(target: string): void {
 
 function renderConnectorBanner(target: string): void {
   connectorBannerLinkEl.href = connectorDownloadUrl();
+
+  if (isHandheld()) {
+    connectorBannerTextEl.textContent = blockedOutputMessage(target);
+    connectorBannerLinkEl.hidden = true;
+    setConnectorBannerOpen(true);
+    return;
+  }
 
   if (browserBlocksConnector()) {
     // Offering the download here would send someone to fetch a program they

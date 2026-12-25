@@ -73,11 +73,13 @@ function readRaw(): Record<string, FixtureDef> {
   }
 }
 
-function writeRaw(lib: Record<string, FixtureDef>): void {
+/** False when the browser refused: storage full, or switched off for the site. */
+function writeRaw(lib: Record<string, FixtureDef>): boolean {
   try {
     localStorage.setItem(LIBRARY_KEY, JSON.stringify(lib));
+    return true;
   } catch {
-    // Full disk, private mode, and so on. The library is best-effort; skip.
+    return false;
   }
 }
 
@@ -92,11 +94,11 @@ export function getLibraryFixtures(): LibraryEntry[] {
 }
 
 /** Pin a fixture (id + def) into the library. Overwrites any existing
- *  entry with the same id. */
-export function saveToLibrary(id: string, def: FixtureDef): void {
+ *  entry with the same id. False when the browser would not store it. */
+export function saveToLibrary(id: string, def: FixtureDef): boolean {
   const lib = readRaw();
   lib[id] = def;
-  writeRaw(lib);
+  return writeRaw(lib);
 }
 
 /** Remove a fixture from the library. No-op if id isn't saved. */

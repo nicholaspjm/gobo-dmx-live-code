@@ -317,8 +317,8 @@ export function mountLibraryPanel(opts: {
       flashBanner(`No fixture named "${id}" in this session.`, 'error');
       return;
     }
-    saveToLibrary(id, def);
-    flashBanner(`Saved "${id}" to library.`);
+    if (saveToLibrary(id, def)) flashBanner(`Saved "${id}" to library.`);
+    else flashBanner(`"${id}" was not saved: this browser is not storing anything for this site.`, 'error');
     refresh();
   }
 
@@ -411,8 +411,13 @@ export function mountLibraryPanel(opts: {
       flashBanner(`Registration failed: ${(err as Error).message}`, 'error');
       return;
     }
-    saveToLibrary(parsed.id, parsed.def);
-    flashBanner(`Imported "${parsed.id}".`);
+    if (saveToLibrary(parsed.id, parsed.def)) flashBanner(`Imported "${parsed.id}".`);
+    else {
+      flashBanner(
+        `"${parsed.id}" works until you reload, but was not saved: this browser is not storing anything for this site.`,
+        'error',
+      );
+    }
     refresh();
   }
 

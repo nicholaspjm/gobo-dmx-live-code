@@ -153,6 +153,16 @@ export function captureConsole(): void {
       }
     };
   }
+  // An error nobody caught goes to the browser's console without passing
+  // through console.error, so it has to be listened for.
+  globalThis.addEventListener?.('error', (e) => {
+    // A resource that failed to load raises this too, with no message. The
+    // ResizeObserver one is the browser putting off a measurement by a frame.
+    if (e.message && !/^ResizeObserver loop/.test(e.message)) addLog('error', e.message);
+  });
+  globalThis.addEventListener?.('unhandledrejection', (e) => {
+    addLog('error', present(e.reason));
+  });
 }
 
 // ─── Panel ───────────────────────────────────────────────────────────────────
