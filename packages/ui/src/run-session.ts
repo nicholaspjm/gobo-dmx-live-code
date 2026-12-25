@@ -14,23 +14,56 @@
  * splicing them together garbles the text.
  */
 
-import { ChangeSet } from '@codemirror/state';
+import { ChangeSet, Text } from '@codemirror/state';
 
 import { spliceEdits, type Hunk, type Spliced } from './splice.js';
+
+/** Whether an edit leaves none of the text that was there: another scene put in
+ *  the editor, a paste over everything, or an undo of either. */
+export function keepsNothing(changes: ChangeSet): boolean {
+  let kept = false;
+  changes.iterGaps((_posA, _posB, length) => { if (length > 0) kept = true; });
+  return !kept;
+}
 
 export class RunSession {
   private running: string | null = null;
   /** From the running source to the buffer. Meaningless while running is null. */
   private pending: ChangeSet = ChangeSet.empty(0);
 
+  /** The editor as it was before another scene was put in it, and what was
+   *  pending then. Null when there is nothing to come back to. */
+  private left: { text: string; pending: ChangeSet } | null = null;
+
   /** The source of the last run that succeeded, or null before there is one. */
   get source(): string | null {
     return this.running;
   }
 
-  /** Fold in one editor transaction. */
-  edited(changes: ChangeSet): void {
+  /**
+   * Fold in one editor transaction, which leaves the editor holding `buffer`.
+   *
+   * Replacing the whole text and then undoing it composes to one edit from the
+   * first character to the last, though nothing is different. So coming back
+   * to a text whose pending edits are known takes those instead.
+   */
+  edited(changes: ChangeSet, buffer: string): void {
     if (this.running === null) return;            // nothing to be pending against
+    if (buffer === this.running) {
+      this.pending = ChangeSet.empty(buffer.length);
+      this.left = null;
+      return;
+    }
+    if (buffer === this.left?.text) {
+      this.pending = this.left.pending;
+      this.left = null;
+      return;
+    }
+    // A second scene opened over the first is not something to come back to.
+    if (keepsNothing(changes) && !this.replaced) {
+      const text = this.pending.apply(Text.of(this.running.split('\n'))).toString();
+      this.left = { text, pending: this.pending };
+    }
     this.pending = this.pending.compose(changes);
   }
 
@@ -44,6 +77,7 @@ export class RunSession {
   ran(source: string, buffer: string): void {
     if (source !== buffer && source === this.running) return;
     this.running = source;
+    this.left = null;
     if (source === buffer) {
       this.pending = ChangeSet.empty(source.length);
       return;
@@ -67,6 +101,7 @@ export class RunSession {
    */
   ranSplice(source: string, remaining: readonly Hunk[]): void {
     this.running = source;
+    this.left = null;
     this.pending = ChangeSet.of(
       remaining.map((h) => ({ from: h.fromA, to: h.toA, insert: h.insert })),
       source.length,

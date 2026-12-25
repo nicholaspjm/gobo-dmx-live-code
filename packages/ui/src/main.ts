@@ -79,7 +79,7 @@ import {
 
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
-import { RunSession } from './run-session.js';
+import { keepsNothing, RunSession } from './run-session.js';
 import { fileKey, isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
@@ -101,7 +101,7 @@ import { firstVisitLine, isTouchOnly, readyHint, runKeys as keysToRun, stopKeys 
 import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
 import {
   DEFAULT_SCENE_NAME, downloadScene, openSceneFile, readDroppedScene, saveSceneFile, sceneFilename,
-  type OpenedScene, type SavedScene, type SceneFile,
+  type OpenedScene, type SavedScene, type WrittenFile,
 } from './scene-file.js';
 import { fateOfRunning, landedLine, planLoad, type RigNow, type SceneSource } from './scene-loading.js';
 import { mountPanel, type PanelHost } from './panel.js';
@@ -313,7 +313,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // in the new code. Widgets animate from the live universe buffer; this
     // call only (re)places them in the editor at the right lines. The
     // inlineViz setting opts out for big scenes or screen recordings.
-    refreshViz(editorView, { disabled: !getSettings().inlineViz, running: session });
+    refreshInlineViz();
     // Rebuild the sim panel: one fixture-unit per SimFixture registered by
     // the new code.
     endFirstVisit();
@@ -376,6 +376,11 @@ function flashRun(): void {
     editorWrapEl.classList.remove('run-flash');
     _flashTimer = null;
   }, 180);
+}
+
+/** Put the running scene's sliders, swatches and meters at its lines. */
+function refreshInlineViz(): void {
+  refreshViz(editorView, { disabled: !getSettings().inlineViz, running: session });
 }
 
 /** What runs the whole scene, for a hint. The "block on ctrl+enter" setting
@@ -629,6 +634,16 @@ const session = new RunSession();
 let _replaced = false;
 
 /**
+ * What the scene in the editor is called as a file, and the file once it has
+ * been saved to one. Not shown, because the scene has no name on screen.
+ *
+ * A new object for every scene that lands, so that a save which was waiting on
+ * its dialog can tell whether its scene is still the one in the editor. The
+ * file must never be handed to the next one, which would be saved over it.
+ */
+let _home: { name: string; file: WrittenFile | null } = { name: DEFAULT_SCENE_NAME, file: null };
+
+/**
  * Show which lines are not in the source that is running.
  *
  * Called after every edit and every run, so the marks track the difference
@@ -638,12 +653,19 @@ function refreshPendingMarks(): void {
   showPending(editorView, session.hunks().map((h) => [h.fromB, h.toB] as [number, number]));
 }
 
-function onEditorChange(_code: string, changes: ChangeSet): void {
-  session.edited(changes);
+function onEditorChange(code: string, changes: ChangeSet): void {
+  // A paste over everything and an undo of a load are other scenes too, and
+  // the next save must not write them over the last one's file. replaceBuffer()
+  // gives a scene it loads its own name after this.
+  if (keepsNothing(changes)) _home = { name: DEFAULT_SCENE_NAME, file: null };
+  session.edited(changes, code);
   refreshPendingMarks();
   if (session.replaced !== _replaced) {
     _replaced = !_replaced;
     refreshRunningLine();
+    // The running scene is back in the editor. Its sliders and swatches went
+    // with its text.
+    if (!_replaced) refreshInlineViz();
   }
   // Any edit differs from the last file, so the flag flips immediately
   // rather than waiting out the debounce.
@@ -671,8 +693,9 @@ async function runBlock(view: EditorView): Promise<void> {
     setStatus('', `nothing is running yet · ${runKeys()} runs the whole file first`);
     return;
   }
-  // The block would go into a scene it has nothing to do with.
-  if (session.replaced) {
+  // The block would go into a scene it has nothing to do with. An empty one
+  // has no text to compare, and everything in the editor would count as edited.
+  if (session.replaced || session.source.trim() === '') {
     setStatus('', `none of this scene has run yet · ${runKeys()} runs the whole file first`);
     return;
   }
@@ -1451,7 +1474,7 @@ function refreshSimEmpty(): void {
   const first = isFirstVisit();
   simEmptyEl.classList.toggle('first-visit', first);
   simEmptyEl.textContent = first
-    ? firstVisitLine()
+    ? firstVisitLine(isTouchOnly(), getSettings().blockEval)
     : isRunning() ? 'no fixtures in this scene' : `nothing running · ${runKeys()} to run`;
 }
 
@@ -1478,7 +1501,8 @@ function rebuildSimPanel(): void {
 
   // Labelled with the names the scene gave its lights where they can be
   // matched by address, so the sim reads like the code. See declared-lights.ts.
-  const names = lightNamesByAddress(editorView.state.doc.toString());
+  // From the running source, because the editor may hold another scene.
+  const names = lightNamesByAddress(session.source ?? editorView.state.doc.toString());
 
   for (const fix of fixtures) {
     const unit = document.createElement('div');
@@ -2052,16 +2076,6 @@ async function confirmReplace(title: string, source: SceneSource): Promise<boole
   });
 }
 
-/**
- * What the scene in the editor is called as a file, and the file once it has
- * been saved to one. Not shown, because the scene has no name on screen.
- *
- * A new object for every scene that lands, so that a save which was waiting on
- * its dialog can tell whether its scene is still the one in the editor. The
- * file must never be handed to the next one, which would be saved over it.
- */
-let _home: { name: string; file: SceneFile | null } = { name: DEFAULT_SCENE_NAME, file: null };
-
 /** What the rig is doing. Stopped with something still lit is a look held by
  *  "freeze last frame". */
 function rigNow(): RigNow {
@@ -2102,13 +2116,15 @@ function replaceBuffer(code: string, what: string, source: SceneSource, name?: s
     beginCues();
     rebuildCueBar();
   }
-  setStatus('', landedLine(what, runKeys(), rigNow()));
+  // The running scene opened again has nothing to swap in.
+  if (isRunning() && session.source === text) showRunning();
+  else setStatus('', landedLine(what, runKeys(), rigNow()));
   // Persist immediately, and regardless of the autosave setting: the editor
   // is showing the new scene, so the browser copy has to be it too. Last, so a
   // browser that refuses gets the final word on the status bar.
   if (bundled) saveExample(bundled.id, text);
   saver.save();
-  if (!_dirtySinceFileSave) markSavedToFile();
+  if (!_dirtySinceFileSave) markSavedToFile(text);
   if (plan.run) void runEval(text);
 }
 
@@ -2161,10 +2177,10 @@ const handleOpenFile = (): Promise<void> => openWith(openSceneFile);
 
 /** Record that what is on screen is in a file. */
 function markSaved(): void {
-  // markSavedToFile() takes the stored buffer as its reference, so that has to
-  // be the text on screen, with autosave off too.
-  saver.save();
-  markSavedToFile();
+  // Only this tab's own edits: with none, what is stored may be newer work
+  // from another tab.
+  saver.saveEdits();
+  markSavedToFile(editorView.state.doc.toString());
   _dirtySinceFileSave = false;
 }
 
@@ -2864,7 +2880,7 @@ async function handleUsbButton(): Promise<void> {
   }
   try {
     await connectUsbDmx();
-    setStatus('ok', 'usb interface connected · add usb() to your scene and press ctrl+enter');
+    setStatus('ok', 'usb interface connected · add usb() to your scene and press ' + runKeys());
   } catch (err) {
     // Cancelling the chooser is the common case and is not an error.
     const msg = err instanceof Error ? err.message : String(err);

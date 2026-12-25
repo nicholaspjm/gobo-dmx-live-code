@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { EditorState, Text } from '@codemirror/state';
 
-import { RunSession } from './run-session.js';
+import { keepsNothing, RunSession } from './run-session.js';
 
 /** An editor document that tells the session about every transaction, as main.ts does. */
 function editing(source: string) {
@@ -10,7 +10,7 @@ function editing(source: string) {
   let state = EditorState.create({ doc: source });
   const change = (from: number, to: number, insert: string): void => {
     const tr = state.update({ changes: { from, to, insert } });
-    session.edited(tr.changes);
+    session.edited(tr.changes, tr.state.doc.toString());
     state = tr.state;
   };
   return {
@@ -141,6 +141,21 @@ describe('finding running code in the editor', () => {
   });
 });
 
+describe('keepsNothing', () => {
+  const edit = (changes: { from: number; to?: number; insert?: string }): boolean =>
+    keepsNothing(EditorState.create({ doc: 'wash.dim(1)' }).update({ changes }).changes);
+
+  it('is true for a load, a paste over everything and a cleared editor', () => {
+    expect(edit({ from: 0, to: 11, insert: 'bar.red(1)' })).toBe(true);
+    expect(edit({ from: 0, to: 11 })).toBe(true);
+  });
+
+  it('is false while a character of the old text is left', () => {
+    expect(edit({ from: 0, to: 10, insert: 'bar.red(1' })).toBe(false);
+    expect(edit({ from: 11, insert: '\n' })).toBe(false);
+  });
+});
+
 describe('knowing that the editor holds another scene', () => {
   it('is true once one is loaded over the running one, and stays true as it is edited', () => {
     const e = editing('wash.dim(1)\n');
@@ -174,6 +189,43 @@ describe('knowing that the editor holds another scene', () => {
     e.change(0, e.text.length, 'wash.dim(1)\n');
     expect(e.session.replaced).toBe(false);
     expect(e.session.hunks()).toEqual([]);
+  });
+
+  it('knows the running scene again after an undo, whatever is typed next', () => {
+    const e = editing('wash.dim(1)\nwash.red(1)\n');
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.change(0, e.text.length, 'wash.dim(1)\nwash.red(1)\n');
+    e.type(9, '0.');
+    expect(e.session.replaced).toBe(false);
+    expect(e.session.hunks()).toHaveLength(1);
+    expect(e.session.splice(0, 5)?.source).toBe(e.text);
+  });
+
+  it('gets back the edits that were waiting when another scene was opened', () => {
+    const e = editing('a.dim(1)\n\nb.red(1)\n');
+    e.type(6, '0.');
+    e.type(e.text.length - 3, '0.');
+    const before = e.text;
+    const waiting = e.session.hunks();
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.change(0, e.text.length, 'third.red(1)\n');
+    e.change(0, e.text.length, 'bar.red(1)\n');
+    e.change(0, e.text.length, before);
+    expect(waiting).toHaveLength(2);
+    expect(e.session.hunks()).toEqual(waiting);
+    e.type(0, '// ');
+    expect(e.session.replaced).toBe(false);
+    expect(e.session.hunks()).toHaveLength(3);
+  });
+
+  it('gets them back after the editor is cleared and that is undone', () => {
+    const e = editing('a.dim(1)\n');
+    e.type(6, '0.');
+    e.change(0, e.text.length, '');
+    expect(e.session.replaced).toBe(true);
+    e.change(0, 0, 'a.dim(0.1)\n');
+    e.type(0, ' ');
+    expect(e.session.replaced).toBe(false);
   });
 
   it('is false again once the new scene runs', () => {

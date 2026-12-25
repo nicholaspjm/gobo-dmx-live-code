@@ -116,6 +116,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - Formatting keeps what you type while it works.
 - Search results in the docs for scenes and panels can be clicked.
 - The hints name the right keys when "block on ctrl+enter" is on.
+- **Undo goes back to a scene you replaced**, however much you have typed since.
+  It used to forget after about a hundred edits.
 - **The docs examples do what they say.** Several left a light simply on, one
   failed, and the TouchDesigner recipe for `td()` named an operator that cannot
   accept a connection. It uses the Web Server DAT now.

@@ -36,8 +36,8 @@ export function readyHint(touch = isTouchOnly(), swapped = false): string {
 }
 
 /** What the sim says in place of lamps on somebody's first visit. */
-export function firstVisitLine(touch = isTouchOnly()): string {
+export function firstVisitLine(touch = isTouchOnly(), swapped = false): string {
   return 'gobo is live coding for stage lights: the code above drives the lamps that appear here. '
-    + `Press ${runKeys(touch)} to run it, then change a colour or a number and run it again. `
+    + `Press ${runKeys(touch, swapped)} to run it, then change a colour or a number and run it again. `
     + 'No lights needed.';
 }

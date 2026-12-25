@@ -165,10 +165,13 @@ describe('downloadScene', () => {
 
 describe('saveSceneFile', () => {
   /** A file on a disk that may be `broken`. Holds what was last written and closed. */
-  function onDisk(name: string, broken?: string): SceneFile & { holds: string } {
-    const file: SceneFile & { holds: string } = {
+  type OnDisk = SceneFile & { holds: string; modified: number };
+  function onDisk(name: string, broken?: string): OnDisk {
+    const file: OnDisk = {
       name,
       holds: 'the old scene',
+      modified: 1000,
+      getFile: async () => ({ lastModified: file.modified }),
       createWritable: async () => {
         let text = '';
         return {
@@ -176,7 +179,7 @@ describe('saveSceneFile', () => {
             if (broken !== undefined) throw new Error(broken);
             text += more;
           },
-          close: async () => { file.holds = text; },
+          close: async () => { file.holds = text; file.modified += 1000; },
         };
       },
     };
@@ -200,7 +203,7 @@ describe('saveSceneFile', () => {
     const asked = dialog(file);
     const code = "// café\nwash.dim('1 0')\n";
     expect(await saveSceneFile('friday', code)).toEqual({
-      name: 'friday late', filename: 'friday late.js', file,
+      name: 'friday late', filename: 'friday late.js', file: { handle: file, modified: 2000 },
     });
     expect(asked).toEqual(['friday.js']);
     expect(file.holds).toBe(code);
@@ -210,16 +213,38 @@ describe('saveSceneFile', () => {
   it('writes to the same file again without asking', async () => {
     const file = onDisk('friday.js');
     const asked = dialog(onDisk('another.js'));
-    expect((await saveSceneFile('friday', 'wash.dim(1)', file))?.file).toBe(file);
+    const first = await saveSceneFile('friday', 'wash.dim(1)', { handle: file, modified: 1000 });
     expect(file.holds).toBe('wash.dim(1)');
+    const second = await saveSceneFile('friday', 'wash.dim(0)', first!.file);
+    expect(second?.file?.handle).toBe(file);
+    expect(file.holds).toBe('wash.dim(0)');
     expect(asked).toEqual([]);
+  });
+
+  it('asks when the file has been changed outside gobo since', async () => {
+    const file = onDisk('friday.js');
+    const copy = onDisk('friday 2.js');
+    const asked = dialog(copy);
+    const saved = await saveSceneFile('friday', 'wash.dim(1)', { handle: file, modified: 999 });
+    expect(asked).toEqual(['friday.js']);
+    expect(saved?.file?.handle).toBe(copy);
+    expect(file.holds).toBe('the old scene');
+  });
+
+  it('counts as saved when only the time could not be read, and asks next time', async () => {
+    const file = onDisk('friday.js');
+    dialog(file);
+    file.getFile = async () => { throw new Error('gone'); };
+    expect((await saveSceneFile('friday', 'wash.dim(1)'))?.file).toEqual({ handle: file, modified: 0 });
+    expect(file.holds).toBe('wash.dim(1)');
   });
 
   it('asks again when that file can no longer be written', async () => {
     const moved = onDisk('friday.js', 'not found');
     const file = onDisk('friday 2.js');
     const asked = dialog(file);
-    expect((await saveSceneFile('friday', 'wash.dim(1)', moved))?.file).toBe(file);
+    const saved = await saveSceneFile('friday', 'wash.dim(1)', { handle: moved, modified: 1000 });
+    expect(saved?.file?.handle).toBe(file);
     expect(asked).toEqual(['friday.js']);
     expect(file.holds).toBe('wash.dim(1)');
   });

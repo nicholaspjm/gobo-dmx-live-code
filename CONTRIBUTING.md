@@ -31,7 +31,8 @@ A change that breaks one of these seven invariants is wrong, however useful it l
    that no line on screen explains, and anything a line turns on must go off when
    that line is deleted. The one exception is putting another scene in the editor,
    which leaves the last one running until the new one is run, as Strudel does. The
-   status bar says so the whole time, and gives way only to an error.
+   status bar says so for as long as that lasts. An error takes its place, other
+   messages do for a few seconds, and minimal view hides the bar.
 4. **An evaluation is atomic and phase-preserving.** The swap happens at a tick
    boundary and the clock is never reset by a run, so re-running unchanged code is
    invisible on the rig. Much of the design rests on this, so check it still

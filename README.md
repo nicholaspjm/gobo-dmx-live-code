@@ -262,7 +262,8 @@ git diffs it line by line, and pasting it into gobo does the same as opening it.
 only in this browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
 
 Chrome, Edge and the desktop app ask what to call the file and where to put it the first time, and
-`Ctrl+S` writes to the same file after that. **save to a file** always asks, for a second copy.
+`Ctrl+S` writes to the same file after that. It asks again if the file has been changed outside gobo,
+and once you reload the page. **save to a file** always asks, for a second copy.
 Other browsers download a new file each time, called `gobo-scene.js` or after the file or example the
 scene came from.
 

@@ -223,7 +223,9 @@ export function createEditor(
   const state = EditorState.create({
     doc: initialDoc,
     extensions: [
-      history(),
+      // Undo has to reach a scene that was replaced, however much has been
+      // written since. The default keeps about a hundred steps.
+      history({ minDepth: 10_000 }),
       // Folding a look you are not working on. The theme styles the gutter;
       // foldGutter() draws it.
       codeFolding(),

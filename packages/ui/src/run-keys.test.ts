@@ -69,6 +69,13 @@ describe('fileKey', () => {
     expect(mac({ key: 'o', ctrlKey: true })).toBeNull();
   });
 
+  it('reads the key by its place on a layout with no Latin letters, and only there', () => {
+    expect(pc({ key: 'ы', code: 'KeyS', ctrlKey: true })).toBe('save');
+    expect(mac({ key: 'щ', code: 'KeyO', metaKey: true })).toBe('open');
+    // Dvorak types o where a US keyboard has s.
+    expect(pc({ key: 'o', code: 'KeyS', ctrlKey: true })).toBe('open');
+  });
+
   it('leaves typing, AltGr, the shifted chords and the Windows key alone', () => {
     for (const key of ['s', 'o']) {
       for (const at of [mac, pc]) {

@@ -223,7 +223,7 @@ describe('save and load', () => {
     expect(() => saveBuffer('anything')).not.toThrow();
     expect(saveBuffer('anything')).toBe(false);
     expect(saveExample('hello', 'anything')).toBe(false);
-    expect(() => markSavedToFile()).not.toThrow();
+    expect(() => markSavedToFile('anything')).not.toThrow();
   });
 });
 
@@ -237,7 +237,7 @@ describe('isUnsavedSinceFileSave', () => {
     saveBuffer(EXAMPLES[0].code + '\nwash.red(1)');
     expect(isUnsavedSinceFileSave()).toBe(true);
 
-    markSavedToFile();
+    markSavedToFile(EXAMPLES[0].code + '\nwash.red(1)');
     expect(isUnsavedSinceFileSave()).toBe(false);
 
     saveBuffer('something else entirely');
@@ -246,12 +246,18 @@ describe('isUnsavedSinceFileSave', () => {
 
   it('reads as saved again when an edit is undone by hand', () => {
     saveBuffer('original');
-    markSavedToFile();
+    markSavedToFile('original');
     saveBuffer('original + typo');
     expect(isUnsavedSinceFileSave()).toBe(true);
 
     saveBuffer('original');
     expect(isUnsavedSinceFileSave()).toBe(false);
+  });
+
+  it('stays true when another tab has stored something else since', () => {
+    saveBuffer('from the other tab');
+    markSavedToFile('from this tab');
+    expect(isUnsavedSinceFileSave()).toBe(true);
   });
 
   it('assumes unsaved work when no reference point was ever recorded', () => {
@@ -271,7 +277,7 @@ describe('isUnsavedSinceFileSave', () => {
   it('stays true when the quota blocked the reference write', () => {
     saveBuffer('work in progress');
     store.failWrites = true;
-    markSavedToFile();
+    markSavedToFile('work in progress');
     // The download may have succeeded, but the reference was not recorded,
     // so keep prompting rather than risk discarding the buffer.
     expect(isUnsavedSinceFileSave()).toBe(true);
@@ -331,7 +337,7 @@ describe('legacy scenes', () => {
     saveBuffer('new work');
     expectLegacyUntouched();
 
-    markSavedToFile();
+    markSavedToFile('new work');
     expectLegacyUntouched();
 
     isUnsavedSinceFileSave();

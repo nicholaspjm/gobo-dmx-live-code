@@ -84,7 +84,16 @@ export const DEFAULT_SCENE_NAME = 'gobo-scene';
  */
 export interface SceneFile {
   name: string;
+  getFile(): Promise<{ lastModified: number }>;
   createWritable(): Promise<{ write(text: string): Promise<void>; close(): Promise<void> }>;
+}
+
+/** A file gobo has written the scene to. */
+export interface WrittenFile {
+  handle: SceneFile;
+  /** Its modification time just after that. A later one means something else
+   *  has written to it since. */
+  modified: number;
 }
 type SavePicker = (opts: {
   suggestedName: string;
@@ -98,7 +107,7 @@ export interface SavedScene {
   filename: string;
   /** The file, to write to again. Null for a download, which is handed to the
    *  browser and never heard of again. */
-  file: SceneFile | null;
+  file: WrittenFile | null;
 }
 
 /**
@@ -110,17 +119,20 @@ export interface SavedScene {
  * `name`.
  *
  * `last` is the file the same scene was saved to before. It is written to
- * without asking, and the dialog comes up only if that no longer works.
+ * without asking. The dialog comes up if that no longer works, or if the file
+ * has been changed outside gobo, which writing to it would undo.
  *
  * Rejects when a file was chosen and could not be written. It does not fall
  * back to a download then, which would look like the save that was asked for.
  */
 export async function saveSceneFile(
-  name: string, code: string, last: SceneFile | null = null,
+  name: string, code: string, last: WrittenFile | null = null,
 ): Promise<SavedScene | null> {
   if (last !== null) {
     try {
-      return await writeScene(last, code);
+      if ((await last.handle.getFile()).lastModified <= last.modified) {
+        return await writeScene(last.handle, code);
+      }
     } catch {
       // Moved, deleted or locked since. Ask where to put it instead.
     }
@@ -151,7 +163,14 @@ async function writeScene(file: SceneFile, code: string): Promise<SavedScene> {
   const out = await file.createWritable();
   await out.write(code);
   await out.close();
-  return { name: sceneNameFromFilename(file.name), filename: file.name, file };
+  // Not knowing the time is no reason to call the save a failure. The next one
+  // asks, because every file is newer than 0.
+  const modified = await file.getFile().then((f) => f.lastModified, () => 0);
+  return {
+    name: sceneNameFromFilename(file.name),
+    filename: file.name,
+    file: { handle: file, modified },
+  };
 }
 
 /**

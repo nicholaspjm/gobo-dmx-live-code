@@ -145,12 +145,13 @@ export function isUnsavedSinceFileSave(): boolean {
 }
 
 /**
- * Record that the buffer as it now stands has been written to a file.
+ * Record that `code` has been written to a file. It is passed in rather than
+ * read back, because the stored buffer may be another tab's by now.
  * Call this only after the download has happened; calling it early
  * would tell the user their work is safe when it is not.
  */
-export function markSavedToFile(): void {
-  writeKey(FILE_REF_KEY, readKey(BUFFER_KEY) ?? '');
+export function markSavedToFile(code: string): void {
+  writeKey(FILE_REF_KEY, code);
 }
 
 // ─── Legacy scenes (READ-ONLY) ───────────────────────────────────────────────

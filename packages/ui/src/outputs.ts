@@ -315,7 +315,7 @@ export function outputVerdict(id: OutputId): OutputVerdict {
     badge: 'needs the connector',
     reason: id === 'mock'
       ? 'The connector prints the channels, so it has to be running.'
-      : 'Nothing is listening yet. Run the connector, then press ctrl+enter again.',
+      : 'Nothing is listening yet. Run the connector, then run the scene again.',
   };
 }
 
@@ -494,8 +494,8 @@ export const DESKTOP_PITCH =
 /** Message for a scene whose output the page cannot carry on its own. */
 export function blockedOutputMessage(output: string): string {
   if (isHandheld()) return `${output} is going nowhere. ${HANDHELD_CANNOT}`;
-  return `${output} sends network packets, which a page cannot do. Run the connector, then press `
-    + 'ctrl+enter again. For a USB DMX box instead, open the outputs panel and pick usb.';
+  return `${output} sends network packets, which a page cannot do. Run the connector, then run `
+    + 'the scene again. For a USB DMX box instead, open the outputs panel and pick usb.';
 }
 
 // ─── Where Art-Net is going ──────────────────────────────────────────────────
