@@ -8,6 +8,7 @@ class FakeSocket {
   static CONNECTING = 0; static OPEN = 1; static CLOSED = 3;
   static all: FakeSocket[] = [];
   readyState = 0;
+  bufferedAmount = 0;
   sent: Array<Record<string, any>> = [];
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
@@ -81,5 +82,178 @@ describe('the connector socket', () => {
     expect(FakeSocket.all).toHaveLength(n);
     ws.sendConfig({ mode: 'sacn' });
     expect(FakeSocket.all).toHaveLength(n + 1);
+  });
+});
+
+/** The first level of universe 0 in each dmx message, in the order sent. */
+const levels = (sock: FakeSocket): number[] =>
+  sock.sent.filter((m) => m.type === 'dmx').map((m) => m.universes['0']?.[0]);
+
+describe('stop', () => {
+  it('sends zeros again every time it is pressed', () => {
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255)], [3, frame(9)]]));
+    ws.sendBlackout(); ws.sendBlackout();
+    const dark = last().sent.slice(1);
+    expect(dark).toHaveLength(2);
+    for (const m of dark) {
+      expect(m.blackout).toBe(true);
+      expect(Object.keys(m.universes)).toEqual(['0', '3']);
+      expect([...m.universes['0'], ...m.universes['3']].every((v: number) => v === 0)).toBe(true);
+    }
+  });
+
+  it('says nothing to a rig this page never lit', () => {
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[0, frame()]]));
+    ws.sendBlackout();
+    expect(last().sent).toEqual([]);
+  });
+
+  it('reaches the rig when the connector comes back, after the output it belongs to', () => {
+    ws.connectBridge(); last().up();
+    ws.sendConfig({ mode: 'artnet' });
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    last().down();
+    ws.sendBlackout();
+    vi.advanceTimersByTime(2000); last().up();
+    expect(last().sent.map((m) => m.type)).toEqual(['config', 'dmx']);
+    expect(levels(last())).toEqual([0]);
+  });
+
+  it('is forgotten if a scene runs before the connector is back', () => {
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255)], [1, frame(255)]]));
+    last().down();
+    ws.sendBlackout();
+    const running = new Map([[0, frame(80)], [1, frame()]]);
+    ws.sendUniverseState(running);
+    vi.advanceTimersByTime(2000); last().up();
+    expect(last().sent).toEqual([]);
+    ws.sendUniverseState(running);
+    expect(levels(last())).toEqual([80]);
+    // Lit before the drop and not driven now, so it still goes dark.
+    expect(last().sent[0].universes['1'][0]).toBe(0);
+  });
+});
+
+describe('a receiver that stops reading', () => {
+  it('is sent the newest frame when it catches up, and none of the ones between', () => {
+    ws.connectBridge(); last().up();
+    const live = new Map([[0, frame(1)]]);
+    ws.sendUniverseState(live);
+    last().bufferedAmount = 1e6;
+    for (let v = 2; v < 50; v++) { live.get(0)![0] = v; ws.sendUniverseState(live); }
+    expect(levels(last())).toEqual([1]);
+    last().bufferedAmount = 0;
+    vi.advanceTimersByTime(50);
+    expect(levels(last())).toEqual([1, 49]);
+    vi.advanceTimersByTime(500);
+    expect(levels(last())).toEqual([1, 49]);
+  });
+
+  it('is still told when a universe goes dark', () => {
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[0, frame(1)]]));
+    last().bufferedAmount = 1e6;
+    ws.sendUniverseState(new Map([[0, frame()]]));
+    last().bufferedAmount = 0;
+    ws.sendUniverseState(new Map([[0, frame()]]));
+    expect(levels(last())).toEqual([1, 0]);
+  });
+
+  it('gets a blackout at once, and no old frame after it', () => {
+    ws.connectBridge(); last().up();
+    const live = new Map([[0, frame(1)]]);
+    ws.sendUniverseState(live);
+    last().bufferedAmount = 1e6;
+    ws.sendUniverseState(live);
+    ws.sendBlackout();
+    last().bufferedAmount = 0;
+    vi.advanceTimersByTime(500);
+    expect(levels(last())).toEqual([1, 0]);
+  });
+});
+
+describe('screen lights', () => {
+  it('stay on the page', async () => {
+    const { SCREEN_UNIVERSE } = await import('./screen.js');
+    ws.connectBridge(); last().up();
+    ws.sendUniverseState(new Map([[SCREEN_UNIVERSE, frame(255)]]));
+    ws.sendUniverseState(new Map([[0, frame(5)], [SCREEN_UNIVERSE, frame(255)]]));
+    expect(last().sent.map((m) => Object.keys(m.universes))).toEqual([['0']]);
+  });
+});
+
+describe('td()', () => {
+  it('keeps its socket when the same scene runs again', () => {
+    ws.connectDirect('localhost', 9980);
+    ws.connectDirect('localhost', 9980);
+    last().up();
+    ws.connectDirect('localhost', 9980);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(ws.isDirectConnected()).toBe(true);
+  });
+
+  it('tries again at once when the receiver was down', () => {
+    ws.connectDirect('localhost', 9980);
+    last().down();
+    ws.connectDirect('localhost', 9980);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it('is darkened, closed and left alone when the scene moves on', () => {
+    ws.connectDirect('localhost', 9980); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    const td = last();
+    ws.disconnectDirect();
+    expect(levels(td)).toEqual([255, 0]);
+    expect(td.readyState).toBe(3);
+    expect(ws.getDirectUrl()).toBeNull();
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    vi.advanceTimersByTime(60000);
+    expect(levels(td)).toEqual([255, 0]);
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('darkens the old receiver when the address changes', () => {
+    ws.connectDirect('localhost', 9980); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    const old = last();
+    ws.connectDirect('localhost', 9981);
+    expect(levels(old)).toEqual([255, 0]);
+    expect(last().url).toBe('ws://localhost:9981');
+    expect(ws.isDirectConnected()).toBe(false);
+  });
+
+  it('goes dark after an outage the scene was stopped in', () => {
+    ws.connectDirect('localhost', 9980); last().up();
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    last().down();
+    ws.sendBlackout();
+    vi.advanceTimersByTime(2000); last().up();
+    expect(levels(last())).toEqual([0]);
+  });
+});
+
+describe('moving off the connector', () => {
+  it('leaves its output dark and stops sending to it until a scene picks it again', () => {
+    ws.connectBridge(); last().up();
+    ws.sendConfig({ mode: 'artnet' });
+    ws.sendUniverseState(new Map([[0, frame(255)]]));
+    ws.releaseConnector();
+    ws.sendUniverseState(new Map([[0, frame(200)]]));
+    expect(levels(last())).toEqual([255, 0]);
+    expect(ws.getOutputConfig()).toBeNull();
+    ws.sendConfig({ mode: 'artnet' });
+    ws.sendUniverseState(new Map([[0, frame(100)]]));
+    expect(levels(last())).toEqual([255, 0, 100]);
+  });
+
+  it('does nothing to a connector no scene has configured', () => {
+    ws.connectBridge(); last().up();
+    ws.releaseConnector();
+    ws.sendUniverseState(new Map([[0, frame(200)]]));
+    expect(levels(last())).toEqual([200]);
   });
 });
