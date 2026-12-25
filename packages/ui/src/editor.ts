@@ -24,7 +24,7 @@
  */
 
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
-import { liveTokens } from './live-tokens.js';
+import { liveTokens, type RangeFinder } from './live-tokens.js';
 import { pendingMarks } from './pending-marks.js';
 import { errorMark } from './error-mark.js';
 import { lookMarks } from './look-marks.js';
@@ -98,6 +98,8 @@ export function createEditor(
   onChange?: ChangeHandler,
   initialDoc: string = DEFAULT_DOC,
   onEvalBlock?: EvalBlockHandler,
+  /** Where running code is in the editor now. See run-session.ts. */
+  findRunning: RangeFinder = (from, to) => ({ from, to }),
 ): GoboEditor {
   // Read by the Ctrl+Enter binding below, which is built once and has to see
   // the current value rather than the one that was set when it was built.
@@ -129,7 +131,7 @@ export function createEditor(
       case 'lineWrapping': return EditorView.lineWrapping;
       case 'autocomplete': return goboAutocomplete;
       case 'hoverHelp': return goboHoverHelp;
-      case 'eventHighlight': return liveTokens();
+      case 'eventHighlight': return liveTokens(findRunning);
       // drawSelection goes with it: without it the browser draws one native
       // selection and the extra cursors are invisible, which is worse than
       // not having them.

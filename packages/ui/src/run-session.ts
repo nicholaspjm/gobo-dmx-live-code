@@ -1,0 +1,143 @@
+/**
+ * What is on the rig, against what is in the editor.
+ *
+ * The two differ most of the time while somebody is working: a line has been
+ * typed and not run, one look has been committed with ctrl+shift+enter and
+ * another left behind, or a cue press has re-run the scene without the edits.
+ * Everything that ties a position in the running source to a position in the
+ * editor goes through here, so there is one answer to "where is this now".
+ *
+ * The difference is held as a single ChangeSet from the running source to the
+ * buffer, and every keystroke is composed onto it. A list of the individual
+ * keystrokes is not the same thing: each one is measured from the document as
+ * it stood just before it, so their offsets are in different coordinates and
+ * splicing them together garbles the text.
+ */
+
+import { ChangeSet } from '@codemirror/state';
+
+import { spliceEdits, type Hunk, type Spliced } from './splice.js';
+
+export class RunSession {
+  private running: string | null = null;
+  /** From the running source to the buffer. Meaningless while running is null. */
+  private pending: ChangeSet = ChangeSet.empty(0);
+
+  /** The source of the last run that succeeded, or null before there is one. */
+  get source(): string | null {
+    return this.running;
+  }
+
+  /** Fold in one editor transaction. */
+  edited(changes: ChangeSet): void {
+    if (this.running === null) return;            // nothing to be pending against
+    this.pending = this.pending.compose(changes);
+  }
+
+  /**
+   * `source` is on the rig and the editor holds `buffer`, usually the same text.
+   *
+   * They differ when a cue press runs the running source again, which leaves
+   * the waiting edits waiting, and when somebody types while the formatter is
+   * working, where the stretch that differs is what is pending.
+   */
+  ran(source: string, buffer: string): void {
+    if (source !== buffer && source === this.running) return;
+    this.running = source;
+    if (source === buffer) {
+      this.pending = ChangeSet.empty(source.length);
+      return;
+    }
+    let from = 0;
+    const shorter = Math.min(source.length, buffer.length);
+    while (from < shorter && source[from] === buffer[from]) from++;
+    let end = 0;
+    while (end < shorter - from && source[source.length - 1 - end] === buffer[buffer.length - 1 - end]) end++;
+    this.pending = ChangeSet.of(
+      { from, to: source.length - end, insert: buffer.slice(from, buffer.length - end) },
+      source.length,
+    );
+  }
+
+  /**
+   * `source` is on the rig and the editor holds something else.
+   *
+   * `remaining` is what turns that source into the buffer, which is what
+   * splice() hands back beside the document to run.
+   */
+  ranSplice(source: string, remaining: readonly Hunk[]): void {
+    this.running = source;
+    this.pending = ChangeSet.of(
+      remaining.map((h) => ({ from: h.fromA, to: h.toA, insert: h.insert })),
+      source.length,
+    );
+  }
+
+  /** The edits that are not on the rig, in ascending order. */
+  hunks(): Hunk[] {
+    const out: Hunk[] = [];
+    if (this.running === null) return out;
+    const running = this.running;
+    this.pending.iterChanges((fromA, toA, fromB, toB, inserted) => {
+      const insert = inserted.toString();
+      // Text deleted and typed back is not an edit any more.
+      if (insert === running.slice(fromA, toA)) return;
+      out.push({ fromA, toA, fromB, toB, insert });
+    });
+    return out;
+  }
+
+  /** The document to run for ctrl+shift+enter, or null if nothing there changed. */
+  splice(from: number, to: number): Spliced | null {
+    if (this.running === null) return null;
+    return spliceEdits(this.running, this.hunks(), from, to);
+  }
+
+  /**
+   * Where a position in the running source is in the editor now.
+   *
+   * `assoc` picks the side when text was inserted exactly there: -1 stays
+   * before it, 1 moves after it.
+   */
+  toBuffer(pos: number, assoc: -1 | 1 = -1): number {
+    if (this.running === null || pos < 0 || pos > this.pending.length) return pos;
+    return this.pending.mapPos(pos, assoc);
+  }
+
+  /**
+   * Where a range of the running source is in the editor now, or null when its
+   * text has been changed since. A mark on the wrong characters is worse than
+   * no mark, so an edited range has no position at all.
+   */
+  rangeToBuffer(from: number, to: number): { from: number; to: number } | null {
+    if (this.running === null || from < 0 || to < from || to > this.pending.length) return null;
+    if (this.pending.empty) return { from, to };
+    const start = this.pending.mapPos(from, 1);
+    const end = this.pending.mapPos(to, -1);
+    // An edit inside changes the length, or swaps characters for the same
+    // number of others, which the length does not show.
+    if (end - start !== to - from) return null;
+    if (this.changedInside(from, to)) return null;
+    return { from: start, to: end };
+  }
+
+  private changedInside(from: number, to: number): boolean {
+    let hit = false;
+    this.pending.iterChangedRanges((fromA, toA) => {
+      if (fromA === toA ? fromA > from && fromA < to : fromA < to && toA > from) hit = true;
+    }, true);
+    return hit;
+  }
+
+  /** The 1-based line of the editor that a line of the running source is on. */
+  lineToBuffer(line: number, buffer: { lineAt(pos: number): { number: number }; length: number }): number | null {
+    if (this.running === null) return null;
+    let at = 0;
+    for (let n = 1; n < line; n++) {
+      const nl = this.running.indexOf('\n', at);
+      if (nl < 0) return null;
+      at = nl + 1;
+    }
+    return buffer.lineAt(Math.min(this.toBuffer(at, 1), buffer.length)).number;
+  }
+}

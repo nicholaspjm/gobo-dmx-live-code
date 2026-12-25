@@ -19,7 +19,7 @@ export const OPEN_PANEL_EVENT = 'gobo:open-panel';
  * these four, and the docs use the same four words for the same four things,
  * so the tag on a row and the paragraph that explains it are recognisably one
  * idea. The class names are shared with the panel and the rules for them live
- * in index.html; nothing here styles them.
+ * in style.css; nothing here styles them.
  */
 type FixtureTier = 'builtin' | 'public' | 'saved' | 'session';
 

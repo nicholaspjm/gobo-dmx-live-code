@@ -22,7 +22,14 @@ import { StateEffect, StateField, RangeSetBuilder } from '@codemirror/state';
 
 import { getActiveLocations } from '@gobo/core';
 
-/** The mark itself. Styled in index.html beside the other editor decorations. */
+/**
+ * Where a range of the running source sits in the editor now, or null when
+ * its text has changed since. The engine reports offsets into the source that
+ * ran, and the editor has usually moved on.
+ */
+export type RangeFinder = (from: number, to: number) => { from: number; to: number } | null;
+
+/** The mark itself. Styled in style.css beside the other editor decorations. */
 const liveMark = Decoration.mark({ class: 'gobo-live-token' });
 
 /** Carries a new set of ranges into the editor state. */
@@ -93,7 +100,7 @@ function same(a: readonly number[], b: readonly number[]): boolean {
  * change, so a held chord or a scene with no mini in it costs one array
  * comparison per frame and no DOM work at all.
  */
-const livePlugin = ViewPlugin.fromClass(
+const livePlugin = (find: RangeFinder) => ViewPlugin.fromClass(
   class {
     private painted: number[] = [];
     private frame = 0;
@@ -105,9 +112,14 @@ const livePlugin = ViewPlugin.fromClass(
 
     tick(): void {
       this.frame = requestAnimationFrame(this.tick);
-      const now = getActiveLocations();
+      const running = getActiveLocations();
+      const now: number[] = [];
+      for (let i = 0; i + 1 < running.length; i += 2) {
+        const here = find(running[i], running[i + 1]);
+        if (here) now.push(here.from, here.to);
+      }
       if (same(now, this.painted)) return;
-      this.painted = [...now];
+      this.painted = now;
       this.view.dispatch({ effects: setLiveRanges.of(this.painted) });
     }
 
@@ -118,6 +130,6 @@ const livePlugin = ViewPlugin.fromClass(
 );
 
 /** The extension to hand CodeMirror. */
-export function liveTokens(): Extension {
-  return [liveField, livePlugin];
+export function liveTokens(find: RangeFinder): Extension {
+  return [liveField, livePlugin(find)];
 }

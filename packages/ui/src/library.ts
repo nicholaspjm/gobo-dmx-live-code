@@ -17,7 +17,7 @@
  *
  * Every row carries a tag saying which of the four tiers its fixture came
  * from. The class names are shared with the docs panel and the colours behind
- * them live in index.html; see provenanceTag() below.
+ * them live in style.css; see provenanceTag() below.
  */
 
 import {
@@ -79,7 +79,7 @@ const TIER_LABEL: Record<RowTier, string> = {
  *
  * The class names are a contract shared with the docs panel, which tags
  * the fixtures it documents the same way. The colours behind them are
- * defined once in index.html rather than per panel, so the two cannot
+ * defined once in style.css rather than per panel, so the two cannot
  * drift into two colour codes for one set of words.
  *
  * The label is always written out. The colour says the same thing a

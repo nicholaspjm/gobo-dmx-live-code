@@ -384,16 +384,16 @@ describe('malformed input returns null', () => {
     }
   });
 
-  it('ignores bytes appended after the end of the deflate stream', async () => {
-    // A raw deflate stream is self-terminating, so DecompressionStream stops
-    // at the final block and never looks at trailing bytes. Appended garbage
-    // is never decompressed and never reaches the scene.
+  it('never lets bytes appended after the deflate stream reach the scene', async () => {
+    // A raw deflate stream is self-terminating. Older engines stop at the
+    // final block and ignore what follows; newer ones refuse the whole
+    // stream. Either is fine: the appended bytes must not become code.
     const good = await deflateRaw(new TextEncoder().encode('{"name":"a","code":"b"}'));
     const padded = new Uint8Array(good.length + 8);
     padded.set(good, 0);
     padded.set([1, 2, 3, 4, 5, 6, 7, 8], good.length);
     setHash(`s1=${bytesToBase64Url(padded)}`);
-    expect(await decodeShareFromLocation()).toEqual({ code: 'b' });
+    expect([null, { code: 'b' }]).toContainEqual(await decodeShareFromLocation());
   });
 
   it('ignores extra fields on an otherwise valid object', async () => {

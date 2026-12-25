@@ -1,0 +1,136 @@
+import { describe, it, expect } from 'vitest';
+import { EditorState, Text } from '@codemirror/state';
+
+import { RunSession } from './run-session.js';
+
+/** An editor document that tells the session about every transaction, as main.ts does. */
+function editing(source: string) {
+  const session = new RunSession();
+  session.ran(source, source);
+  let state = EditorState.create({ doc: source });
+  const change = (from: number, to: number, insert: string): void => {
+    const tr = state.update({ changes: { from, to, insert } });
+    session.edited(tr.changes);
+    state = tr.state;
+  };
+  return {
+    session,
+    get text() { return state.doc.toString(); },
+    get doc() { return state.doc; },
+    /** One transaction per character, which is how typing arrives. */
+    type(at: number, text: string) { for (let i = 0; i < text.length; i++) change(at + i, at + i, text[i]); },
+    backspace(at: number, n: number) { for (let i = 0; i < n; i++) change(at - i - 1, at - i, ''); },
+    change,
+  };
+}
+
+/** The same answer every time, so a failure can be run again. */
+function random(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
+
+describe('running only some of the edits', () => {
+  it('runs a number retyped one key at a time', () => {
+    const e = editing('a.dim(0.2)\n\nb.red(0.2)');
+    const end = e.text.indexOf('0.2') + 3;
+    e.backspace(end, 1);
+    e.type(end - 1, '855');
+    expect(e.text).toBe('a.dim(0.855)\n\nb.red(0.2)');
+    expect(e.session.splice(0, 12)?.source).toBe('a.dim(0.855)\n\nb.red(0.2)');
+  });
+
+  it('leaves edits typed above the block out, and keeps its own place', () => {
+    const e = editing('// set\n\na.dim(0.2)');
+    e.type(6, ' for friday');
+    const at = e.text.indexOf('0.2');
+    e.backspace(at + 3, 1);
+    e.type(at + 2, '9');
+    const spliced = e.session.splice(at, at + 3);
+    expect(spliced?.source).toBe('// set\n\na.dim(0.9)');
+    e.session.ranSplice(spliced!.source, spliced!.remaining);
+    // What was left behind still turns the running source into the buffer.
+    expect(e.session.splice(0, e.text.length)?.source).toBe(e.text);
+  });
+
+  it('has nothing pending once an edit is typed back', () => {
+    const e = editing('a.dim(0.2)');
+    e.backspace(9, 1);
+    e.type(8, '2');
+    expect(e.text).toBe('a.dim(0.2)');
+    expect(e.session.hunks()).toEqual([]);
+    expect(e.session.splice(0, 10)).toBeNull();
+  });
+
+  it('builds the buffer exactly, whatever was typed', () => {
+    const next = random(7);
+    for (let round = 0; round < 300; round++) {
+      const e = editing('const w = fixture(1)\nw.dim(0.5)\n\nw.red(sine)\nw.blue(0.25)\n');
+      for (let i = 0; i < 12; i++) {
+        const from = Math.floor(next() * (e.text.length + 1));
+        const to = Math.min(e.text.length, from + (next() < 0.4 ? Math.floor(next() * 4) : 0));
+        e.change(from, to, next() < 0.8 ? 'xyz\n0'.charAt(Math.floor(next() * 5)) : '');
+      }
+      // Part of it first, then the rest.
+      const mid = Math.floor(next() * e.text.length);
+      const first = e.session.splice(0, mid);
+      if (first) e.session.ranSplice(first.source, first.remaining);
+      const rest = e.session.splice(0, e.text.length);
+      expect(rest?.source ?? e.session.source).toBe(e.text);
+    }
+  });
+});
+
+describe('running something other than the editor holds', () => {
+  it('keeps the waiting edits when a cue press runs the same source again', () => {
+    const e = editing('a.dim(0.2)');
+    e.type(8, '9');
+    e.session.ran('a.dim(0.2)', e.text);
+    expect(e.session.hunks()).toHaveLength(1);
+    expect(e.session.splice(0, 12)?.source).toBe(e.text);
+  });
+
+  it('marks what was typed while the formatter was working', () => {
+    const session = new RunSession();
+    session.ran('a.dim(1)\nb.dim(1)', 'a.dim(1)\n// new\nb.dim(1)');
+    expect(session.hunks()).toEqual([{ fromA: 9, toA: 9, fromB: 9, toB: 16, insert: '// new\n' }]);
+  });
+});
+
+describe('finding running code in the editor', () => {
+  it('follows a range down when a line is typed above it', () => {
+    const e = editing("w.dim('1 0')");
+    e.type(0, '// hi\n');
+    expect(e.session.rangeToBuffer(7, 8)).toEqual({ from: 13, to: 14 });
+    expect(e.text.slice(13, 14)).toBe('1');
+  });
+
+  it('has no place for a range whose text was changed', () => {
+    const e = editing("w.dim('100 0')");
+    e.change(8, 9, '5');
+    expect(e.session.rangeToBuffer(7, 10)).toBeNull();
+    expect(e.session.rangeToBuffer(11, 12)).toEqual({ from: 11, to: 12 });
+  });
+
+  it('does not stretch a range over text typed against its edge', () => {
+    const e = editing("w.dim('1 0')");
+    e.type(8, '!');
+    expect(e.session.rangeToBuffer(7, 8)).toEqual({ from: 7, to: 8 });
+  });
+
+  it('has no place for anything once the whole document is replaced', () => {
+    const e = editing("w.dim('1 0')");
+    e.change(0, e.text.length, '// another scene\n');
+    expect(e.session.rangeToBuffer(7, 8)).toBeNull();
+  });
+
+  it('gives the line a running line has moved to', () => {
+    const e = editing('one\ntwo\nthree');
+    e.type(0, 'a\nb\n');
+    expect(e.session.lineToBuffer(2, e.doc)).toBe(4);
+    expect(new RunSession().lineToBuffer(2, Text.of(['x']))).toBeNull();
+  });
+});

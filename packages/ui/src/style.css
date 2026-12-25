@@ -1,0 +1,2717 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg: #1a1714;
+  --surface: #211e1b;
+  --border: #2e2a26;
+  --text: #e8dfd0;
+  --text-muted: #8a8078;
+  --accent: #c4724a;
+  --accent2: #b8956a;
+  --sage: #7a8c6e;
+  --error: #c45a5a;
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Top bar */
+/* Everything that moves, turned off in one place. One broad rule,
+   because a rule per component would leave anything added later exempt,
+   and whoever turns this on wants all movement to stop. 0.01ms in place
+   of 0 keeps transitionend listeners firing, so nothing waiting on one
+   hangs. */
+html.no-animations *,
+html.no-animations *::before,
+html.no-animations *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 38px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* A button, because clicking the mark enters minimal view. Styled back
+   down to text so it reads as the logo and does not advertise itself as
+   a control. */
+.wordmark {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--accent2);
+  text-transform: lowercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.wordmark:hover {
+  background: rgba(196, 114, 74, 0.1);
+}
+/* Four block characters stepping from solid to nearly nothing: the edge
+   of a beam, in the font the editor is already using. It is text, so it
+   costs no asset, scales with the type and takes the theme's accent.
+   Letter-spacing is removed so the four read as one ramp. */
+.wordmark-ramp {
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+/* Run and stop, as a pair, at the head of the row. The keys do the same;
+   the buttons are for the hand on the mouse, and for anyone who has not
+   read the status bar yet.
+
+   Run stays enabled while a scene is running, because live coding means
+   re-running: the button does what ctrl+enter does, every time it is
+   pressed. Stop is the one that changes, going quiet when there is
+   nothing to stop. */
+.transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.transport-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 21px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+.transport-btn:hover {
+  color: var(--text);
+}
+/* Lit while the scheduler is running, so the pair doubles as the answer
+   to "is anything going out right now". */
+.transport-btn.live {
+  color: var(--accent);
+}
+
+/* The bar is one row of a fixed height, so anything that wraps inside it
+   collides with the row above instead of making it taller. The output
+   status is the only label long enough to wrap. */
+#output-status,
+#ws-label {
+  white-space: nowrap;
+}
+
+/* The wordmark gives way before any control does, because it is the only
+   item in the row that is decoration. It goes in two steps, since the
+   word and the ramp take about fifty pixels each.
+
+   Both numbers are measured: the row needs 864px with the whole mark,
+   813px for the ramp alone and 750px for neither, and the breakpoints
+   sit just above each. Below 750 the bar is out of room whatever the
+   mark does. */
+@media (max-width: 880px) {
+  .wordmark-word { display: none; }
+  .topbar-right { gap: 14px; }
+}
+
+@media (max-width: 830px) {
+  .wordmark { display: none; }
+}
+
+/* A phone. Below 750px the row stops fitting, and the bar clips instead
+   of wrapping, which would cut off share, minimal view and the menu (the
+   only button that reaches the docs, the settings and the log). So what
+   a phone can do without goes first: the tempo nudges, the cycle bar,
+   the connection light's words and the "view" in "minimal view". Run,
+   stop, the tempo itself, share, minimal and the menu stay. The light
+   keeps its dot, and tapping it still opens the outputs tab. */
+@media (max-width: 749px) {
+  .topbar { padding: 0 10px; }
+  .topbar-right { gap: 8px; }
+  .topbar .scene-action { padding: 3px 5px; }
+  #bpm-halve,
+  #bpm-double,
+  #bpm-resync,
+  .cycle-bar,
+  #ws-label,
+  .zen-toggle-more { display: none; }
+}
+
+/* The smallest phones in use, 320px wide. What is left above needs
+   357px, and tap tempo is the next thing a phone can do without. */
+@media (max-width: 359px) {
+  #bpm-tap { display: none; }
+}
+
+.bpm-display {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.bpm-display {
+  /* Already declared above as .bpm-display. The flex layout here puts
+     the tap button next to the number. */
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bpm-display span {
+  color: var(--text);
+}
+
+/* Editable BPM field. Looks like plain text until hovered or focused.
+   Pauses its own auto-refresh while focused (see main.ts) so the 10 Hz
+   updater does not stomp an in-progress edit. */
+.bpm-val {
+  display: inline-block;
+  min-width: 2em;
+  padding: 0 3px;
+  border-radius: 2px;
+  color: var(--text);
+  cursor: text;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.bpm-val:hover {
+  background: rgba(196, 114, 74, 0.08);
+}
+.bpm-val:focus {
+  background: rgba(196, 114, 74, 0.15);
+  color: var(--accent2);
+}
+
+/* Tap-tempo button, and the small controls beside it: halve, double and
+   resync. One look for all four, so the tempo group reads as a row of
+   buttons rather than four different shapes. Only tap flashes. */
+.bpm-tap,
+.bpm-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+  letter-spacing: 0.08em;
+  text-transform: lowercase;
+  transition: color 0.1s, border-color 0.1s, background 0.1s;
+}
+.bpm-tap:hover,
+.bpm-btn:hover {
+  color: var(--text);
+}
+.bpm-tap.flash {
+  color: var(--accent);
+  background: rgba(196, 114, 74, 0.18);
+}
+
+/* Two characters of label at most, so they take less padding than `tap`
+   and the whole group still fits beside the number. */
+.bpm-btn {
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-bar {
+  width: 80px;
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.cycle-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  width: 0%;
+  transition: none;
+}
+
+/* The connection light, which is a button: it opens the outputs panel.
+   Styled to read as status text, so it adds a control without a
+   control's worth of furniture. */
+.ws-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 2px 6px;
+  cursor: pointer;
+  text-transform: lowercase;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.ws-status:hover,
+.ws-status:focus-visible {
+  color: var(--text);
+}
+
+.ws-status.active {
+  color: var(--accent);
+}
+
+/* Shown only while the scene's output needs a program on this machine and
+   none is listening. It is a standing marker because the banner saying
+   the same thing can be dismissed and this cannot. */
+.ws-lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+}
+.ws-lock[hidden] {
+  display: none;
+}
+
+.ws-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  transition: background 0.3s;
+}
+
+.ws-dot.connected {
+  background: var(--sage);
+}
+
+/* Connector running, nothing pointed at it yet. A ring in place of a
+   filled dot: the connector is there, but no light is moving. */
+.ws-dot.ready {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--sage);
+}
+
+.ws-dot.disconnected {
+  background: var(--error);
+}
+
+/* Editor. Takes whatever the panels below it do not need, which, since
+   they are fixed-height, is almost all of it. */
+/* A screen(1, { background: true }) in the scene: the editor area is
+   that light's colour, behind the code, and the editor's own grounds
+   step aside. Stronger than the black background setting, since here
+   the background is a light. The text shadow keeps code readable over
+   a bright colour. */
+html body.screen-backdrop-on .editor-wrap {
+  background: var(--backdrop, #000) !important;
+}
+body.screen-backdrop-on .editor-wrap .cm-editor,
+body.screen-backdrop-on .editor-wrap .cm-gutters {
+  background: transparent !important;
+}
+body.screen-backdrop-on .editor-wrap .cm-content {
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 0 1px rgba(0, 0, 0, 0.9);
+}
+
+.editor-wrap {
+  flex: 1;
+  /* Never collapses entirely: on a short window the panels below yield
+     first, so some of the code always stays in view. */
+  min-height: 140px;
+  overflow: hidden;
+  position: relative;
+}
+
+/* The flash a run leaves behind. An overlay, so the editor's own
+   background stays the theme's: if the class outlives the frame while a
+   scene takes a moment to swap in, no wrong colour is left behind. */
+.editor-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+.editor-wrap.run-flash::after {
+  opacity: 0.1;
+  transition: none;
+}
+
+#editor {
+  height: 100%;
+  overflow: auto;
+}
+
+/* Divider */
+.divider {
+  height: 1px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+/* Visualizer.
+   Sized by its contents. Both children are fixed height and neither
+   grows to fill, so a share of the window (`flex: 1`) would leave dead
+   space along the bottom.
+   Capped so a rig with tall sim elements scrolls instead of eating the
+   editor. */
+.viz-wrap {
+  /* Grow never, shrink when there is nothing left to give: on a window
+     too short for both, this yields and scrolls rather than pushing the
+     status bar off the bottom. */
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+/* Screen lights: the page itself as a fixture. Sits above the sim so a
+   single-cell wash reads as a band of colour across the window, which is
+   what you want when there is no hardware in the room. */
+.screen-wrap {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.screen-lights {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+}
+.screen-panel {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  min-height: 44px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.screen-cell {
+  /* No transition: a strobe has to land on the frame it lands on. */
+  background: #000;
+}
+.screen-panel-label {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  /* Readable over whatever colour the light happens to be. */
+  mix-blend-mode: difference;
+  pointer-events: none;
+}
+
+/* Fixture sim panel */
+.fixture-panel {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.fixture-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.fixture-lights {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+/* The cue bar: one chip per look the scene offered, the live one lit.
+   It sits directly above the sim so the look you picked and what it is
+   doing to the rig read as one thing. */
+.share-dialog {
+  /* A modal dialog is centred by the browser's own `margin: auto`, and
+     the reset at the top of this file sets margin to 0 on everything.
+     Put it back rather than position it by hand. */
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+  max-width: min(560px, 90vw);
+  font: inherit;
+}
+
+.share-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+
+.share-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+
+/* What just happened, in one line, at the top where the eye lands when
+   a modal opens. The link below it is what to check. */
+.share-result {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.share-result.ok {
+  color: var(--accent2);
+}
+
+.share-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.share-url {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 6px;
+}
+
+.share-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.cue-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.cue-bar[hidden] { display: none; }
+
+.cue-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cue-chip {
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.cue-chip:hover { color: var(--text); }
+
+/* A scene choosing its own look: the chips list the looks and are styled
+   as labels, so they do not invite a press. */
+.cue-chip:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.cue-chip:disabled:hover { color: var(--text-muted); }
+
+/* Marked by more than the colour, because this is read at a glance in a
+   dark room and its job is to show which look is live. */
+.cue-chip.live {
+  color: var(--bg);
+  background: var(--accent);
+  font-weight: 700;
+}
+
+.cue-key {
+  opacity: 0.55;
+  margin-right: 5px;
+}
+
+.fixture-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.fixture-globe {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  transition: box-shadow 0.05s, background 0.05s, border-color 0.12s;
+  position: relative;
+  cursor: help;
+}
+.fixture-globe:hover,
+.fixture-strip:hover {
+  border-color: var(--accent2);
+}
+.fixture-strip {
+  cursor: help;
+}
+
+/* Hover tooltip for the fixture sim elements. Positioned absolutely by
+   JS near the hovered fixture. Hidden by default; the .open class fades
+   it in. No arrow: a floating card with the fixture's static metadata
+   and live channel values. */
+.fixture-tooltip {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  padding: 9px 12px;
+  font-size: 11px;
+  min-width: 160px;
+  max-width: 300px;
+  color: var(--text);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+.fixture-tooltip.open {
+  opacity: 1;
+  transform: translateY(0);
+}
+.fixture-tooltip .tt-name {
+  color: var(--accent2);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.fixture-tooltip .tt-meta {
+  color: var(--text-muted);
+  font-size: 10px;
+  margin-top: 2px;
+  letter-spacing: 0.04em;
+}
+.fixture-tooltip .tt-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 7px 0;
+}
+/* The call that patched this fixture, so it can be copied as written. */
+.fixture-tooltip .tt-call {
+  margin-top: 4px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: var(--accent);
+}
+.fixture-tooltip .tt-section {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+/* What it responds to. Wraps, and capped in height so a pixel bar with
+   a long list cannot grow the card past the window. */
+.fixture-tooltip .tt-commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 260px;
+  max-height: 88px;
+  overflow-y: auto;
+}
+.fixture-tooltip .tt-cmd {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.fixture-tooltip .tt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.fixture-tooltip .tt-row .tt-key {
+  color: var(--text-muted);
+}
+.fixture-tooltip .tt-row .tt-val {
+  color: var(--text);
+}
+
+/* Pixel-strip sim: horizontal row of small rectangular "LEDs" */
+/* One row: a strip, drawn as one. The cell size comes from JS, which
+   divides a width budget by the column count so a 48-pixel wash and an
+   8-cell bar do not come out the same size. */
+.fixture-strip {
+  display: flex;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  height: 36px;
+  align-items: center;
+}
+
+/* More than one row: a grid, laid out at the light's own proportions, so
+   a 12 x 4 wash is three times wider than it is tall. */
+.fixture-strip.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--cell-w));
+  gap: 1px;
+  height: auto;
+}
+
+.fixture-strip-pixel {
+  width: var(--cell-w, 9px);
+  height: var(--cell-h, 26px);
+  border-radius: 1px;
+  background: var(--bg);
+  transition: background 0.05s, box-shadow 0.05s;
+  flex-shrink: 0;
+}
+
+/* XY indicator: a small companion grid that tracks a fixture's
+   pan / tilt / direction channels. Sits between the main viz and the
+   label. Dot positioned via JS as percentages; the crosshair rules are
+   decoration. */
+.fixture-xy {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+}
+.fixture-xy-rule {
+  position: absolute;
+  background: var(--border);
+  opacity: 0.6;
+}
+.fixture-xy-rule-h {
+  left: 2px; right: 2px;
+  top: 50%;
+  height: 1px;
+}
+.fixture-xy-rule-v {
+  top: 2px; bottom: 2px;
+  left: 50%;
+  width: 1px;
+}
+.fixture-xy-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 4px var(--accent);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transition: left 80ms linear, top 80ms linear;
+  pointer-events: none;
+}
+
+.fixture-name {
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+}
+/* A heading inside the outputs panel, separating where light goes from
+   where control comes back. */
+.outputs-subhead {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 18px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* ── the log panel ───────────────────────────────────────────────── */
+.log-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 0 8px;
+}
+
+.log-clear,
+.log-report {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.log-clear:hover,
+.log-report:hover { color: var(--text); }
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.log-empty { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+
+.log-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.log-time { color: var(--text-muted); flex: none; font-size: 10.5px; }
+.log-text { white-space: pre-wrap; word-break: break-word; flex: 1; }
+.log-count { color: var(--text-muted); flex: none; font-size: 10.5px; }
+
+/* Warnings and errors are marked by their own word as well as by colour,
+   which is the same reason the status bar carries a ×. */
+.log-warn .log-text::before { content: 'warn '; color: var(--accent2); }
+.log-error .log-text::before { content: 'error '; color: var(--error); }
+.log-error .log-text { color: var(--error); }
+
+.fixture-empty {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-style: italic;
+  letter-spacing: 0.06em;
+}
+.fixture-empty.hidden {
+  display: none;
+}
+
+/* 512 channel levels, as a reference strip. Fixed and short, since a row
+   of level bars is readable at this height, so the space goes to the
+   fixture sim above it. */
+.viz-strip {
+  position: relative;
+  flex: 0 0 auto;
+}
+#visualizer {
+  display: block;
+  width: 100%;
+  height: 44px;
+}
+/* Which universe is on screen. Sits over the bars instead of taking a
+   row of its own, since the strip is short. */
+.viz-strip-label {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Status bar */
+.statusbar {
+  height: 26px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+#eval-status {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#eval-status.error {
+  color: var(--error);
+}
+
+#eval-status.ok {
+  color: var(--sage);
+}
+
+/* Minimal view. The class goes on <body> so one rule takes out the
+   chrome, without main.ts reaching for each element. The screen lights
+   stay: a scene using screen() is aiming at them, so they are output.
+   Each piece is hidden by its own class, so the settings choose what
+   the view hides and the mode stays a single toggle. */
+body.zen-hide-chrome .divider,
+body.zen-hide-cues .cue-bar,
+body.zen-hide-sim:not(.zen-hide-levels) .fixture-panel,
+body.zen-hide-levels:not(.zen-hide-sim) .viz-strip {
+  display: none;
+}
+
+/* Hidden pieces come back on demand: the top bar while the pointer is at
+   the top edge, and the sim and level strip while it is on the status
+   bar. They are out of the layout either way, so the code gets the whole
+   window. The short delay before they go again keeps a pointer that
+   overshoots on the way to a button from losing it. */
+body.zen-hide-chrome .topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  transform: translateY(-100%);
+  transition: transform 0.15s ease 0.3s;
+}
+/* The strip along the top edge that catches the pointer while the bar
+   is away. Part of the bar, so hovering it is hovering the bar. */
+body.zen-hide-chrome .topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 8px;
+}
+body.zen-hide-chrome .topbar:hover,
+body.zen-hide-chrome .topbar:focus-within {
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* The sim and the level strip share a wrapper, which slides up from
+   behind the status bar when both are hidden. */
+body.zen-hide-sim.zen-hide-levels .viz-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 26px;
+  z-index: 90;
+  border-top: 1px solid var(--border);
+  transform: translateY(calc(100% + 26px));
+  transition: transform 0.15s ease 0.3s;
+}
+body.zen-hide-sim.zen-hide-levels .viz-wrap:hover,
+body.zen-hide-sim.zen-hide-levels:has(.statusbar:hover) .viz-wrap {
+  transform: none;
+  transition-delay: 0s;
+}
+body.zen-mode .statusbar {
+  position: relative;
+  z-index: 91;
+}
+
+/* The status bar goes the same way as the top bar, and comes back while
+   the pointer is on the bottom edge or on the sim above it. A failed run
+   brings it back by itself, so an error is never hidden. */
+body.zen-hide-status .statusbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transform: translateY(100%);
+  transition: transform 0.15s ease 0.3s;
+}
+body.zen-hide-status .statusbar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 8px;
+}
+body.zen-hide-status .statusbar:hover,
+body.zen-hide-status .statusbar:focus-within,
+body.zen-hide-status .statusbar:has(#eval-status.error),
+body.zen-hide-status:has(.viz-wrap:hover) .statusbar {
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* No scrollbar beside the code in minimal view; it still scrolls. */
+body.zen-mode .cm-scroller {
+  scrollbar-width: none;
+}
+body.zen-mode .cm-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* For a projected screen: the code on black, with nothing behind it. */
+body.zen-black .editor-wrap,
+body.zen-black .cm-editor,
+body.zen-black .cm-gutters,
+body.zen-black {
+  background: #000 !important;
+}
+
+/* The way out of minimal view, and the one thing that names the mode. It
+   lives in the status bar, which minimal view keeps or tucks at the bottom
+   edge, and is drawn in the accent so it is not mistaken for status text. */
+.zen-exit {
+  margin-left: auto;
+  padding: 1px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.zen-exit:hover {
+  background: rgba(196, 114, 74, 0.15);
+}
+.zen-exit[hidden] {
+  display: none;
+}
+
+/* ─── Scene bar ──────────────────────────────────────────────────────
+   There is one working buffer, so the top bar carries a share button
+   (and, in the desktop app, the update link) in place of a scene
+   picker. */
+.scene-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* With no border on the buttons, keyboard focus needs a mark of its
+   own. focus-visible, so a mouse click does not leave a ring behind. */
+button:focus-visible,
+.gobo-slider input[type='range']:focus-visible,
+.setting-toggle input:focus-visible + .setting-toggle-thumb {
+  outline: 1px solid var(--accent2);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.scene-action {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+.scene-action:hover {
+  color: var(--text);
+}
+.scene-action.active {
+  color: var(--accent);
+}
+/* Momentary "copied" state on the share button. Green, because it
+   reports that something happened; the accent marks a mode that is on,
+   and the two should not look alike. */
+/* The one thing in the top bar that is news rather than a control, so it
+   takes the accent. */
+.scene-action.app-update {
+  color: var(--accent);
+}
+.scene-action.app-update[hidden] {
+  display: none;
+}
+.scene-action.copied {
+  color: var(--sage);
+}
+
+
+/* ─── Warning banner ─────────────────────────────────────────────────
+   A row above the editor, used by the connector banner when a scene
+   asks for network output and nothing can send it. It takes a row in
+   the layout instead of floating over the editor, so it cannot be
+   flicked away like an overlay. */
+.share-banner {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: rgba(196, 114, 74, 0.1);
+  border-bottom: 1px solid var(--accent);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  flex-shrink: 0;
+}
+.share-banner.open {
+  display: flex;
+}
+.share-banner-icon {
+  color: var(--accent);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.share-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+/* ─── Legacy scenes notice ───────────────────────────────────────────
+   One-time panel for scenes saved under the old multi-scene model. The
+   old localStorage keys are never written or deleted, so this is an
+   offer to take copies out as files. Anchored bottom-right rather than
+   modal, so it does not block the editor. */
+.legacy-notice {
+  display: none;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: 60vh;
+  flex-direction: column;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  z-index: 200;
+}
+.legacy-notice.open {
+  display: flex;
+}
+.legacy-notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.legacy-notice-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.legacy-notice-body {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.legacy-notice-list {
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.legacy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.04);
+}
+.legacy-row-name {
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legacy-row-size {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.legacy-notice-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+/* Docs toggle button */
+.docs-toggle {
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  /* No box to fill, so only enough room to be an easy target. */
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.docs-toggle:hover {
+  color: var(--text);
+}
+
+.docs-toggle.active {
+  color: var(--accent);
+}
+
+/* Icon-only variant, the panel button. Same border and hover treatment
+   as the text toggles, but square so the SVG sits centred without the
+   lopsided text padding. */
+.panel-toggle {
+  padding: 0;
+  width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.panel-toggle svg {
+  display: block;
+}
+
+/* The side panel */
+.panel {
+  position: fixed;
+  top: 38px;
+  right: 0;
+  bottom: 0;
+  width: 520px;
+  max-width: 96vw;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+  transition: transform 0.22s ease-out;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+}
+
+.panel.open {
+  transform: translateX(0);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 0 18px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* The tab strip. It wraps rather than scrolls: five short words fit on
+   one line at the panel's width, and a second line is easier to read
+   than a row that hides its ends. */
+.panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.panel-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  padding: 6px 9px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s, border-color 0.12s;
+}
+
+.panel-tab:hover {
+  color: var(--text);
+}
+
+/* The selected tab is marked twice: the accent colour and the underline.
+   Colour alone would say nothing on the monochrome themes, which have no
+   second hue to spend. */
+.panel-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.panel-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 4px 6px;
+  line-height: 1;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.panel-close:hover {
+  color: var(--text);
+}
+
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 18px 40px;
+}
+
+/* ─── Outputs panel ──────────────────────────────────────────────────
+   One row per output, each carrying its live verdict. Colours come from
+   the theme variables only: a hardcoded green would survive one theme
+   out of thirteen. */
+.outputs-intro {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  padding: 16px 0 4px;
+}
+
+/* Connector status: whether it is running, in one plain sentence, since
+   it is a background process people forget starting. */
+.connector-status {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 10px 12px;
+  margin-bottom: 4px;
+}
+.connector-status.up {
+  border-color: color-mix(in srgb, var(--sage) 45%, var(--border));
+}
+.connector-status-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.connector-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+.connector-status.up .connector-status-dot {
+  background: var(--sage);
+}
+.connector-status-name {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+.connector-status-where {
+  margin-left: auto;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+/* "starting the connector", shown only when the connector is down.
+   Folded away, because there are four routes and each reader needs
+   one. */
+/* Colour picker: a swatch beside the pick() that made it. */
+.gobo-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.gobo-picker-label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+/* A button in place of <input type="color">: the wheel it opens is drawn
+   in color-wheel.ts, so it looks and behaves the same on every platform
+   and follows the editor theme, neither of which the operating system's
+   picker does. The chip colour is set inline from the stored value,
+   along with an appearance reset, so there is no background rule here. */
+.gobo-picker-swatch {
+  width: 22px;
+  height: 14px;
+  padding: 0;
+  /* The swatch is the colour, with nothing drawn round it. */
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+/* The definition, written back out as the code that makes it, so
+   someone writing their own fixture can read a worked channel map.
+   Folded away because the list is for browsing, and a dozen open
+   channel maps would bury it. */
+.lib-row-template {
+  margin-top: 6px;
+}
+.lib-row-template-summary {
+  cursor: pointer;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  list-style: none;
+}
+.lib-row-template-summary::-webkit-details-marker { display: none; }
+.lib-row-template-summary::before {
+  content: '+ ';
+  opacity: 0.7;
+}
+.lib-row-template[open] .lib-row-template-summary::before { content: '- '; }
+.lib-row-template-code {
+  margin-top: 5px;
+  padding: 8px 9px;
+  border-radius: 3px;
+  background: var(--code-bg);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre;
+  overflow-x: auto;
+}
+.lib-template-copy {
+  margin-top: 6px;
+}
+
+.connector-how {
+  margin-top: 8px;
+}
+.connector-how-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--accent);
+  list-style: none;
+}
+.connector-how-summary::-webkit-details-marker {
+  display: none;
+}
+.connector-how-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 9px;
+  font-style: italic;
+  flex-shrink: 0;
+}
+.connector-how-route {
+  margin-top: 9px;
+}
+.connector-how-title {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.connector-how-code {
+  margin-top: 4px;
+  padding: 5px 7px;
+  border-radius: 3px;
+  background: var(--code-bg);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--accent);
+  overflow-x: auto;
+}
+.connector-how-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.connector-how-body,
+.connector-status-what {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+.outputs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 0;
+}
+
+.output-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border);
+  border-radius: 3px;
+}
+
+/* The output this scene asked for. */
+.output-row.current {
+  border-left-color: var(--accent);
+}
+
+.output-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.output-name {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.output-badge {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 2px;
+  padding: 1px 6px;
+}
+
+.output-badge.ok {
+  color: var(--sage);
+}
+
+.output-current-tag {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.output-plain {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.output-reason {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.output-warn {
+  color: var(--error);
+}
+
+.artnet-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.artnet-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.artnet-target .connector-how-code {
+  margin-top: 0;
+}
+.artnet-target-me {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.outputs-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.outputs-why,
+.outputs-note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.outputs-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Settings rows */
+.settings-list {
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+/* A heading between groups of settings, since one flat list of them is
+   too long to scan. */
+.settings-section {
+  margin: 10px 0 -4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: lowercase;
+  color: var(--accent2);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.settings-section:first-child {
+  margin-top: 0;
+}
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.setting-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setting-label {
+  font-size: 12px;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+.setting-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.setting-select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  outline: none;
+  cursor: pointer;
+  min-width: 170px;
+}
+.setting-select:focus {
+  border-color: var(--accent2);
+}
+/* iOS-style toggle */
+.setting-toggle {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  cursor: pointer;
+}
+.setting-toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.setting-toggle-thumb {
+  position: absolute;
+  inset: 0;
+  background: var(--border);
+  border-radius: 10px;
+  transition: background 0.15s;
+}
+.setting-toggle-thumb::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: var(--text-muted);
+  border-radius: 50%;
+  transition: transform 0.15s, background 0.15s;
+}
+.setting-toggle input:checked + .setting-toggle-thumb {
+  background: var(--accent);
+}
+.setting-toggle input:checked + .setting-toggle-thumb::before {
+  transform: translateX(16px);
+  background: var(--bg);
+}
+.settings-footer {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.settings-reset {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.settings-reset:hover {
+  color: var(--accent);
+}
+
+/* Search bar, sticky at the top of the scrollable body */
+.doc-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding: 12px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-search input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.doc-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.doc-search input:focus {
+  border-color: var(--accent);
+}
+
+.doc-search-clear {
+  display: none;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.doc-search-clear:hover {
+  color: var(--text);
+}
+
+.doc-search-clear.visible {
+  display: inline-block;
+}
+
+.doc-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 40px 10px;
+  font-style: italic;
+}
+
+/* Tab strip under the search bar. Strudel-style: tabs are prominent and
+   clickable, and the scroll slider matches the theme. Scrolls
+   horizontally on narrow panels instead of wrapping. */
+.doc-tabs {
+  position: sticky;
+  top: 50px;
+  z-index: 2;
+  background: var(--surface);
+  display: flex;
+  gap: 4px;
+  padding: 2px 0 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent2) transparent;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.doc-tabs::-webkit-scrollbar {
+  height: 6px;
+}
+.doc-tabs::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 0 4px;
+}
+.doc-tabs::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+  transition: background 0.15s;
+}
+.doc-tabs::-webkit-scrollbar-thumb:hover {
+  background: var(--accent2);
+}
+
+.doc-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 0;
+  letter-spacing: 0.05em;
+  text-transform: lowercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s, border-color 0.12s;
+}
+.doc-tab:hover {
+  color: var(--text);
+}
+.doc-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* Flat ranked search results (hidden unless the search box has content).
+   Results carry a small tag on the right showing which section they
+   came from, so the user knows where to go for the full context. */
+.doc-results {
+  padding-top: 12px;
+}
+.doc-result {
+  /* Slightly more breathing room than in-section entries, since the
+     section heading isn't adjacent to guide the eye. */
+  margin-bottom: 12px;
+}
+.doc-section-tag {
+  display: inline-block;
+  margin-left: auto;
+  padding: 2px 8px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 10px;
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.doc-result .doc-sig {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* Below this line, entries that mention the query without being named
+   for it. Kept visible, because searching a concept is a fair way to
+   find an entry you could not name, and set clearly apart. */
+.doc-results-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.doc-results-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.doc-results-more {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding-bottom: 8px;
+}
+
+/* Generic hide utility, used by the docs filter */
+.hidden {
+  display: none !important;
+}
+
+.panel-body::-webkit-scrollbar {
+  width: 8px;
+}
+.panel-body::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+.panel-body::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.doc-section {
+  margin-top: 22px;
+}
+
+.doc-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.doc-blurb {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.55;
+  margin-bottom: 12px;
+}
+
+.doc-entry {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.04);
+}
+
+/* Compact link-row used on the welcome page. Each row is a button that
+   switches the docs panel to a target tab on click. Styled like a
+   nav-list item: hover tints the background and shifts the arrow
+   right. */
+.doc-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  padding: 9px 12px;
+  margin-bottom: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.12s;
+}
+.doc-link:hover {
+  background: rgba(196, 114, 74, 0.08);
+}
+.doc-link:hover .doc-link-arrow {
+  color: var(--accent);
+  transform: translateX(2px);
+}
+.doc-link-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.doc-link-arrow {
+  color: var(--text-muted);
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: color 0.12s, transform 0.12s;
+}
+
+.doc-entry:last-child {
+  border-bottom: none;
+}
+
+.doc-sig {
+  font-size: 11px;
+  margin-bottom: 4px;
+  line-height: 1.4;
+}
+
+.doc-name {
+  color: var(--accent2);
+  font-weight: 600;
+}
+
+.doc-signature {
+  color: var(--text-muted);
+}
+
+.doc-desc {
+  font-size: 11px;
+  color: var(--text);
+  line-height: 1.55;
+  margin-bottom: 6px;
+}
+
+.doc-example {
+  font-size: 11px;
+  color: var(--sage);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 6px 8px;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  font-family: inherit;
+}
+
+/* ─── Fixture provenance tags ──────────────────────────────────────
+   Where a fixture came from, on every row that shows one. Defined
+   out here rather than inside the library panel's block because the
+   docs panel tags the fixtures it documents with the same class
+   names, and a colour code kept in two places drifts apart.
+
+   The label says which tier a row is. The colour repeats it, so a
+   reader who cannot separate four hues loses nothing, and neither do
+   the monochrome themes, which have no four hues to separate.
+
+   The four take their hue from the syntax palette rather than from
+   --accent and friends. A theme's chrome is one accent pair plus a
+   sage, which is three warm ambers on safelight and three greens on
+   glow tape; the syntax half is the part of the schema already
+   solved for spread and for contrast on all thirteen themes. Each is
+   then mixed 15% toward --text, because a syntax colour is solved
+   against --bg and these pills sit on --surface, one step off it.
+   Worst case over every theme in themes.ts: 4.6:1 for the text, and
+   the two closest tags 25 apart in Lab on the ten themes that have
+   hues at all. */
+.fx-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 10px;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+  color: var(--text-muted);
+}
+/* The fill follows the tag's own colour, so a tier is recognisable
+   before the word is read. It is held to 8%: the label sits on it,
+   and the contrast quoted above is measured through it. */
+.fx-tag-builtin,
+.fx-tag-public,
+.fx-tag-saved,
+.fx-tag-session {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+/* Cool for what arrived with the app, warm for what came from you,
+   and within each pair the quieter colour is the one that persists.
+   So the loudest tag on the list sits on the session fixture, which
+   is the one that will be gone on the next reload. */
+.fx-tag-builtin {
+  color: color-mix(in srgb, var(--syn-meta) 85%, var(--text));
+}
+.fx-tag-public {
+  color: color-mix(in srgb, var(--syn-move) 85%, var(--text));
+}
+.fx-tag-saved {
+  color: color-mix(in srgb, var(--syn-fixture-ref) 85%, var(--text));
+}
+.fx-tag-session {
+  color: color-mix(in srgb, var(--syn-output) 85%, var(--text));
+}
+
+/* ─── Fixture library page ─────────────────────────────────────────
+   One tab of the side panel, reusing the panel's layout, scrollbar and
+   sticky-header styling. The rows, buttons and banner that only this
+   page has live here. */
+.lib-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 12px 0 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+.lib-action {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 5px 11px;
+  border-radius: 3px;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  transition: color 0.1s, border-color 0.1s, background 0.1s;
+}
+.lib-action:hover {
+  color: var(--text);
+}
+.lib-action.lib-primary {
+  color: var(--accent);
+}
+.lib-action.lib-primary:hover {
+  background: rgba(196, 114, 74, 0.12);
+}
+.lib-action.lib-danger:hover {
+  color: var(--error);
+}
+
+.lib-banner {
+  padding: 0 10px;
+  overflow: hidden;
+  max-height: 0;
+  transition: max-height 0.15s ease, padding 0.15s ease;
+  font-size: 11px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-muted);
+}
+.lib-banner.visible {
+  max-height: 40px;
+  padding: 8px 10px;
+  margin: 4px 0 8px;
+}
+.lib-banner-error {
+  border-left-color: var(--error);
+  color: var(--error);
+}
+
+.lib-heading {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin: 18px 0 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+.lib-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 12px 4px;
+}
+/* Small explanatory paragraph under each section heading so the
+   tiers (public vs pinned vs session) read as distinct. */
+.lib-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin: -4px 0 10px;
+}
+
+.lib-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.04);
+}
+.lib-row:last-child {
+  border-bottom: none;
+}
+.lib-row-unsaved {
+  opacity: 0.85;
+}
+/* Built-in rows are read-only, muted to show it. */
+.lib-row-builtin .lib-row-id {
+  color: var(--text);
+}
+/* Inline code inside the library notes (the .color / .off / .full
+   helpers in the built-in section note). */
+.lib-note code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  background: var(--code-bg);
+  padding: 1px 4px;
+  border-radius: 2px;
+  color: var(--accent);
+}
+.lib-row-meta {
+  min-width: 0;
+  flex: 1;
+}
+.lib-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+.lib-row-id {
+  color: var(--accent2);
+  font-weight: 600;
+}
+.lib-row-name {
+  color: var(--text);
+}
+.lib-row-sub {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-top: 3px;
+}
+/* How to patch and drive this fixture, written with its real id so it
+   can be copied straight into a scene. */
+.lib-row-usage {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 2px solid var(--accent);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: pre;
+  overflow-x: auto;
+  user-select: text;
+}
+.lib-row-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* The patch form under a row. See patch-builder.ts. */
+.lib-patch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  margin-top: 8px;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--border);
+}
+.lib-patch-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.lib-patch-field input {
+  width: 7ch;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+.lib-patch-field input[data-f='name'] {
+  width: 12ch;
+}
+.lib-patch-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.lib-patch-preview {
+  flex-basis: 100%;
+  margin: 0;
+}
+.lib-patch-preview[hidden] {
+  display: none;
+}
+.lib-patch-error {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--error);
+}
+.lib-patch-error:empty {
+  display: none;
+}
+
+/* ─── Autocomplete popup (@codemirror/autocomplete) ────────────────
+   CM6 ships reasonable defaults but they're light-mode. Override
+   colors + borders to sit in the gobo dark theme. */
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  font: inherit;
+  font-size: 12px;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: inherit;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 3px 10px;
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: rgba(196, 114, 74, 0.18);
+  color: var(--accent);
+}
+.cm-tooltip-autocomplete .cm-completionLabel {
+  color: var(--text);
+}
+.cm-tooltip-autocomplete [aria-selected] .cm-completionLabel {
+  color: var(--accent);
+}
+.cm-tooltip-autocomplete .cm-completionMatchedText {
+  color: var(--accent2);
+  text-decoration: none;
+  font-weight: 600;
+}
+.cm-tooltip-autocomplete .cm-completionDetail {
+  color: var(--text-muted);
+  font-style: normal;
+  font-size: 11px;
+  margin-left: 8px;
+}
+/* Info panel that opens to the right of the popup when an item has
+   extra info text. */
+.cm-tooltip.cm-completionInfo {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  padding: 8px 12px;
+  font-size: 11px;
+  line-height: 1.55;
+  max-width: 280px;
+}
+
+/* ─── Semantic colour coding (gobo-code-highlight extension) ───────
+   One class per family of the gobo API. Every rule reads a --syn-*
+   custom property that applyTheme() writes onto :root, so switching
+   theme repaints the editor without this file knowing any palette.
+
+   The taxonomy is ranked by consequence, carried by weight and
+   decoration as well as hue so it survives the monochrome themes.
+   Fixtures and the calls that change where light physically goes
+   (output, tempo) are boldest; pattern sources sit above the transforms
+   they feed; tokens that change nothing on the rig (editor-only viz,
+   read-only introspection) are italic and low-chroma, so they read as
+   annotation rather than command.
+
+   Base JavaScript tokens (keywords, numbers, strings, comments,
+   operators) are absent: lezer tags carry no stable class names, so
+   they take their own --syn-* vars from the HighlightStyle in
+   src/theme.ts. The `.cm-content` prefix keeps the rules below winning
+   over that HighlightStyle, whose generated selectors are
+   single-class. */
+
+/* Fixtures: the name being bound, then every later use of it. The
+   declaration is the brightest thing on its line; refs are the same
+   hue one step dimmer, still weighted so chain roots like
+   `wash.red(…)` stay findable. */
+/* The mini-notation token driving light right now. An outline, so it
+   does not fight the syntax colour underneath, in the accent because
+   the editor already has plenty of hues. */
+/* An error on the status bar is a way into the log, which holds the
+   whole message. Marked with a pointer and an underline so it reads as
+   something to press. */
+#eval-status.clickable {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* A line edited since the run that is currently live. Quiet on purpose:
+   a rule down the inside edge, no background and no colour of its own,
+   because it is on screen most of the time while somebody is working and
+   must not compete with the syntax under it or the live-token outline. */
+.cm-content .gobo-pending {
+  box-shadow: inset 2px 0 0 -1px var(--text-muted);
+}
+
+/* A look's name where it is declared, and a muted block or line. */
+.cm-content .gobo-look {
+  color: var(--accent);
+  font-weight: 700;
+}
+.cm-content .gobo-muted {
+  opacity: 0.4;
+}
+
+/* The line a failed run names. Goes when the line is edited or a run
+   succeeds. */
+.cm-content .gobo-error-line {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  box-shadow: inset 2px 0 0 0 var(--error);
+}
+
+.cm-content .gobo-live-token {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.cm-content .gobo-fixture-decl {
+  color: var(--syn-fixture-decl);
+  font-weight: 700;
+}
+.cm-content .gobo-fixture-ref {
+  color: var(--syn-fixture-ref);
+  font-weight: 600;
+}
+
+/* The calls that create fixtures and fixture types. Shares a hue
+   with the JS keywords in theme.ts, because `const wash =
+   fixture(…)` is one gesture. */
+.cm-content .gobo-factory {
+  color: var(--syn-factory);
+}
+
+/* Output and tempo. One call here redirects or retimes the entire
+   show, so they are the loudest tokens in the buffer. Output also
+   carries an underline: a second, hue-independent channel that
+   keeps it apart from gobo-clock and gobo-color-red on the
+   monochrome themes, where colour alone says nothing. */
+.cm-content .gobo-output {
+  color: var(--syn-output);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.cm-content .gobo-clock {
+  color: var(--syn-clock);
+  font-weight: 700;
+}
+
+/* Pattern sources and the transforms chained off them: same hue,
+   far lower chroma on the chain, so a chain reads as one gesture
+   with a bright head and a quiet tail. */
+.cm-content .gobo-pattern {
+  color: var(--syn-pattern);
+}
+.cm-content .gobo-pattern-chain {
+  color: var(--syn-pattern-chain);
+}
+
+/* Colour setters, each tinted towards the channel it drives. The tints
+   are capped in chroma and solved to one shared contrast band so the
+   hint never reads as importance: no setter outranks another, and none
+   outranks a fixture or an output call. */
+.cm-content .gobo-color {
+  color: var(--syn-color);
+}
+.cm-content .gobo-color-red {
+  color: var(--syn-color-red);
+}
+.cm-content .gobo-color-green {
+  color: var(--syn-color-green);
+}
+.cm-content .gobo-color-blue {
+  color: var(--syn-color-blue);
+}
+.cm-content .gobo-color-white {
+  color: var(--syn-color-white);
+}
+.cm-content .gobo-color-amber {
+  color: var(--syn-color-amber);
+}
+/* The six colours no fixture has an emitter for. They are values only,
+   so they appear as bare names and never after a dot. */
+.cm-content .gobo-color-orange {
+  color: var(--syn-color-orange);
+}
+.cm-content .gobo-color-yellow {
+  color: var(--syn-color-yellow);
+}
+.cm-content .gobo-color-cyan {
+  color: var(--syn-color-cyan);
+}
+.cm-content .gobo-color-purple {
+  color: var(--syn-color-purple);
+}
+.cm-content .gobo-color-magenta {
+  color: var(--syn-color-magenta);
+}
+.cm-content .gobo-color-pink {
+  color: var(--syn-color-pink);
+}
+
+/* How much light (.dim .strobe .full .off) versus where the beam
+   points and what shape it is (.pan .tilt .zoom .gobo …). */
+.cm-content .gobo-intensity {
+  color: var(--syn-intensity);
+}
+.cm-content .gobo-move {
+  color: var(--syn-move);
+}
+
+/* Strip and pixel-grid methods: addressing many emitters at once. */
+.cm-content .gobo-pixel {
+  color: var(--syn-pixel);
+}
+
+/* Editor-only decorations (.viz .flash .glow .wave). Italic because
+   they emit no DMX and only annotate the buffer. The inline viz WIDGETS further down share this class name but
+   contain only graphics, so the colour and italic are inert there. */
+.cm-content .gobo-viz {
+  color: var(--syn-viz);
+  font-style: italic;
+}
+
+/* Raw channel writes that bypass the fixture layer. Plumbing, so the
+   styling is plain. */
+.cm-content .gobo-dmx {
+  color: var(--syn-dmx);
+}
+
+/* Read-only introspection. Reading a fixture never changes output,
+   so these recede in the same italic register as the viz calls. */
+.cm-content .gobo-meta {
+  color: var(--syn-meta);
+  font-style: italic;
+}
+
+/* ─── Inline editor visualizations (.viz) ─────────────────────────── */
+/* Placed at line-end via CodeMirror WidgetType. They must not take
+   part in the text flow's caret positioning, so they're inline-flex
+   and middle-aligned rather than sitting on the text baseline.
+   Selected per kind rather than through the `gobo-viz` class the
+   widgets also carry: the syntax taxonomy above owns `.gobo-viz`
+   for the `.viz` call itself, and that mark span must not inherit
+   widget chrome (border, background, inline-flex). The kinds are
+   VizKind in packages/core/src/fixtures.ts; a new kind needs a new
+   selector here. */
+.gobo-viz-color,
+.gobo-viz-meter,
+.gobo-viz-wave,
+.gobo-viz-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 12px;
+  padding: 2px 5px;
+  /* No border, like every button: the tinted ground is what sets a
+     widget apart from the code beside it. */
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.22);
+  vertical-align: middle;
+  user-select: none;
+  cursor: default;
+}
+
+/* Color swatch */
+.gobo-viz-color {
+  width: 30px;
+  height: 16px;
+  padding: 0;
+  border-radius: 2px;
+  background: #2e2a26;
+  transition: background 0.05s, box-shadow 0.05s;
+}
+
+/* Meter */
+.gobo-viz-meter {
+  width: 8px;
+  height: 18px;
+  padding: 1px;
+  position: relative;
+  background: #0f0d0b;
+}
+.gobo-viz-meter-fill {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  background: linear-gradient(to top, #c4724a, #b8956a);
+  border-radius: 1px;
+  height: 0%;
+  transition: height 0.03s linear;
+}
+
+/* Wave scope */
+.gobo-viz-wave {
+  padding: 1px 2px;
+  height: 24px;
+}
+.gobo-viz-wave-canvas {
+  display: block;
+}
+
+/* ─── Pattern-level inline viz (.flash / .glow / .wave) ────────────
+   Applied to whole editor lines via Decoration.line. The tick loop
+   writes `--gobo-val` (0..1) for .glow and toggles a data attribute
+   for .flash; CSS takes it from there. .wave is an end-of-line
+   WidgetType canvas and needs nothing here beyond a small padding. */
+.gobo-patviz {
+  position: relative;
+}
+/* Glow: subtle rail on the left that fills with the pattern value. */
+.gobo-patviz-glow {
+  background: linear-gradient(
+    to right,
+    rgba(196, 114, 74, calc(var(--gobo-val, 0) * 0.22)) 0%,
+    rgba(196, 114, 74, 0) 140px
+  );
+  transition: background 60ms linear;
+}
+/* Flash: the tick loop maintains a decaying --gobo-flash 0..1 that is
+   multiplied into the background alpha. Restarting a CSS animation on
+   each trigger would force reflows that disturb DMX tick timing enough
+   to flicker physical lights. */
+.gobo-patviz-flash {
+  background: rgba(196, 114, 74, calc(var(--gobo-flash, 0) * 0.32));
+}
+/* Structural pattern decorations (roll / punchcard / spiral / spectrum).
+   Small canvases at line-end; several can sit side by side when a
+   pattern is chained with more than one. */
+.gobo-patviz-shape {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: middle;
+  line-height: 0;
+  opacity: 0.9;
+}
+.gobo-patviz-shape canvas {
+  display: block;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* Live control handle, placed at the end of a slider() line. Sized to
+   sit on a code line without pushing it taller. */
+.gobo-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  vertical-align: middle;
+  user-select: none;
+}
+.gobo-slider-name {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.gobo-slider input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 84px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  outline: none;
+  cursor: ew-resize;
+}
+.gobo-slider input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: ew-resize;
+}
+.gobo-slider input[type='range']::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: ew-resize;
+}
+.gobo-slider-value {
+  font-size: 10px;
+  min-width: 26px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Wave sparkline widget (inline canvas at end of line). */
+.gobo-patviz-wave {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.22);
+  vertical-align: middle;
+  user-select: none;
+}
+.gobo-patviz-wave canvas {
+  display: block;
+}
+
+/* Pixel strip preview: mini dots */
+.gobo-viz-strip {
+  padding: 2px 3px;
+  gap: 1px;
+}
+.gobo-viz-strip-dot {
+  width: 5px;
+  height: 14px;
+  border-radius: 1px;
+  background: #2e2a26;
+  flex-shrink: 0;
+  transition: background 0.05s;
+}

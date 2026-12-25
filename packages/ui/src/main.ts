@@ -67,7 +67,8 @@ import {
 } from '@gobo/core';
 
 import { createEditor } from './editor.js';
-import { spliceEdits, paragraphAt, type Hunk } from './splice.js';
+import { paragraphAt, type Hunk } from './splice.js';
+import { RunSession } from './run-session.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
@@ -203,7 +204,7 @@ const connectorBannerMoreEl = document.getElementById('connector-banner-more') a
 
 // ─── Eval ────────────────────────────────────────────────────────────────────
 
-async function runEval(code: string, opts: { format?: boolean } = {}): Promise<boolean> {
+async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[] } = {}): Promise<boolean> {
   // Format-on-run: if the setting is on, reformat the buffer before
   // evaluation. A failure (a syntax error mid-edit, say) falls through to
   // eval, which surfaces a clearer message than prettier's parse trace.
@@ -239,13 +240,12 @@ async function runEval(code: string, opts: { format?: boolean } = {}): Promise<b
     // A scene that ran is kept in the address bar. See
     // rememberSceneInAddressBar.
     rememberSceneInAddressBar(toRun);
-    // What is on the rig now. Ctrl+Shift+Enter splices onto this.
-    _lastGoodSource = toRun;
+    // What is on the rig now, and what the editor holds that is not. A block
+    // run says what it left behind.
+    if (opts.remaining) session.ranSplice(toRun, opts.remaining);
+    else session.ran(toRun, editorView.state.doc.toString());
     // Live again, so the next stop is a first stop and honours the setting.
     _stoppedAlready = false;
-    // Everything in the buffer is now on the rig. A splice run puts back what
-    // it deliberately left behind, straight after this returns.
-    _editsSinceGoodRun = [];
     refreshPendingMarks();
     // The scene may have picked a different output, so the connection light,
     // the lock badge and the outputs panel are resolved again before anything
@@ -292,7 +292,16 @@ async function runEval(code: string, opts: { format?: boolean } = {}): Promise<b
   } else {
     // A scene that does not parse never ran, so it has no line from the
     // stack. The editor's parser finds one.
-    const message = locateSyntaxError(result.error ?? 'unknown error', toRun);
+    // A block or cue run compiles something other than the editor holds, so its
+    // line number is looked up before anyone reads it.
+    const compiled = opts.remaining ? new RunSession() : session;
+    if (opts.remaining) compiled.ranSplice(toRun, opts.remaining);
+    const elsewhere = toRun === compiled.source && toRun !== editorView.state.doc.toString();
+    const message = locateSyntaxError(result.error ?? 'unknown error', toRun)
+      .replace(/^line (\d+):/, (whole, line: string) => {
+        const here = elsewhere ? compiled.lineToBuffer(Number(line), editorView.state.doc) : null;
+        return here === null ? whole : `line ${here}:`;
+      });
     // The bar is one line and clips, and the useful part of an error (the line
     // number, the suggested rename, the channel name) is usually at the end.
     // The console copy lands in the log panel in full, with a timestamp.
@@ -549,17 +558,11 @@ let _dirtySinceFileSave = isUnsavedSinceFileSave();
 // writes take microseconds, and 500ms avoids one per keystroke of a long paste.
 let _saveTimer: ReturnType<typeof setTimeout> | null = null;
 /**
- * The source of the last run that succeeded, and the edits made since.
- *
- * Together they are what Ctrl+Shift+Enter splices: the document on the rig,
- * plus only the edits inside the region you pointed at.
- * See splice.ts for why the unit is the edit rather than the syntactic block.
- *
- * Null until something has run. There is nothing to splice onto before that,
- * so the gesture falls back to a full run and says so.
+ * The source on the rig and the edits made since, which is what
+ * Ctrl+Shift+Enter splices. See run-session.ts, and splice.ts for why the unit
+ * is the edit rather than the syntactic block.
  */
-let _lastGoodSource: string | null = null;
-let _editsSinceGoodRun: Hunk[] = [];
+const session = new RunSession();
 
 /**
  * Show which lines are not in the source that is running.
@@ -568,35 +571,11 @@ let _editsSinceGoodRun: Hunk[] = [];
  * between the buffer and the rig rather than a snapshot of it.
  */
 function refreshPendingMarks(): void {
-  showPending(editorView, _editsSinceGoodRun.map((h) => [h.fromB, h.toB] as [number, number]));
-}
-
-/** Fold one CodeMirror change set into the edits pending since the last run. */
-function recordEdits(changes: ChangeSet): void {
-  if (_lastGoodSource === null) return;          // nothing to be pending against
-  const next: Hunk[] = [];
-  // Rebase what was already pending through this new change, then add it.
-  // Composing the ChangeSets and re-reading them would be tidier, but the
-  // pending list is also rebased by a splice, which has no ChangeSet to
-  // compose with, so both paths keep the same plain representation.
-  for (const held of _editsSinceGoodRun) {
-    next.push({
-      ...held,
-      fromB: changes.mapPos(held.fromB, -1),
-      toB: changes.mapPos(held.toB, 1),
-    });
-  }
-  changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
-    next.push({ fromA, toA, fromB, toB, insert: inserted.toString() });
-  });
-  // Ascending A order is what spliceEdits expects; new edits land wherever
-  // the typing happened, not necessarily after the ones already held.
-  next.sort((a, b) => a.fromA - b.fromA);
-  _editsSinceGoodRun = next;
+  showPending(editorView, session.hunks().map((h) => [h.fromB, h.toB] as [number, number]));
 }
 
 function onEditorChange(code: string, changes: ChangeSet): void {
-  recordEdits(changes);
+  session.edited(changes);
   refreshPendingMarks();
   // Any edit differs from the last file, so the flag flips immediately
   // rather than waiting out the debounce.
@@ -627,7 +606,7 @@ function onEditorChange(code: string, changes: ChangeSet): void {
  * fragment. The engine is untouched by this feature.
  */
 async function runBlock(view: EditorView): Promise<void> {
-  if (_lastGoodSource === null) {
+  if (session.source === null) {
     setStatus('', 'nothing is running yet · ctrl+enter runs the whole file first');
     return;
   }
@@ -640,7 +619,7 @@ async function runBlock(view: EditorView): Promise<void> {
     ? paragraphAt(state.doc.toString().split('\n'), state.doc.lineAt(sel.head).number - 1)
     : { from: sel.from, to: sel.to };
 
-  const spliced = spliceEdits(_lastGoodSource, _editsSinceGoodRun, region.from, region.to);
+  const spliced = session.splice(region.from, region.to);
   if (spliced === null) {
     setStatus('', 'nothing edited there · ctrl+enter runs the whole file');
     return;
@@ -648,10 +627,8 @@ async function runBlock(view: EditorView): Promise<void> {
 
   // Formatting is skipped: it rewrites the whole document, which would mark
   // every line as edited.
-  const ok = await runEval(spliced.source, { format: false });
-  if (!ok) return;                                  // the rig is untouched; keep the edits pending
-  _editsSinceGoodRun = spliced.remaining;
-  refreshPendingMarks();
+  const ok = await runEval(spliced.source, { format: false, remaining: spliced.remaining });
+  if (!ok) return;                                  // the rig is untouched; the edits stay pending
   const left = spliced.remaining.length;
   setStatus('ok', left === 0
     ? `✓ ran that block · ${describeOutput()?.text ?? 'no output chosen'}`
@@ -685,6 +662,7 @@ function editorPrefs(): EditorPrefs {
 const goboEditor = createEditor(
   editorEl, runEval, runStop, editorPrefs(), onEditorChange, boot.code,
   (v) => { void runBlock(v); },
+  (from, to) => session.rangeToBuffer(from, to),
 );
 const editorView = goboEditor.view;
 
@@ -702,7 +680,7 @@ const editorView = goboEditor.view;
 // Falls back to the buffer only before anything has run.
 onCueChange((_name, previous) => {
   void (async (): Promise<void> => {
-    const source = _lastGoodSource ?? editorView.state.doc.toString();
+    const source = session.source ?? editorView.state.doc.toString();
     const ok = await runEval(source, { format: false });
     // A look that threw is not on the rig (the staged scene was discarded and
     // the previous one is still live), so the selection goes back to match.
@@ -2372,7 +2350,7 @@ const _refreshLibraryAfterEval = (): void => libraryPanel.refresh();
 // Strudel calls this zen mode; "minimal view" says what it is to someone who
 // has not met strudel. Three ways in: alt+m, the button in the bar, and
 // clicking the mark on the left (Strudel's own gesture). What it hides is
-// tucked away and comes back on hover (the CSS in index.html), so nothing is
+// tucked away and comes back on hover (the CSS in style.css), so nothing is
 // out of reach while it is on.
 //
 // Bound on the document, not in the editor's keymap: a CodeMirror keymap only
