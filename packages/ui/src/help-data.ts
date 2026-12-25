@@ -312,7 +312,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'setcpm',
     signature: 'setcpm(cyclesPerMinute)',
-    description: 'Tempo in cycles per minute. setcpm(30) is 120 bpm.',
+    description: 'Tempo in cycles per minute. setcpm(30) is 120 bpm. It waits while the lights follow a MIDI clock.',
     example: "setcpm(30)",
     context: 'command',
     kind: 'function',
@@ -1147,7 +1147,7 @@ spot.white(mini('1 - - -').punch())`,
     label: 'slider',
     signature: 'slider(value, min, max, step) · slider(name, min, max)',
     description:
-      "A fader written in the code, drawn as a draggable handle at that point in the source. Moving it changes the light immediately, with nothing re-evaluated, and the position survives a re-run. Written Strudel's way, slider(0.5), it starts at that value; given a name first, the name labels it and keeps its position however the code around it moves. It is a pattern, so it chains and can be handed to a method: .range(), .mul(), .fast(slider(1, 1, 8)).",
+      "A fader written in the code, drawn as a draggable handle at that point in the source. Moving it changes the light immediately, with nothing re-evaluated, and letting go writes the number into the code. Written Strudel's way, slider(0.5), it starts at that value; given a name first, the name labels it. It is a pattern, so it chains and can be handed to a method: .range(), .mul(), .fast(slider(1, 1, 8)).",
     example: "wash.dim(sine.slow(2).mul(slider(0.8)))           // a master on the wave\nstrb.dim('1*4'.clip(0.5).fast(slider(1, 1, 4, 1)))   // flash rate on a fader\nconst level = slider('level')",
     context: 'command',
     kind: 'function',

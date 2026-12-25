@@ -30,7 +30,7 @@ import { pendingMarks } from './pending-marks.js';
 import { errorMark } from './error-mark.js';
 import { lookMarks } from './look-marks.js';
 import { EditorState, Prec, Compartment } from '@codemirror/state';
-import type { ChangeSet, Extension } from '@codemirror/state';
+import type { ChangeSet, Extension, Text } from '@codemirror/state';
 import { javascript } from '@codemirror/lang-javascript';
 import { defaultKeymap, historyKeymap, history, indentWithTab, redo } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
@@ -56,7 +56,7 @@ const DEFAULT_DOC = EXAMPLES[0].code;
 
 export type EvalHandler = (code: string) => void;
 export type StopHandler = () => void;
-export type ChangeHandler = (code: string, changes: ChangeSet) => void;
+export type ChangeHandler = (code: string, changes: ChangeSet, before: Text) => void;
 /** Run only the edits inside the current selection. See splice.ts. */
 export type EvalBlockHandler = (view: EditorView) => void;
 
@@ -223,7 +223,7 @@ export function createEditor(
   // Consumers typically debounce this before hitting the network.
   const changeListener = EditorView.updateListener.of((update) => {
     if (update.docChanged && onChange) {
-      onChange(update.state.doc.toString(), update.changes);
+      onChange(update.state.doc.toString(), update.changes, update.startState.doc);
     }
   });
 

@@ -13,6 +13,9 @@ import {
   stop,
   isRunning,
   resetPhase,
+  isFollowingClock,
+  getMidiClock,
+  isMidiClockWanted,
   onTick,
   getBPM,
   setBPM,
@@ -74,6 +77,9 @@ import {
   readScreen,
   type ScreenPanel,
   clearDefs,
+  controlWritten,
+  getControls,
+  getControlValue,
   getQueryFailures,
   getQueryFailureGeneration,
   type QueryFailure,
@@ -82,12 +88,14 @@ import {
 
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
+import { ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
 import { keepsNothing, RunSession } from './run-session.js';
 import { fileKey, isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
-import type { ChangeSet } from '@codemirror/state';
+import { Transaction, type ChangeSet, type Text } from '@codemirror/state';
+import { isolateHistory } from '@codemirror/commands';
 import {
   BUFFER_KEY,
   loadBuffer, saveBuffer, saveExample,
@@ -107,7 +115,7 @@ import {
   type OpenedScene, type SavedScene, type WrittenFile,
 } from './scene-file.js';
 import { fateOfRunning, landedLine, planLoad, type RigNow, type SceneSource } from './scene-loading.js';
-import { mountPanel, type PanelHost } from './panel.js';
+import { mountPanel, PANEL_OPEN_EVENT, type PanelHost } from './panel.js';
 import {
   BLOCKED_BY_BROWSER,
   browserBlocksConnector,
@@ -124,7 +132,8 @@ import {
 import { exampleWithCode, getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
 import { OPEN_PANEL_EVENT, renderDocs, type SceneAction } from './docs.js';
-import { drawDark, refreshViz } from './inline-viz.js';
+import { drawDark, onSliderLetGo, refreshViz } from './inline-viz.js';
+import { sliderNumberAt, sliderText } from './slider-write.js';
 import { mountLibraryPanel } from './library.js';
 import { registerPublicFixtures } from './public-fixtures.js';
 import { formatEditor } from './formatter.js';
@@ -195,6 +204,7 @@ const visualizerEl = document.getElementById('visualizer') as HTMLCanvasElement;
 const visualizerLabelEl = document.getElementById('visualizer-label') as HTMLElement;
 const evalStatusEl = document.getElementById('eval-status')!;
 const bpmValEl = document.getElementById('bpm-val') as HTMLElement;
+const bpmLabelEl = document.getElementById('bpm-label') as HTMLElement;
 const bpmTapEl = document.getElementById('bpm-tap') as HTMLButtonElement;
 const bpmHalveEl = document.getElementById('bpm-halve') as HTMLButtonElement;
 const bpmDoubleEl = document.getElementById('bpm-double') as HTMLButtonElement;
@@ -328,6 +338,8 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // the scene in the address bar. Last, so that if the browser refuses, the
     // status line saying so is the one left up.
     saver.saveEdits();
+    recent.keep(editorView.state.doc.toString(), true);
+    showRecent();
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
@@ -643,6 +655,27 @@ let _replaced = false;
  */
 let _home: { name: string; file: WrittenFile | null } = { name: DEFAULT_SCENE_NAME, file: null };
 
+/** The scenes that were in the editor before this one. See recent-scenes.ts. */
+const recent = new RecentScenes(
+  {
+    read: () => { try { return localStorage.getItem(RECENT_KEY); } catch { return null; } },
+    write: (value) => { try { localStorage.setItem(RECENT_KEY, value); return true; } catch { return false; } },
+  },
+  (code) => exampleWithCode(code) !== undefined,
+);
+recent.landed(boot.code);
+
+/** Fill in the list on the docs panel. It is redrawn as the panel opens, so
+ *  there is nothing to do while it is shut. */
+function showRecent(): void {
+  if (!_panel?.isOpen('docs')) return;
+  docsPanel.showRecent(recent.list().map((s) => ({
+    id: s.id,
+    name: recentName(s.code),
+    about: `${ago(s.at, Date.now())} · ${s.code.split('\n').length} lines`,
+  })));
+}
+
 /** Name the browser tab after the scene, so two of them can be told apart. */
 function showTitle(code: string): void {
   const title = sceneTitle(code);
@@ -660,13 +693,19 @@ function refreshPendingMarks(): void {
   showPending(editorView, session.hunks().map((h) => [h.fromB, h.toB] as [number, number]));
 }
 
-function onEditorChange(code: string, changes: ChangeSet): void {
+function onEditorChange(code: string, changes: ChangeSet, before: Text): void {
   showTitle(code);
   // A paste over everything and an undo of a load are other scenes too, and
   // the next save must not write them over the last one's file. replaceBuffer()
   // gives a scene it loads its own name after this.
-  if (keepsNothing(changes)) _home = { name: DEFAULT_SCENE_NAME, file: null };
-  session.edited(changes, code);
+  if (keepsNothing(changes)) {
+    _home = { name: DEFAULT_SCENE_NAME, file: null };
+    recent.keep(before.toString());
+    recent.landed(code);
+    showRecent();
+  }
+  // A slider's own number is in the running source already.
+  if (!_writingSlider) session.edited(changes, code);
   refreshPendingMarks();
   if (session.replaced !== _replaced) {
     _replaced = !_replaced;
@@ -683,6 +722,41 @@ function onEditorChange(code: string, changes: ChangeSet): void {
   // takes effect from the next keystroke.
   saver.edited(getSettings().autosave);
 }
+
+let _writingSlider = false;
+
+/**
+ * Put a slider's position into the code once its handle is let go.
+ *
+ * Nothing runs, and the line is not marked as waiting to: the light is at that
+ * level already. Undo puts the old number back, and the next run takes it.
+ */
+function writeSlider(name: string, at: number): void {
+  const entry = getControls().find((c) => c.name === name);
+  const value = getControlValue(name);
+  if (entry?.base === undefined || value === null || session.source === null) return;
+  // One call that ran several times has several handles and one number.
+  if (/#\d+$/.test(name) || getControls().some((c) => c.name.startsWith(`${name}#`))) return;
+  const anchor = session.toSource(at);
+  const number = anchor === null ? null : sliderNumberAt(session.source, anchor);
+  if (anchor === null || number === null) return;
+  const text = sliderText(value, entry);
+  if (text === session.source.slice(number.from, number.to)) return;
+  const changes = session.write(anchor, number.from, number.to, text);
+  if (changes === null) return;
+  controlWritten(name, Number(text));
+  _writingSlider = true;
+  try {
+    editorView.dispatch({
+      changes,
+      annotations: [Transaction.userEvent.of('input.slider'), isolateHistory.of('full')],
+    });
+  } finally {
+    _writingSlider = false;
+  }
+}
+
+onSliderLetGo(writeSlider);
 
 /**
  * Run only the edits inside the selection, on top of what is already running.
@@ -863,11 +937,13 @@ window.addEventListener('pagehide', () => {
   // With autosave off too. Off means "do not write on every keystroke", and
   // closing the page is the last chance to keep the work.
   saver.saveEdits();
+  recent.keep(editorView.state.doc.toString());
   blackoutOnTheWayOut();
 });
 
 // Fires only in the other tabs of this browser, never in the one that wrote.
 window.addEventListener('storage', (e) => {
+  if (e.key === RECENT_KEY) showRecent();
   if (e.key !== BUFFER_KEY || e.newValue === null || !saver.otherTabSaved(e.newValue)) return;
   if (_statusKind === 'error') return;
   setStatus('', 'another tab has saved a different scene · a refresh here would load that one');
@@ -1130,10 +1206,43 @@ function refreshTransport(): void {
 // user is actively editing it (see bpm-edit section below).
 let _bpmEditing = false;
 
+/** The tempo as the top bar shows it. A MIDI clock is measured, not typed, so
+ *  its second decimal would never sit still. */
+function shownBpm(): string {
+  return isFollowingClock() ? getBPM().toFixed(1) : showBpm(getBPM());
+}
+
+/** What the outputs panel last said about the clock. */
+let _clockShown = '';
+
+/** Say in the top bar when the tempo is somebody else's, and keep the outputs
+ *  panel's row about it up to date. */
+function refreshClock(): void {
+  const following = isFollowingClock();
+  const label = following ? 'midi clock' : 'bpm';
+  if (bpmLabelEl.textContent !== label) {
+    bpmLabelEl.textContent = label;
+    bpmLabelEl.title = following ? 'the tempo comes from the midi clock · outputs panel, inputs' : '';
+  }
+  const heard = getMidiClock();
+  const shown = heard === null ? '' : `${Math.round(heard.bpm)} ${heard.from} ${isMidiClockWanted()}`;
+  if (shown === _clockShown) return;
+  _clockShown = shown;
+  _outputsPanel?.refresh();
+}
+
+/** The music has the tempo, so setting one here would do nothing. */
+function tempoIsTheirs(): boolean {
+  if (!isFollowingClock()) return false;
+  setStatus('', 'the tempo follows the midi clock · stop following in the outputs panel');
+  return true;
+}
+
 setInterval(() => {
+  refreshClock();
   if (!_bpmEditing) {
-    bpmValEl.textContent = showBpm(getBPM());
-    bpmValEl.setAttribute('aria-valuenow', showBpm(getBPM()));
+    bpmValEl.textContent = shownBpm();
+    bpmValEl.setAttribute('aria-valuenow', shownBpm());
   }
   cycleFillEl.style.width = `${(getCycleFraction() * 100).toFixed(1)}%`;
   // Polled rather than pushed. A scene can stop itself, and the scheduler can
@@ -1159,12 +1268,12 @@ function commitBpmEdit(): void {
   const text = bpmValEl.textContent ?? '';
   // Clicking the number and leaving is not an edit. The field shows two
   // decimals, so writing it back would move a tempo that has more.
-  if (text !== _bpmBeforeEdit) {
+  if (text !== _bpmBeforeEdit && !tempoIsTheirs()) {
     const bpm = readBpm(text);
     if (bpm !== null) setBPM(bpm);
   }
   // Back to the tempo in force, which is the old one if the text was no use.
-  bpmValEl.textContent = showBpm(getBPM());
+  bpmValEl.textContent = shownBpm();
 }
 
 bpmValEl.addEventListener('focus', () => {
@@ -1195,6 +1304,7 @@ bpmValEl.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     // One BPM at a time, from what is typed there now.
     e.preventDefault();
+    if (tempoIsTheirs()) return;
     const typed = readBpm(bpmValEl.textContent ?? '');
     setBPM((typed ?? getBPM()) + (e.key === 'ArrowUp' ? 1 : -1));
     bpmValEl.textContent = _bpmBeforeEdit = showBpm(getBPM());
@@ -1217,6 +1327,7 @@ bpmValEl.addEventListener('keydown', (e) => {
  * in force.
  */
 function scaleBpm(factor: number): void {
+  if (tempoIsTheirs()) return;
   setBPM(getBPM() * factor);
   // Painted now rather than on the next 100ms status tick: a button that takes
   // a tenth of a second to show anything reads as a button that missed the
@@ -1239,6 +1350,7 @@ let _taps: number[] = [];
 
 /** `now` is the event's own time, so a busy page does not delay the tap. */
 function tap(now: number): void {
+  if (tempoIsTheirs()) return;
   if (_taps.length > 0 && now - _taps[_taps.length - 1] > TAP_GAP_RESET_MS) {
     _taps = [];
   }
@@ -1334,7 +1446,7 @@ function resync(): void {
   }
   resetPhase();
   // The message includes the tempo to show that resync left it alone.
-  setStatus('ok', `resynced · cycle back to 1 · ${showBpm(getBPM())} bpm`);
+  setStatus('ok', `resynced · cycle back to 1 · ${shownBpm()} bpm`);
 }
 
 bpmResyncEl.addEventListener('click', resync);
@@ -2081,11 +2193,14 @@ function loadCodeIntoEditor(code: string): void {
 /**
  * Ask before throwing away work that exists nowhere else.
  *
+ * It usually goes to recent scenes, and then there is nothing to ask. The
+ * question is for a browser that will not store it.
+ *
  * Resolves true when it is safe to proceed. Called by every path that replaces
  * the whole buffer: a share link, an example, a file or a new scene.
  */
 async function confirmReplace(title: string, source: SceneSource): Promise<boolean> {
-  if (!_dirtySinceFileSave || editorView.state.doc.toString().trim() === '') return true;
+  if (!_dirtySinceFileSave || recent.keep(editorView.state.doc.toString())) return true;
   const plan = planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() });
   return ask({
     title,
@@ -2127,9 +2242,9 @@ function replaceBuffer(code: string, what: string, source: SceneSource, name?: s
   const bundled = exampleWithCode(text);
   _home = { name: name ?? bundled?.id ?? DEFAULT_SCENE_NAME, file: null };
   // After the dispatch above, whose change event set the flag true. A scene
-  // out of a link exists nowhere outside this browser, so whatever would
-  // replace it next has to ask. The others do, or hold nothing.
-  _dirtySinceFileSave = source === 'link' && bundled === undefined;
+  // out of a link or the recent list exists nowhere outside this browser, so
+  // it still counts as unsaved. The others do, or hold nothing.
+  _dirtySinceFileSave = (source === 'link' || source === 'recent') && bundled === undefined;
   if (plan.stop) runStop();
   if (!isRunning()) {
     // The looks on the bar were the last scene's.
@@ -2162,6 +2277,21 @@ async function handleNewScene(): Promise<void> {
   }
   replaceBuffer('', 'new scene', 'new');
   editorView.focus();
+}
+
+/** Open one of the recent scenes. The one it replaces takes its place there. */
+async function openRecent(id: string): Promise<void> {
+  const scene = recent.get(id);
+  if (scene === undefined) {                      // another tab has let it go
+    showRecent();
+    return;
+  }
+  const name = recentName(scene.code);
+  if (!await confirmReplace(`Open "${name}"?`, 'recent')) {
+    setStatus('', 'scene not opened · nothing replaced');
+    return;
+  }
+  replaceBuffer(scene.code, `opened "${name}"`, 'recent');
 }
 
 /** The scene being opened is the one on screen. If it is also what is playing,
@@ -2617,6 +2747,15 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
   }
   void loadExample(ex);
 });
+
+docsBodyEl.addEventListener('gobo:open-recent', (ev) => {
+  void openRecent((ev as CustomEvent<string>).detail);
+});
+docsBodyEl.addEventListener('gobo:forget-recent', (ev) => {
+  recent.remove((ev as CustomEvent<string>).detail);
+  showRecent();
+});
+docsBodyEl.addEventListener(PANEL_OPEN_EVENT, showRecent);
 
 docsBodyEl.addEventListener('gobo:scene-action', (ev) => {
   const action = (ev as CustomEvent<SceneAction>).detail;

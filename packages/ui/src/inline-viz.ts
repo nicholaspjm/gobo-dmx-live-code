@@ -384,6 +384,15 @@ onTick(drawLights);
 // so the light moves with the handle and nothing is re-evaluated. During a
 // show a re-run is a visible seam, and a fader move has to be a smooth fade.
 
+/** Where each slider on screen is written, in the text that was compiled. */
+const _sliderAt = new Map<string, number>();
+let _sliderLetGo: ((name: string, at: number) => void) | null = null;
+
+/** Call `fn` when a handle is let go, with where its slider() is written. */
+export function onSliderLetGo(fn: (name: string, at: number) => void): void {
+  _sliderLetGo = fn;
+}
+
 const HANDLE_KEYS = new Set([
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
 ]);
@@ -437,6 +446,10 @@ class SliderWidget extends WidgetType {
     input.addEventListener('input', () => {
       setControlValue(name, Number(input.value));
       paint();
+    });
+    input.addEventListener('change', () => {
+      const at = _sliderAt.get(name);
+      if (at !== undefined) _sliderLetGo?.(name, at);
     });
     // The handle keeps the focus after a drag, so every shortcut has to get
     // past it: alt+1 to 9 still picks a look.
@@ -1094,7 +1107,7 @@ export function placedDecorations(state: EditorState): DecorationSet {
 
 /** The scene on the rig, and where its text is in the editor. See run-session.ts. */
 export interface RunningSource {
-  source: string | null;
+  evaluated: string | null;
   rangeToBuffer: RangeFinder;
 }
 
@@ -1119,6 +1132,7 @@ export interface RunningSource {
  */
 export function refreshViz(view: EditorView, opts: { disabled?: boolean; running?: RunningSource } = {}): void {
   _patternVizEntries.clear();
+  _sliderAt.clear();
   // Settings can disable inline viz entirely. An empty list clears any widgets
   // placed by a previous run.
   if (opts.disabled) {
@@ -1126,7 +1140,7 @@ export function refreshViz(view: EditorView, opts: { disabled?: boolean; running
     return;
   }
 
-  const running = opts.running?.source ?? null;
+  const running = opts.running?.evaluated ?? null;
   const doc = running === null ? view.state.doc : Text.of(running.split('\n'));
   // Comments and string contents are spaces in this, so a call site that has
   // been commented out is not a call site. See source-scan.ts.
@@ -1171,6 +1185,7 @@ export function refreshViz(view: EditorView, opts: { disabled?: boolean; running
       : named ? offsetOf(named)
         : nth ? unnamedCalls[Number(nth[1]) - 1]?.at : undefined;
     if (at === undefined) continue;     // not written as a plain literal here
+    _sliderAt.set(control.name, at);
     widget(at, new SliderWidget(control));
   }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EditorState, Text } from '@codemirror/state';
+import { EditorState, Text, type ChangeSet } from '@codemirror/state';
 
 import { keepsNothing, RunSession } from './run-session.js';
 
@@ -21,6 +21,8 @@ function editing(source: string) {
     type(at: number, text: string) { for (let i = 0; i < text.length; i++) change(at + i, at + i, text[i]); },
     backspace(at: number, n: number) { for (let i = 0; i < n; i++) change(at - i - 1, at - i, ''); },
     change,
+    /** A change the session made itself, which it is not told about again. */
+    apply(changes: ChangeSet) { state = state.update({ changes }).state; },
   };
 }
 
@@ -244,5 +246,61 @@ describe('knowing that the editor holds another scene', () => {
     e.change(0, e.text.length, 'bar.red(1)\n');
     e.session.ran('wash.dim(1)\n', e.text);
     expect(e.session.replaced).toBe(true);
+  });
+});
+
+describe('a slider writing its number into the code', () => {
+  /** Write over `was` in the running source, and in the editor. */
+  function write(e: ReturnType<typeof editing>, was: string, now: string): boolean {
+    const from = e.session.source!.indexOf(was);
+    const changes = e.session.write(from, from, from + was.length, now);
+    if (changes) e.apply(changes);
+    return changes !== null;
+  }
+
+  it('leaves nothing waiting to run', () => {
+    const e = editing('w.dim(slider(0.5))\nw.red(1)');
+    expect(write(e, '0.5', '0.735')).toBe(true);
+    expect(e.text).toBe('w.dim(slider(0.735))\nw.red(1)');
+    expect(e.session.source).toBe(e.text);
+    expect(e.session.hunks()).toEqual([]);
+  });
+
+  it('leaves other edits waiting, and finds the number past them', () => {
+    const e = editing('w.dim(slider(0.5))\nw.red(1)');
+    e.type(0, '// hi\n');
+    e.type(e.text.length, '0');
+    write(e, '0.5', '0.25');
+    expect(e.text).toBe('// hi\nw.dim(slider(0.25))\nw.red(1)0');
+    expect(e.session.hunks()).toHaveLength(2);
+    expect(e.session.splice(0, 6)?.source).toBe('// hi\nw.dim(slider(0.25))\nw.red(1)');
+  });
+
+  it('still finds what was compiled, by where it was then', () => {
+    const e = editing("w.dim(slider(0.5)); w.red('1 0')");
+    const at = e.text.indexOf('1 0');
+    write(e, '0.5', '0.735');
+    write(e, '0.735', '0.7');
+    write(e, '0.7', '0.125');
+    const here = e.session.rangeToBuffer(at, at + 3)!;
+    expect(e.text.slice(here.from, here.to)).toBe('1 0');
+    expect(e.session.evaluated).toBe("w.dim(slider(0.5)); w.red('1 0')");
+  });
+
+  it('does nothing when that line has been edited since the run', () => {
+    const e = editing('w.dim(slider(0.5))');
+    e.type(14, '7');
+    expect(write(e, '0.5', '0.2')).toBe(false);
+    expect(e.text).toBe('w.dim(slider(07.5))');
+  });
+
+  it('is an edit like any other to undo, and to run again', () => {
+    const e = editing('w.dim(slider(0.5))');
+    write(e, '0.5', '0.8');
+    e.change(13, 16, '0.5');
+    expect(e.session.hunks()).toHaveLength(1);
+    e.session.ran(e.text, e.text);
+    expect(e.session.hunks()).toEqual([]);
+    expect(e.session.rangeToBuffer(13, 16)).toEqual({ from: 13, to: 16 });
   });
 });

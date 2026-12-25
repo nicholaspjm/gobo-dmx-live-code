@@ -2019,6 +2019,36 @@ a.doc-link {
   color: var(--accent);
   transform: translateX(2px);
 }
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.recent-row .doc-link {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.recent-row .doc-name,
+.recent-row .doc-signature {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-forget {
+  flex-shrink: 0;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.recent-forget:hover {
+  color: var(--accent);
+}
+
 .doc-link-label {
   display: flex;
   flex-direction: column;

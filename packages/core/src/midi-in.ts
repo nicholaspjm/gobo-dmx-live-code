@@ -7,9 +7,13 @@
  * send for "recall number N", so it selects a cue (see cues.ts); it is the one
  * way a hardware button can change which look is live.
  *
- * Notes and clock are not handled. A note needs a decision about whether it
- * latches and for how long, which this module would have to guess; program
- * change needs no such decision.
+ * Clock is read too, so the lights can follow a mixer, Ableton or Strudel. It
+ * is off until asked for, because plenty of gear sends a clock nobody is
+ * playing to. midi-clock.ts works out the tempo and the bar.
+ *
+ * Notes are not handled. A note needs a decision about whether it latches and
+ * for how long, which this module would have to guess; program change needs no
+ * such decision.
  *
  * Values arrive 0..127 and are passed on as 0..1, the range every other value
  * in a scene uses. Nothing here needs to know what a channel is.
@@ -21,10 +25,14 @@
 import type { PatternLike } from './dmx.js';
 import { liveValue } from './controls.js';
 import { selectCueIndex } from './cues.js';
+import { CLOCK_LOST_MS, MidiClock } from './midi-clock.js';
+import { followClock } from './scheduler.js';
 
 /** Minimal shape of the Web MIDI API, so this file builds without DOM MIDI types. */
 interface MidiMessage {
   data: Uint8Array | number[];
+  /** When it arrived, on the performance.now() clock. */
+  timeStamp?: number;
 }
 interface MidiInputLike {
   id: string;
@@ -45,7 +53,7 @@ function midiApi(): NavigatorWithMidi | null {
   return nav?.requestMIDIAccess ? nav : null;
 }
 
-/** Whether this browser exposes Web MIDI at all. Chrome and Edge do. */
+/** Whether this browser exposes Web MIDI at all. Chrome, Edge and Firefox do. */
 export function isMidiSupported(): boolean {
   return midiApi() !== null;
 }
@@ -88,9 +96,72 @@ export function getMidiInputNames(): string[] {
   return [...it].map((i) => i.name ?? i.id);
 }
 
-function handleMessage(e: MidiMessage): void {
+// ─── Clock ───────────────────────────────────────────────────────────────────
+
+/** Set while the lights follow the MIDI clock, so a reload carries on. */
+const CLOCK_ON_KEY = 'gobo-midi-clock-v1';
+
+let _clock = new MidiClock();
+let _clockWanted = false;
+/** The input the clock is read from. Two at once would be two tempos. */
+let _clockFrom: { id: string; name: string; at: number } | null = null;
+
+/** The clock messages: one byte each, but for song position. */
+function handleClock(d: Uint8Array | number[], input: MidiInputLike, at: number): void {
+  if (_clockFrom?.id !== input.id) {
+    // The first to send one has it until it has been quiet for a moment.
+    if (_clockFrom !== null && at - _clockFrom.at <= CLOCK_LOST_MS) return;
+    if (_clockFrom !== null) {
+      _clock = new MidiClock();
+      if (_clockWanted) followClock(_clock);
+    }
+    _clockFrom = { id: input.id, name: input.name ?? input.id, at };
+  }
+  _clockFrom.at = at;
+  switch (d[0]) {
+    case 0xf8: _clock.tick(at); break;
+    case 0xfa: _clock.start(); break;
+    case 0xfb: _clock.resume(); break;
+    case 0xfc: _clock.stop(); break;
+    case 0xf2: if (d.length >= 3) _clock.songPosition(d[1] + d[2] * 128); break;
+  }
+}
+
+/** The clock arriving now: its tempo and the input it comes from, or null. */
+export function getMidiClock(): { bpm: number; from: string } | null {
+  const bpm = _clock.bpmAt(performance.now());
+  return bpm === null || _clockFrom === null ? null : { bpm, from: _clockFrom.name };
+}
+
+/** Whether the lights follow the MIDI clock whenever there is one. */
+export function isMidiClockWanted(): boolean {
+  return _clockWanted;
+}
+
+/** Follow the MIDI clock, or go back to keeping our own time. */
+export function setMidiClockWanted(on: boolean): void {
+  _clockWanted = on;
+  followClock(on ? _clock : null);
+  try {
+    if (on) localStorage.setItem(CLOCK_ON_KEY, '1');
+    else localStorage.removeItem(CLOCK_ON_KEY);
+  } catch { /* storage is off, so it lasts until the page closes */ }
+}
+
+function restoreClockWanted(): void {
+  try {
+    if (localStorage.getItem(CLOCK_ON_KEY) === '1') setMidiClockWanted(true);
+  } catch { /* storage is off */ }
+}
+
+function handleMessage(e: MidiMessage, input: MidiInputLike): void {
   const d = e.data;
-  if (!d || d.length < 2) return;
+  if (!d || d.length < 1) return;
+  if (d[0] >= 0xf0) {
+    handleClock(d, input, e.timeStamp || performance.now());
+    return;
+  }
+  if (d.length < 2) return;
   const status = d[0] & 0xf0;
 
   // 0xC0 is program change: one data byte, meaning "recall number N", as sent
@@ -120,7 +191,7 @@ function handleMessage(e: MidiMessage): void {
 }
 
 function attach(input: MidiInputLike): void {
-  input.onmidimessage = handleMessage;
+  input.onmidimessage = (e): void => handleMessage(e, input);
 }
 
 /**
@@ -133,7 +204,7 @@ function attach(input: MidiInputLike): void {
 export async function enableMidi(): Promise<void> {
   const nav = midiApi();
   if (!nav?.requestMIDIAccess) {
-    throw new Error('This browser has no Web MIDI. Chrome and Edge have it; Firefox and Safari do not.');
+    throw new Error('This browser has no Web MIDI. Chrome, Edge and Firefox have it; Safari does not.');
   }
   // No sysex: it widens the permission prompt and nothing here reads sysex.
   const access = await nav.requestMIDIAccess({ sysex: false });
@@ -150,6 +221,7 @@ export async function enableMidi(): Promise<void> {
     for (const fn of _statusListeners) fn(_enabled);
   };
 
+  restoreClockWanted();
   _enabled = true;
   try { localStorage.setItem(MIDI_ON_KEY, '1'); } catch { /* storage is off, so ask again next time */ }
   for (const fn of _statusListeners) fn(true);
@@ -184,6 +256,10 @@ export async function restoreMidi(): Promise<boolean> {
 export function resetMidi(): void {
   _values.clear();
   _seen.length = 0;
+  _clock = new MidiClock();
+  _clockFrom = null;
+  _clockWanted = false;
+  followClock(null);
 }
 
 /**

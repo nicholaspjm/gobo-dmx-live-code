@@ -41,6 +41,23 @@ const QUEUED_TICK_MS = 4;
 
 export type TickCallback = (cyclePos: number, delta: number) => void;
 
+/** Somebody else's clock, which the count can follow. See midi-clock.ts. */
+export interface OutsideClock {
+  /** Where the music is, or null when the clock is not arriving. */
+  read(nowMs: number, cyclePos: number): { cycle: number; bpm: number } | null;
+  /** The tempo alone, which asking for settles nothing. */
+  bpmAt(nowMs: number): number | null;
+  /** Make this moment the top of a cycle. */
+  resync(nowMs: number): void;
+}
+
+/**
+ * A step back smaller than this many cycles is the reading settling, and the
+ * count waits for it. Going back over a bar line would play its first step
+ * twice. A larger one is the song having moved.
+ */
+const SETTLING = 1 / 8;
+
 let _bpm = 120;
 let _cyclePos = 0.0;
 let _worker: Worker | null = null;
@@ -52,7 +69,24 @@ const _callbacks = new Set<TickCallback>();
 // One-shot latch for the callback error log below. Reset by start() so each
 // run of the scheduler gets one line.
 let _tickErrorLogged = false;
+let _outside: OutsideClock | null = null;
+/** Whether the last tick took its position from the outside clock. */
+let _following = false;
 
+/** Follow a clock, or null to keep our own time. The tempo stays where the
+ *  outside clock left it, and so does the count. */
+export function followClock(clock: OutsideClock | null): void {
+  _outside = clock;
+  if (clock === null) _following = false;
+}
+
+/** Whether the tempo is coming from outside, so setting one does nothing. */
+export function isFollowingClock(): boolean {
+  if (_outside === null) return false;
+  // Stopped, nothing ticks to keep _following up to date, and the tempo on
+  // screen should be the music's all the same.
+  return _running ? _following : _outside.bpmAt(performance.now()) !== null;
+}
 
 /**
  * Scene code calls this straight out of the eval sandbox, so `value` is
@@ -64,10 +98,14 @@ let _tickErrorLogged = false;
  */
 export function setBPM(value: number): void {
   if (!Number.isFinite(value)) return;
+  // The music has the tempo. A scene says setcpm() on every run, and taking it
+  // would knock the lights off the beat until the next tick.
+  if (isFollowingClock()) return;
   _bpm = Math.max(1, Math.min(400, value));
 }
 
 export function getBPM(): number {
+  if (!_running && _outside !== null) return _outside.bpmAt(performance.now()) ?? _bpm;
   return _bpm;
 }
 
@@ -94,6 +132,7 @@ export function getCycleFraction(): number {
  * ticks, so nothing is dropped.
  */
 export function resetPhase(): void {
+  _outside?.resync(performance.now());
   _cyclePos = 0;
 }
 
@@ -121,11 +160,20 @@ function handleTick(): void {
 
   const dtSec = rawDt <= LONGEST_STALL_S ? rawDt : SLEEP_STEP_S;
 
-  const inc = (_bpm / 60 / BEATS_PER_CYCLE) * dtSec;
-
-  // One timebase: the wall clock, advanced by the tempo. Sync to an external
-  // clock (an audio playhead, say) would go here.
-  _cyclePos += inc;
+  // The wall clock advanced by the tempo, or the music when it is telling us
+  // where it is. If that goes quiet the count carries on at its last tempo.
+  const before = _cyclePos;
+  const outside = _outside?.read(nowMs, _cyclePos) ?? null;
+  _following = outside !== null;
+  if (outside === null) {
+    _cyclePos += (_bpm / 60 / BEATS_PER_CYCLE) * dtSec;
+  } else {
+    _bpm = outside.bpm;
+    const back = _cyclePos - outside.cycle;
+    // Never below zero: sync can come a little ahead of the beat it is for.
+    if (back <= 0 || back > SETTLING) _cyclePos = Math.max(0, outside.cycle);
+  }
+  const inc = _cyclePos - before;
 
   for (const cb of _callbacks) {
     try {

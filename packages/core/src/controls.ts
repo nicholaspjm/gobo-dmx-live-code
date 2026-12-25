@@ -10,10 +10,10 @@
  * the scene as built. During a show a re-evaluation can be a visible seam, and
  * a fader move has to be a smooth fade.
  *
- * Values live here, keyed by name, and survive re-evaluation, so a level set
- * by hand stays put when someone edits a line further down the scene. The
- * source value is the STARTING position, used the first time a name is seen
- * and ignored afterwards.
+ * Values live here and survive re-evaluation, so a level set by hand stays put
+ * when someone edits a line further down the scene. A number written in the
+ * code is the position: the editor writes a moved one back into it, and
+ * changing it by hand moves the handle at the next run.
  */
 
 import { checkOptions, isColor, makeColor, livingColor, type Color } from './colors.js';
@@ -28,8 +28,10 @@ export interface ControlEntry {
   initial: number;
   /** Rounding step, or 0 for continuous. */
   step: number;
-  /** Where its position is stored, when that is not its name. See slider(). */
+  /** Where its position is stored, when that is not its name: `base`, and the
+   *  number written in the code. */
   key?: string;
+  base?: string;
 }
 
 /** Declared by the current scene, in source order. */
@@ -108,6 +110,21 @@ export function setControlValue(name: string, value: number): void {
   _values.set(storeKeyOf(name), Math.max(min, Math.min(max, value)));
 }
 
+/**
+ * The number in the code is now `value`, because the editor has written the
+ * handle's position there. The position goes with it, so the next run finds the
+ * handle where it is, and the number that was there before means itself again if
+ * somebody types it back.
+ */
+export function controlWritten(name: string, value: number): void {
+  const entry = _entries.find((e) => e.name === name);
+  if (entry?.base === undefined) return;
+  _values.delete(entry.key ?? entry.name);
+  entry.key = `${entry.base}@${value}`;
+  entry.initial = value;
+  _values.set(entry.key, value);
+}
+
 /** Forget every stored position. For a deliberate reset, not for a re-run. */
 export function resetControls(): void {
   _values.clear();
@@ -142,15 +159,10 @@ export function slider(
     const hi = arguments.length > 2 ? max : 1;
     const step = typeof opts === 'number' ? opts : 0;
     _unnamed++;
-    // Stored under the number written as well as the label: for these the
-    // number in the code is the position, as in Strudel, so editing it moves
-    // the handle there, and a dragged position lasts until the number in the
-    // code changes. Nothing is deleted, so if a run fails the scene still
-    // playing reads the same values as before.
-    return declareSlider(`slider ${_unnamed}`, `slider ${_unnamed}@${value}`, lo, hi, { start: value, step });
+    return declareSlider(`slider ${_unnamed}`, `slider ${_unnamed}`, lo, hi, { start: value, step });
   }
   if (typeof opts === 'number') opts = { step: opts };
-  return declareSlider(name, name, min, max, opts);
+  return declareSlider(name, opts.start === undefined ? null : name, min, max, opts);
 }
 
 /**
@@ -166,21 +178,23 @@ slider.at = function at(offset: number, ordinal?: number) {
     const [min, max, step] = rest as [number | undefined, number | undefined, number | undefined];
     // The same call run twice (in a loop, or a helper used for each light)
     // makes one handle per call instead of failing as a duplicate.
-    const base = `slider@${offset}`;
-    const repeats = _entries.filter((e) => e.name === base || e.name.startsWith(`${base}#`)).length;
-    const label = repeats === 0 ? base : `${base}#${repeats + 1}`;
+    const call = `slider@${offset}`;
+    const repeats = _entries.filter((e) => e.name === call || e.name.startsWith(`${call}#`)).length;
+    const label = repeats === 0 ? call : `${call}#${repeats + 1}`;
     // The position is keyed by its place among the scene's unnamed sliders,
     // counted down the page. Typing on a line above changes the offset, and a
     // dragged fader must not jump back when it does.
     const again = repeats === 0 ? '' : `#${repeats + 1}`;
-    const key = ordinal === undefined ? `${label}@${first}` : `slider ${ordinal + 1}${again}@${first}`;
-    return declareSlider(label, key, min ?? 0, max ?? 1, { start: first, step: typeof step === 'number' ? step : 0 });
+    const base = ordinal === undefined ? label : `slider ${ordinal + 1}${again}`;
+    return declareSlider(label, base, min ?? 0, max ?? 1, { start: first, step: typeof step === 'number' ? step : 0 });
   };
 };
 
 function declareSlider(
   name: string,
-  key: string,
+  /** What its position is stored under beside the number in the code, or null
+   *  when there is no number and the name does. */
+  base: string | null,
   min: number,
   max: number,
   opts: { start?: number; step?: number },
@@ -207,15 +221,21 @@ function declareSlider(
   }
 
   const initial = Math.max(min, Math.min(max, opts.start ?? min));
-  _entries.push(key === name ? { name, min, max, initial, step } : { name, min, max, initial, step, key });
+  // Nothing is deleted for a new number, so if this run fails the scene still
+  // playing reads the same positions as before.
+  const entry: ControlEntry = base === null
+    ? { name, min, max, initial, step }
+    : { name, min, max, initial, step, base, key: `${base}@${opts.start}` };
+  _entries.push(entry);
   // First sighting sets the position; later runs leave a moved control alone.
+  const key = entry.key ?? name;
   if (!_values.has(key)) _values.set(key, initial);
 
   // Read at query time, so dragging takes effect immediately: the tick asks
   // for the value 60 times a second and gets the handle's current position.
   // Held to this run's range, so narrowing it holds the light down at once
   // rather than when the handle is next touched.
-  return liveValue(() => Math.max(min, Math.min(max, _values.get(key) ?? initial)));
+  return liveValue(() => Math.max(min, Math.min(max, _values.get(entry.key ?? name) ?? entry.initial)));
 }
 
 /** A number read each time it is asked for, as a pattern that takes the same

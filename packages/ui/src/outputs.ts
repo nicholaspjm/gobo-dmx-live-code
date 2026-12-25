@@ -13,10 +13,13 @@
 import {
   connectorNotice,
   enableMidi,
+  getMidiClock,
   getMidiInputNames,
   getSeenControllers,
+  isMidiClockWanted,
   isMidiEnabled,
   isMidiSupported,
+  setMidiClockWanted,
   getUsbDroppedFrames,
   getConnectorInfo,
   getConnectorNetworks,
@@ -487,6 +490,57 @@ export function mountOutputsPanel(opts: {
   const { bodyEl, isOpen, onUsbRequest, onUseCode } = opts;
   let howToStartOpen = false;
 
+  /**
+   * The clock coming in, and whether the tempo follows it.
+   *
+   * Following is asked for rather than automatic: a synth or a fader box can
+   * send a clock that has nothing to do with what is playing in the room.
+   */
+  function renderClockRow(): HTMLElement {
+    const heard = getMidiClock();
+    const wanted = isMidiClockWanted();
+
+    const row = document.createElement('div');
+    row.className = 'output-row';
+    const head = document.createElement('div');
+    head.className = 'output-row-head';
+    const name = document.createElement('span');
+    name.className = 'output-name';
+    name.textContent = 'midi clock';
+    const tag = document.createElement('span');
+    tag.className = 'output-badge';
+    tag.textContent = heard === null ? 'none heard' : wanted ? 'following' : 'heard';
+    if (heard !== null && wanted) tag.classList.add('ok');
+    head.append(name, tag);
+
+    const plain = document.createElement('p');
+    plain.className = 'output-plain';
+    plain.textContent =
+      'Takes the tempo and the beat from a DJ mixer, Ableton, a drum machine or a Strudel tab, so the '
+      + 'lights stay with the music. setcpm() and tap wait while it does.';
+
+    const now = document.createElement('p');
+    now.className = 'output-reason';
+    now.textContent = heard === null
+      ? wanted
+        ? 'No clock is arriving, so gobo keeps its own time. It joins in as soon as there is one.'
+        : 'Turn on clock or sync out on the other gear and it shows up here.'
+      : `${Math.round(heard.bpm)} BPM from ${heard.from}.`
+        + (wanted ? ' If the bar starts in the wrong place, press sync in the top bar on the one.' : '');
+
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'scene-action';
+    action.textContent = wanted ? 'stop following' : 'follow the clock';
+    action.addEventListener('click', () => {
+      setMidiClockWanted(!wanted);
+      refresh();
+    });
+
+    row.append(head, plain, now, action);
+    return row;
+  }
+
   function useButton(code: string): HTMLButtonElement {
     const b = document.createElement('button');
     b.type = 'button';
@@ -814,7 +868,7 @@ export function mountOutputsPanel(opts: {
     const midiTag = document.createElement('span');
     midiTag.className = 'output-badge';
     midiTag.textContent = !isMidiSupported()
-      ? 'needs chrome or edge'
+      ? 'not in this browser'
       : isMidiEnabled() ? 'listening' : 'not connected';
     if (isMidiEnabled()) midiTag.classList.add('ok');
     midiTitle.appendChild(midiTag);
@@ -830,8 +884,8 @@ export function mountOutputsPanel(opts: {
     midiReason.className = 'output-reason';
     if (!isMidiSupported()) {
       midiReason.textContent =
-        'This browser has no Web MIDI, so the page cannot see a controller. Chrome and Edge '
-        + 'support it; Firefox and Safari do not.';
+        'This browser has no Web MIDI, so the page cannot see a controller. Chrome, Edge and '
+        + 'Firefox have it; Safari does not.';
     } else if (!isMidiEnabled()) {
       midiReason.textContent = 'Turn it on here and allow the browser prompt. midi(74) then works in a scene.';
     } else {
@@ -862,6 +916,7 @@ export function mountOutputsPanel(opts: {
     }
 
     bodyEl.appendChild(midiRow);
+    if (isMidiEnabled()) bodyEl.appendChild(renderClockRow());
 
     const foot = document.createElement('div');
     foot.className = 'outputs-foot';

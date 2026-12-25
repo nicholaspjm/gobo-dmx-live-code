@@ -9,7 +9,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { enableMidi, isMidiEnabled, isMidiSupported, midiCC, resetMidi, getSeenControllers } from './midi-in.js';
+import {
+  enableMidi, getMidiClock, getSeenControllers, isMidiClockWanted, isMidiEnabled, isMidiSupported, midiCC, resetMidi,
+  setMidiClockWanted,
+} from './midi-in.js';
+import { getBPM, isFollowingClock } from './scheduler.js';
 
 /** One fake input we can push messages through. */
 class FakeInput {
@@ -141,5 +145,49 @@ describe('after a reload', () => {
     expect(await (await reloaded('granted')).restoreMidi()).toBe(false);
     stored.set('gobo-midi-on-v1', '1');
     expect(await (await reloaded('prompt')).restoreMidi()).toBe(false);
+  });
+});
+
+describe('midi clock in', () => {
+  /** A bar of clock at 150 BPM, ending now. */
+  const bar = (from: FakeInput = input): void => {
+    const now = performance.now();
+    for (let i = 95; i >= 0; i--) {
+      (from.onmidimessage as (e: { data: number[]; timeStamp: number }) => void)({ data: [0xf8], timeStamp: now - i * (60_000 / 150 / 24) });
+    }
+  };
+
+  it('hears a clock and says where from, without following it', async () => {
+    stubMidi();
+    await enableMidi();
+    bar();
+    expect(getMidiClock()?.bpm).toBeCloseTo(150, 1);
+    expect(getMidiClock()?.from).toBe('Fake Fader Box');
+    expect(isMidiClockWanted()).toBe(false);
+    expect(isFollowingClock()).toBe(false);
+  });
+
+  it('follows it once asked', async () => {
+    stubMidi();
+    await enableMidi();
+    bar();
+    setMidiClockWanted(true);
+    expect(isFollowingClock()).toBe(true);
+    expect(getBPM()).toBeCloseTo(150, 1);
+  });
+
+  it('keeps to one input while two send a clock', async () => {
+    stubMidi();
+    const second = new FakeInput();
+    second.id = 'fake-2';
+    second.name = 'Another';
+    (globalThis as unknown as { navigator: unknown }).navigator = {
+      requestMIDIAccess: () => Promise.resolve({ inputs: new Map([[input.id, input], [second.id, second]]), onstatechange: null }),
+    };
+    await enableMidi();
+    bar();
+    bar(second);
+    expect(getMidiClock()?.from).toBe('Fake Fader Box');
+    expect(getMidiClock()?.bpm).toBeCloseTo(150, 1);
   });
 });

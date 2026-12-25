@@ -8,6 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Added
 
+- **Follow a MIDI clock.** The lights take their tempo and beat from a DJ mixer,
+  Ableton, a drum machine or a Strudel tab. Turn it on under inputs in the
+  outputs panel. If the clock stops, gobo carries on at the last tempo.
+- **Recent scenes.** The last forty scenes you ran or replaced are listed on the
+  docs panel's examples tab, and one click opens one. Opening another scene no
+  longer asks about the one it replaces, because it is in the list.
+- **A slider writes its number into the code** when you let go, as Strudel's
+  does, so a saved or shared scene comes back at the level you left.
 - **Nine short scenes that teach one idea each**, on the docs panel's examples
   tab: rhythm, colours in time, fades, a chase, a pixel strip, a pixel grid,
   moving heads, looks, and a scene that needs no lights. Every commented line
@@ -65,6 +73,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Changed
 
+- Editing the `start` of a named slider moves its handle at the next run. It
+  used to be ignored once the name had been seen.
+- MIDI is offered in Firefox, which has had it since version 108.
 - **Opening another scene leaves the lights on.** The last scene runs until you
   run the new one, as in Strudel, and the status bar says so. It used to stop
   the rig, which put the stage in the dark. A scene from a link or a file still
@@ -90,7 +101,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   the level apply to it too.
 - **The language tour** gives waveforms, fades and looks a light each, so
   swapping a line in is visible. An untouched copy of an older bundled scene
-  counts as your own work after this update, so gobo asks before replacing it.
+  counts as your own work after this update, so it is kept in recent scenes.
 - The browser's confirm boxes are a dialog in the page. The old ones froze the
   lights while they were open.
 - Muted text and errors in the default theme have more contrast.

@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 
 import { tick, clearDefs, getUniverseBuffer, uni } from './dmx.js';
 import {
+  controlWritten,
   slider,
   clearControls,
   getControls,
@@ -40,7 +41,7 @@ describe('declaring a control', () => {
   it('registers it with its range, in source order', () => {
     slider('a');
     slider('b', 1, 16, { step: 1, start: 4 });
-    expect(getControls()).toEqual([
+    expect(getControls()).toMatchObject([
       { name: 'a', min: 0, max: 1, initial: 0, step: 0 },
       { name: 'b', min: 1, max: 16, initial: 4, step: 1 },
     ]);
@@ -179,3 +180,57 @@ describe("an unnamed slider stamped with where it is written", () => {
   });
 });
 
+describe('the number in the code is the position', () => {
+  const run = (start: number): void => {
+    clearDefs();
+    clearControls();
+    uni(1, 1, slider('level', 0, 1, { start }));
+  };
+
+  it('moves a named handle when its start is edited', () => {
+    run(0.2);
+    setControlValue('level', 0.9);
+    run(0.2);
+    expect(getControlValue('level')).toBe(0.9);
+    run(0.6);
+    expect(getControlValue('level')).toBe(0.6);
+  });
+
+  it('keeps the light and the handle where they are as the number is written', () => {
+    run(0.2);
+    setControlValue('level', 0.8);
+    controlWritten('level', 0.8);
+    expect(level()).toBe(204);
+    run(0.8);
+    expect(level()).toBe(204);
+  });
+
+  it('goes back when the old number is put back by undo', () => {
+    run(0.2);
+    setControlValue('level', 0.8);
+    controlWritten('level', 0.8);
+    run(0.2);
+    expect(getControlValue('level')).toBe(0.2);
+  });
+
+  it('does the same for one with no name', () => {
+    slider.at(10, 0)(0.5);
+    setControlValue('slider@10', 0.9);
+    controlWritten('slider@10', 0.9);
+    clearControls();
+    slider.at(10, 0)(0.9);
+    expect(getControlValue('slider@10')).toBe(0.9);
+    clearControls();
+    slider.at(10, 0)(0.5);
+    expect(getControlValue('slider@10')).toBe(0.5);
+  });
+
+  it('has no number to write for a name on its own', () => {
+    slider('level');
+    setControlValue('level', 0.7);
+    controlWritten('level', 0.7);
+    clearControls();
+    slider('level');
+    expect(getControlValue('level')).toBe(0.7);
+  });
+});

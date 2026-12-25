@@ -17,8 +17,8 @@
 export type OnLoad = 'keep' | 'run' | 'stop';
 
 /** Where the scene comes from: a bundled example picked in the docs, a file, a
- *  link of either kind, or blank. */
-export type SceneSource = 'example' | 'file' | 'link' | 'new';
+ *  link of either kind, the recent scenes list, or blank. */
+export type SceneSource = 'example' | 'file' | 'link' | 'recent' | 'new';
 
 /** What the rig is doing while the scene lands. `holding` is stopped with a
  *  look still up, which "freeze last frame" leaves behind. */
@@ -35,7 +35,8 @@ export interface LoadPlan {
  * Only a bundled example picked here ever runs by itself. A link or a file can
  * hold anybody's code and code is not sandboxed (SECURITY.md), so it waits to
  * be read and run whatever the setting says. So does a link to a bundled
- * scene: whoever sent it does not get to choose when the lights change.
+ * scene: whoever sent it does not get to choose when the lights change. A
+ * recent scene may have come in through either.
  * Running a blank scene would only put them out.
  */
 export function planLoad(opts: { onLoad: OnLoad; source: SceneSource; running: boolean }): LoadPlan {

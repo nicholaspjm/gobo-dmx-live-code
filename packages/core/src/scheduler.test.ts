@@ -113,3 +113,53 @@ describe('the worker itself', () => {
     vi.useRealTimers();
   });
 });
+
+describe('following an outside clock', () => {
+  const clock = (at: { cycle: number; bpm: number } | null) => ({
+    at,
+    synced: 0,
+    read() { return this.at; },
+    bpmAt() { return this.at?.bpm ?? null; },
+    resync() { this.synced++; },
+  });
+
+  it('takes the position and the tempo, and leaves a scene that sets one alone', () => {
+    const c = clock({ cycle: 4.5, bpm: 133 });
+    s.followClock(c); s.start(); tickAfter(16);
+    s.setBPM(90);
+    expect(s.getCyclePos()).toBe(4.5);
+    expect(s.getBPM()).toBe(133);
+  });
+  it('carries on at the last tempo when the clock goes quiet', () => {
+    const c = clock({ cycle: 2, bpm: 120 });
+    s.followClock(c); s.start(); tickAfter(16);
+    c.at = null;
+    tickAfter(1000);
+    expect(s.getCyclePos()).toBeCloseTo(2.5, 6);
+    s.setBPM(90);
+    expect(s.getBPM()).toBe(90);
+  });
+  it('waits out a small step back, so no step plays twice', () => {
+    const c = clock({ cycle: 3.001, bpm: 120 });
+    s.followClock(c); s.start(); tickAfter(16);
+    c.at = { cycle: 2.999, bpm: 120 }; tickAfter(16);
+    expect(s.getCyclePos()).toBe(3.001);
+    c.at = { cycle: 0, bpm: 120 }; tickAfter(16);
+    expect(s.getCyclePos()).toBe(0);
+  });
+  it('passes sync on, and never counts below zero', () => {
+    const c = clock({ cycle: 5, bpm: 120 });
+    s.followClock(c); s.start(); tickAfter(16);
+    s.resetPhase();
+    expect(c.synced).toBe(1);
+    c.at = { cycle: -0.05, bpm: 120 }; tickAfter(16);
+    expect(s.getCyclePos()).toBe(0);
+  });
+  it('shows the music\'s tempo before anything runs', () => {
+    s.followClock(clock({ cycle: 0, bpm: 101 }));
+    expect(s.getBPM()).toBe(101);
+    expect(s.isFollowingClock()).toBe(true);
+    s.followClock(null);
+    expect(s.isFollowingClock()).toBe(false);
+  });
+});

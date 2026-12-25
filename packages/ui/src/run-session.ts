@@ -26,8 +26,30 @@ export function keepsNothing(changes: ChangeSet): boolean {
   return !kept;
 }
 
+/** Where a range is once `changes` are made, or null when they reach into it.
+ *  A mark on the wrong characters is worse than no mark. */
+function follow(changes: ChangeSet, from: number, to: number): { from: number; to: number } | null {
+  if (from < 0 || to < from || to > changes.length) return null;
+  if (changes.empty) return { from, to };
+  const start = changes.mapPos(from, 1);
+  const end = changes.mapPos(to, -1);
+  // An edit inside changes the length, or swaps characters for the same
+  // number of others, which the length does not show.
+  if (end - start !== to - from) return null;
+  let hit = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    if (fromA === toA ? fromA > from && fromA < to : fromA < to && toA > from) hit = true;
+  }, true);
+  return hit ? null : { from: start, to: end };
+}
+
 export class RunSession {
+  /** What the rig is playing, with any slider positions written into it since. */
   private running: string | null = null;
+  /** The text that was compiled, which is what the engine's positions are in. */
+  private compiled: string | null = null;
+  /** From the compiled text to the running one: the numbers sliders wrote. */
+  private written: ChangeSet = ChangeSet.empty(0);
   /** From the running source to the buffer. Meaningless while running is null. */
   private pending: ChangeSet = ChangeSet.empty(0);
 
@@ -38,6 +60,40 @@ export class RunSession {
   /** The source of the last run that succeeded, or null before there is one. */
   get source(): string | null {
     return this.running;
+  }
+
+  /** The same, exactly as it was compiled. rangeToBuffer() takes positions in this. */
+  get evaluated(): string | null {
+    return this.compiled;
+  }
+
+  /** Where a character of the compiled text is in the running source. */
+  toSource(pos: number): number | null {
+    return follow(this.written, pos, pos + 1)?.from ?? null;
+  }
+
+  /**
+   * Replace a number in the running source and in the editor together, and
+   * return the change to make to the editor. Null when the editor's copy, from
+   * `anchor` on, has been edited since the run.
+   *
+   * For a slider that has been moved: the light is already at the new level, so
+   * a line with the number in it is running and not waiting to be run.
+   */
+  write(anchor: number, from: number, to: number, insert: string): ChangeSet | null {
+    if (this.running === null || follow(this.pending, anchor, to) === null) return null;
+    const change = ChangeSet.of({ from, to, insert }, this.running.length);
+    const inEditor = change.map(this.pending);
+    this.pending = this.pending.map(change);
+    this.written = this.written.compose(change);
+    this.running = this.running.slice(0, from) + insert + this.running.slice(to);
+    this.left = null;
+    return inEditor;
+  }
+
+  private compiledAs(source: string): void {
+    this.compiled = source;
+    this.written = ChangeSet.empty(source.length);
   }
 
   /**
@@ -75,6 +131,7 @@ export class RunSession {
    * working, where the stretch that differs is what is pending.
    */
   ran(source: string, buffer: string): void {
+    this.compiledAs(source);
     if (source !== buffer && source === this.running) return;
     this.running = source;
     this.left = null;
@@ -100,6 +157,7 @@ export class RunSession {
    * splice() hands back beside the document to run.
    */
   ranSplice(source: string, remaining: readonly Hunk[]): void {
+    this.compiledAs(source);
     this.running = source;
     this.left = null;
     this.pending = ChangeSet.of(
@@ -156,28 +214,13 @@ export class RunSession {
   }
 
   /**
-   * Where a range of the running source is in the editor now, or null when its
-   * text has been changed since. A mark on the wrong characters is worse than
-   * no mark, so an edited range has no position at all.
+   * Where a range of the compiled source is in the editor now, or null when its
+   * text has been changed since.
    */
   rangeToBuffer(from: number, to: number): { from: number; to: number } | null {
-    if (this.running === null || from < 0 || to < from || to > this.pending.length) return null;
-    if (this.pending.empty) return { from, to };
-    const start = this.pending.mapPos(from, 1);
-    const end = this.pending.mapPos(to, -1);
-    // An edit inside changes the length, or swaps characters for the same
-    // number of others, which the length does not show.
-    if (end - start !== to - from) return null;
-    if (this.changedInside(from, to)) return null;
-    return { from: start, to: end };
-  }
-
-  private changedInside(from: number, to: number): boolean {
-    let hit = false;
-    this.pending.iterChangedRanges((fromA, toA) => {
-      if (fromA === toA ? fromA > from && fromA < to : fromA < to && toA > from) hit = true;
-    }, true);
-    return hit;
+    if (this.running === null) return null;
+    const here = follow(this.written, from, to);
+    return here && follow(this.pending, here.from, here.to);
   }
 
   /**

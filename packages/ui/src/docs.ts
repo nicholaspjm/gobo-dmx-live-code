@@ -84,6 +84,8 @@ interface DocSection {
   /** Tab this section lives under. Sections without a category fall into
    *  'reference'. */
   category?: DocCategory;
+  /** Filled in while gobo is open, by showRecent(). */
+  recent?: true;
 }
 
 /**
@@ -115,12 +117,20 @@ export const DOCS: DocSection[] = [
     category: 'examples',
     title: 'your scene',
     blurb:
-      'Opening or starting another scene leaves the lights on the last one until you run it, so you can write the next one while this one plays. "loading a scene" in settings can start the examples straight away or stop the lights first.',
+      'Opening or starting another scene leaves the lights on the last one until you run it, so you can write the next one while this one plays. "loading a scene" in settings can start the examples straight away or stop the lights first. The scene that was in the editor goes to recent scenes, below.',
     entries: [
       { name: 'new scene', signature: 'an empty editor', description: '', sceneAction: 'new' },
       { name: 'open a file', signature: 'Ctrl+O, or Cmd+O on a Mac · or drop a .js file on the page', description: '', sceneAction: 'open' },
       { name: 'save to a file', signature: 'Ctrl+S · the code, as a .js file', description: '', sceneAction: 'save' },
     ],
+  },
+  {
+    category: 'examples',
+    title: 'recent scenes',
+    blurb:
+      'The last forty scenes you ran or replaced, kept in this browser. Clearing its data for this site clears them too, so save the ones you care about to a file. A scene is listed under its // @title, or its first line.',
+    entries: [],
+    recent: true,
   },
   // Built from the bundled scenes rather than written out, so a scene added
   // or removed in examples.ts appears or disappears here with no second edit.
@@ -128,7 +138,7 @@ export const DOCS: DocSection[] = [
     category: 'examples',
     title: 'bundled scenes',
     blurb:
-      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Loading one asks first if you have edited the scene that is in the editor. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
+      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
     entries: EXAMPLES.map((ex) => ({
       name: ex.label,
       signature: `${ex.code.split('\n').length} lines`,
@@ -824,7 +834,7 @@ export const DOCS: DocSection[] = [
     category: 'viz',
     title: 'live controls',
     blurb:
-      'A value with a handle on it. Declaring one puts a slider at that point in the source, and dragging it moves the light immediately, with nothing re-evaluated.',
+      'A value with a handle on it. Declaring one puts a slider at that point in the source. Dragging it moves the light immediately, with nothing re-evaluated, and letting go writes the new number into the code.',
     entries: [
       {
         name: 'slider',
@@ -846,7 +856,7 @@ export const DOCS: DocSection[] = [
         name: 'kept positions',
         signature: 'across re-evaluation',
         description:
-          'A control you have moved keeps its position when the scene is run again, so editing a line further down does not throw away a level you set by hand. For a named slider the number in the source is the starting position, used the first time that name is seen and ignored after that. slider(0.5), with no name, follows the number when you edit it.',
+          'A control you have moved keeps its position when the scene is run again, so editing a line further down does not throw away a level you set by hand. Letting go of a slider writes its position into the code: the number in slider(0.5), or the start of a named one. The scene then comes back at that level from a file or a link. Undo puts the old number back, and the next run takes it. A named slider with no start keeps its position by name, and nothing is written.',
       },
       {
         name: 'midi',
@@ -855,6 +865,12 @@ export const DOCS: DocSection[] = [
           'A hardware fader as a value. midi(74) is continuous controller 74 on channel 1, read live at query time, so the fader moves the light on the next tick rather than on the next run. Values arrive 0..127 and are handed on as 0..1. Continuous controllers only. Turn it on under inputs in the outputs panel first, where the browser asks permission once. That panel then names each controller as you move it, which is how you find out what your box sends.',
         example:
           "const level = midi(74)\nspot.dim(level)\n\nconst hue = midi(1, { channel: 2, start: 0.5 })\nwash.red(hue)",
+      },
+      {
+        name: 'midi clock',
+        signature: 'outputs panel · inputs · follow the clock',
+        description:
+          'The lights can take their tempo and their beat from other gear: a DJ mixer, Ableton, a drum machine, or a Strudel tab sending MIDI clock. Turn on midi in, then follow the clock. The top bar says midi clock while it does, and setcpm(), tap and the tempo field wait. Ableton and most sequencers also say when the song starts, so the bars line up by themselves. A mixer usually sends the beat and not the bar: press sync in the top bar on the one. If the clock stops, gobo carries on at the last tempo.',
       },
     ],
   },
@@ -2151,7 +2167,8 @@ function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /**
@@ -2240,6 +2257,7 @@ function renderSection(sec: DocSection): string {
     <section class="doc-section" data-search="${escapeHtml(sectionSearch)}" data-category="${category}">
       <h3 class="doc-section-title">${escapeHtml(sec.title)}</h3>
       ${blurb}
+      ${sec.recent ? '<div class="recent-scenes"></div>' : ''}
       ${entries}
     </section>`;
 }
@@ -2464,7 +2482,32 @@ export function docsTarget(topic: string): { tab: DocCategory; section?: string 
   return { search: topic };
 }
 
+/** A row of the recent scenes list. */
+export interface RecentRow {
+  id: string;
+  name: string;
+  /** When it was last used, and how long it is. */
+  about: string;
+}
+
+function recentRow(r: RecentRow): string {
+  const id = escapeHtml(r.id);
+  return `
+    <div class="recent-row">
+      <button type="button" class="doc-link" data-open-recent="${id}">
+        <span class="doc-link-label">
+          <span class="doc-name">${escapeHtml(r.name)}</span>
+          <span class="doc-signature">${escapeHtml(r.about)}</span>
+        </span>
+        <span class="doc-link-arrow">open</span>
+      </button>
+      <button type="button" class="recent-forget" data-forget-recent="${id}" title="Remove from this list" aria-label="Remove ${escapeHtml(r.name)} from recent scenes">×</button>
+    </div>`;
+}
+
 export interface DocsPanel {
+  /** Fill in the recent scenes. */
+  showRecent(rows: readonly RecentRow[]): void;
   /** Show a tab, or look a word up. The caller opens the panel. */
   show(topic: string): void;
 }
@@ -2565,6 +2608,16 @@ export function renderDocs(body: HTMLElement): DocsPanel {
     body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
   });
 
+  // The same for a recent scene: opened, or taken off the list.
+  body.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-open-recent], [data-forget-recent]');
+    if (!btn) return;
+    const { openRecent, forgetRecent } = btn.dataset;
+    body.dispatchEvent(new CustomEvent(openRecent ? 'gobo:open-recent' : 'gobo:forget-recent', {
+      detail: openRecent ?? forgetRecent, bubbles: true,
+    }));
+  });
+
   // The same for a new scene, open and save.
   body.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scene-action]');
@@ -2606,6 +2659,11 @@ export function renderDocs(body: HTMLElement): DocsPanel {
   update();
 
   return {
+    showRecent(rows) {
+      body.querySelector('.recent-scenes')!.innerHTML = rows.length === 0
+        ? '<p class="doc-blurb">Nothing yet.</p>'
+        : rows.map(recentRow).join('');
+    },
     show(topic) {
       const target = docsTarget(topic);
       input.value = 'search' in target ? target.search : '';
