@@ -73,13 +73,14 @@ import { isUsbConnected, isUsbDmxSupported, setUsbUniverse } from './usb-dmx.js'
 import { midiCC } from './midi-in.js';
 import {
   clearPatternVizRegistry,
+  holdPatternViz,
   registerPatternViz,
   PATTERN_VIZ_METHOD_NAMES,
   patternVizKindOf,
 } from './pattern-viz.js';
-import { registerCues, getSelectedCue } from './cues.js';
+import { beginCues, registerCues, getSelectedCue } from './cues.js';
 import { screen, clearScreens } from './screen.js';
-import { slider, pick, clearControls, clearPickers, setLiveSource } from './controls.js';
+import { slider, pick, clearControls, clearPickers, holdControls, setLiveSource } from './controls.js';
 
 // Strudel functions, loaded once via initStrudel()
 const _strudelCtx: Record<string, unknown> = {};
@@ -703,6 +704,8 @@ interface SideEffectBuffer {
   config: BridgeConfig | null;
   bpm: number | null;
   direct: { host: string; port: number } | null;
+  /** From usb(): a universe, null to follow the scene, undefined when not called. */
+  usbUniverse: number | null | undefined;
 }
 
 /**
@@ -821,12 +824,12 @@ function requireUsb(universe?: number): void {
     if (!Number.isInteger(universe) || universe < 0) {
       throw new Error(`usb(${String(universe)}): a universe is a whole number from 0 up. Leave it out to send whichever universe the scene drives.`);
     }
-    setUsbUniverse(universe);
-  } else {
-    // Every run re-states the output, so clearing here is what lets a scene
-    // drop the argument again and go back to following itself.
-    setUsbUniverse(null);
   }
+  // Every run re-states the output, so null is what lets a scene drop the
+  // argument again and go back to following itself. Held with the run: with an
+  // interface connected this decides which universe is on the wire.
+  if (_activeBuffer === null) setUsbUniverse(universe ?? null);
+  else _activeBuffer.usbUniverse = universe ?? null;
   if (isUsbConnected()) return;
   if (!isUsbDmxSupported()) {
     throw new Error('usb() needs WebSerial, which Chrome and Edge have but Firefox and Safari do not.');
@@ -856,6 +859,7 @@ function applyDirect(host: string, port: number): void {
 
 /** Apply a run's buffered calls. Call after the staged defs are committed. */
 function flushSideEffects(buffer: SideEffectBuffer): void {
+  if (buffer.usbUniverse !== undefined) setUsbUniverse(buffer.usbUniverse);
   if (buffer.config !== null) sendConfig(buffer.config);
   if (buffer.bpm !== null) setBPM(buffer.bpm);
   if (buffer.direct !== null) applyDirect(buffer.direct.host, buffer.direct.port);
@@ -1717,7 +1721,7 @@ export function evalCode(code: string): EvalResult {
   _cueNotes = [];
   _soundNotes = new Set();
 
-  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null };
+  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usbUniverse: undefined };
 
   const ctx: Record<string, unknown> = {
     // Colours, as identifiers. A colour is a value here rather than a quoted
@@ -1821,12 +1825,14 @@ export function evalCode(code: string): EvalResult {
   // the staging map, which the renderer cannot see until it is committed.
   //
   // The display-only registries work differently: user code fills them as it
-  // runs, so they are emptied first and there is no prior state to restore if
-  // the run then throws. A failed run empties them again, best-effort (see the
-  // failure branch below), rather than leaving a fragment of a scene that
-  // never went live. The UI reads them only on the success path, but that is a
-  // calling convention in another package and this invariant should not rest
-  // on it.
+  // runs, so they are emptied first. A failed run empties the drawn ones again,
+  // best-effort (see the failure branch below), rather than leaving a fragment
+  // of a scene that never went live. The UI reads them only on the success
+  // path, but that is a calling convention in another package and this
+  // invariant should not rest on it.
+  //
+  // What a person has hold of while the old scene plays (its sliders, its
+  // colour wheels, its look buttons, its inline pictures) is put back instead.
   //
   // Every exit from the block below runs the finally, so the staging map is
   // always closed out, including when one of the clears is what threw.
@@ -1839,6 +1845,7 @@ export function evalCode(code: string): EvalResult {
   let implied: string[] = [];
   /** Emitters raised because a master was driven and nothing under it was. */
   let impliedColour: string[] = [];
+  const putBack = [holdControls(), holdPatternViz(), beginCues()];
   beginStaging();
   try {
     // Claim ownership of the output-changing calls. From here until the finally
@@ -1939,15 +1946,10 @@ export function evalCode(code: string): EvalResult {
       // exception its callers have no path for. The failure is already in
       // `result`; a stale swatch in a panel is not worth losing it over.
       try {
+        for (const restore of putBack) restore();
         clearVizRegistry();
-        clearPatternVizRegistry();
         clearSimFixtures();
         clearScreens();
-        clearControls();
-        // Pickers and fixture activity are cleared on the way in, so a failed
-        // run leaves both holding a scene that never reached the wire. The
-        // panel would keep offering swatches for lights the run rolled back.
-        clearPickers();
         clearFixtureActivity();
       } catch {
         // Nothing left to do; the rig is already back on the old scene.

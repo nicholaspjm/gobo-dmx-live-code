@@ -1,0 +1,113 @@
+/**
+ * Scenes run through the real pattern engine, read back as DMX.
+ *
+ * eval.test.ts stubs Strudel to pin the transaction. These cover what only
+ * shows with the real one loaded: what a run that throws leaves on the rig,
+ * which errors reach the operator, and Strudel's syntax where gobo has to help
+ * it along.
+ */
+
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+
+// The bridge client reads `window` and the screen fixtures touch `document` as
+// they load. Nothing here needs either to work, only to exist.
+const inert: unknown = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : inert),
+  apply: () => inert,
+  construct: () => inert as object,
+  set: () => true,
+});
+const g = globalThis as Record<string, unknown>;
+g.window ??= { location: { hostname: 'localhost', protocol: 'http:', search: '', hash: '' }, addEventListener() {}, document: inert };
+g.document ??= inert;
+
+type Core = typeof import('./index.js');
+let core: Core;
+
+const RIG = "const w = fixture(1, 'dim')\nconst x = fixture(2, 'dim')\n";
+
+beforeAll(async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  core = await import('./index.js');
+  await core.initStrudel();
+}, 30_000);
+
+beforeEach(() => {
+  core.clearDefs();
+  core.resetCues();
+  core.resetControls();
+  core.setUsbUniverse(null);
+  core.setBPM(120);
+});
+
+/** Run a scene and fail the test with its error if it does not run. */
+function run(code: string): { warning?: string } {
+  const r = core.evalCode(code);
+  if (!r.success) throw new Error(r.error);
+  return r;
+}
+
+/** The message of a scene that is expected not to run. */
+function errorOf(code: string): string {
+  const r = core.evalCode(code);
+  expect(r.success, 'expected the scene to fail').toBe(false);
+  return r.error ?? '';
+}
+
+/** Channel `ch` of universe 0 at cycle position `t`. */
+function at(t: number, ch = 1): number {
+  core.tick(t);
+  return core.getUniverseBuffer(0)[ch - 1];
+}
+
+/** Channel 1 at several positions. */
+const over = (ts: number[], ch = 1): number[] => ts.map((t) => at(t, ch));
+
+describe('a run that throws leaves the playing scene in hand', () => {
+  it('keeps the sliders of the scene that is still playing', () => {
+    run(`${RIG}w.dim(slider('hi', 0, 100).mul(0.01))\nx.dim(slider.at(77, 0)(0.5))`);
+    core.setControlValue('hi', 80);
+    expect(at(0.1)).toBe(204);
+
+    errorOf(`${RIG}slider('other')\nw.dmi(1)`);
+    expect(core.getControls().map((c) => c.name)).toEqual(['hi', 'slider@77']);
+    core.setControlValue('hi', 60);
+    core.setControlValue('slider@77', 0.2);
+    expect(at(0.1)).toBe(153);
+    expect(at(0.1, 2)).toBe(51);
+  });
+
+  it('keeps its colour wheels and its inline pictures', () => {
+    run(`const p = rgbStrip(1, 1)\np.color(pick('warm'))\nsine._scope()`);
+    errorOf(`pick('other')\nsaw._scope()\nsaw._scope()\nboom()`);
+    expect(core.getPickers().map((p) => p.name)).toEqual(['warm']);
+    expect(core.getPatternVizEntries()).toHaveLength(1);
+  });
+
+  it('keeps its look buttons working', () => {
+    const looks = 'verse: { w.dim(1) }\nchorus: { w.dim(0.5) }\n';
+    run(`${RIG}${looks}cue(verse, chorus)`);
+    errorOf(`${RIG}a: { w.dim(1) }\nb: { w.dim(0) }\ncue(a, b, '<a b>')\nboom()`);
+    expect(core.getCues()).toEqual(['verse', 'chorus']);
+    expect(core.isCueDrivenByPattern()).toBe(false);
+    core.selectCue('chorus');
+    expect(core.getSelectedCue()).toBe('chorus');
+  });
+
+  it('keeps the universe the USB box is sending', () => {
+    core.setUsbUniverse(1);
+    errorOf('usb(3)');
+    expect(core.getUsbUniverse()).toBe(1);
+  });
+});
+
+describe('looks on offer', () => {
+  it('are none once a scene without cue() runs', () => {
+    run(`${RIG}verse: { w.dim(1) }\nchorus: { w.dim(0.5) }\ncue(verse, chorus, '<verse chorus>')`);
+    run(`${RIG}w.dim(1)`);
+    expect(core.getCues()).toEqual([]);
+    expect(core.isCueDrivenByPattern()).toBe(false);
+  });
+});

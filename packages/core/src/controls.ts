@@ -68,6 +68,23 @@ export function clearControls(): void {
   _unnamed = 0;
 }
 
+/**
+ * Keep the declarations of the scene that is playing, and return what puts
+ * them back. A run that throws leaves that scene on the rig with its handles
+ * still in the editor, and a handle needs its entry for its limits and for
+ * the key its position is stored under.
+ */
+export function holdControls(): () => void {
+  const entries = _entries;
+  const unnamed = _unnamed;
+  const pickers = _pickers;
+  return () => {
+    _entries = entries;
+    _unnamed = unnamed;
+    _pickers = pickers;
+  };
+}
+
 /** The controls the current scene declared, in the order it declared them. */
 export function getControls(): readonly ControlEntry[] {
   return _entries;

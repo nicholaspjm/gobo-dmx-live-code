@@ -104,6 +104,15 @@ export function clearPatternVizRegistry(): void {
   _registry.length = 0;
 }
 
+/** Keep the pictures of the scene that is playing, for a run that fails. */
+export function holdPatternViz(): () => void {
+  const held = [..._registry];
+  return () => {
+    _registry.length = 0;
+    _registry.push(...held);
+  };
+}
+
 /** UI-side: read in top-to-bottom order to match source scan order. */
 export function getPatternVizEntries(): readonly PatternVizEntry[] {
   return _registry;
