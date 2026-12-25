@@ -4,6 +4,109 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Nine short scenes that teach one idea each**, on the docs panel's examples
+  tab: rhythm, colours in time, fades, a chase, a pixel strip, a pixel grid,
+  moving heads, looks, and a scene that needs no lights. Every commented line
+  in them can be swapped in and changes the light.
+- **A set that plays itself.** `gobolive.cc/#example=light-show` runs four looks
+  on pars, heads and a strip, changing every eight bars.
+- **Add to scene.** A docs example has a button that puts it in the scene, with
+  any light it needs patched at a free address. It runs when you run it.
+- **Solo a line** with `S$:`, as in Strudel. The other lines dim in the editor
+  and the status bar says a solo is on.
+- **`register()` takes arguments**, and a list of names.
+- **More of Strudel's vocabulary**: `stepcat`, `timeCat`, `squeeze`, `randL`,
+  `binary`, `zip`, `morph`, `setCps`, `setCpm`, `setbpm`, and `off`, `echo`,
+  `mask`, `when`, `zoom`, `within` and others as changes inside `.every()`.
+- **Every group setter a member has**: `rig.strobe('1 0')`, `rig.zoom(0.5)` and
+  `rig.solo()`.
+- **`.temp()` takes a pattern**: `wash.temp('<2700 6500>')`.
+- **16-bit pan and tilt.** `.pan()` and `.tilt()` drive the fine channels of a
+  head that has them. A fine channel the scene sets itself is left alone.
+- **Four library fixtures**: a 4-channel dimmer pack, a 6-channel RGBWA+UV par,
+  an 8-pixel RGB bar and a fogger.
+- **The connector reports its own problems** on the status bar, the outputs
+  panel and the log: a refused send, a bad setting, two universes on one sACN
+  number, or a node on a network this computer is not on.
+- **First visit.** A few lines where the lights go say what gobo is and which
+  key to press. They are gone after the first run.
+- **About and privacy** sections in the docs, with the version, the licence, the
+  source of this version and the notices for every package gobo ships.
+- **Links to the docs**: `#docs=fixtures` opens a tab, `#docs=fadeOut` looks up
+  a word.
+- **A button per universe** on the level strip.
+- **The desktop app can use `usb()`** and choose the port.
+- The computer is asked to stay awake while a scene runs.
+
+### Changed
+
+- **Changing the output moves the show.** The old output goes dark and is let
+  go. It used to hold its last look. A run that names no output keeps the one it
+  has.
+- **Stop sends a blackout on every press**, and one pressed while the connection
+  is down is sent when it returns.
+- **Stopping the connector, or quitting the desktop app, darkens the rig first.**
+  Closing a tab darkens what that tab was lighting, even with another open.
+- **The live outline follows many more patterns**: those inside `stack()`,
+  `cat()`, `.mul()`, `.range()`, `.pick([…])` and `.fill()`, and in backticks. A
+  pattern the editor cannot place has no outline.
+- **The tempo takes decimals**, and halve and double no longer round. A missed
+  tap counts as two beats.
+- **A group level reaches lights with no dimmer**, and takes white, amber and uv
+  down with the colour. A scene that set white on such a par by hand will see
+  the level apply to it too.
+- **The language tour** gives waveforms, fades and looks a light each, so
+  swapping a line in is visible. An untouched copy of an older bundled scene
+  counts as your own work after this update, so gobo asks before replacing it.
+- The browser's confirm boxes are a dialog in the page. The old ones froze the
+  lights while they were open.
+- Muted text and errors in the default theme have more contrast.
+- Running the connector or building gobo from source needs Node 22.12 or later.
+
+### Fixed
+
+- **USB: unplugging the interface shows at once, and plugging it back in carries
+  on** with no click. Disconnecting from the panel sends a dark frame first.
+- **The send rate is the one you picked.** 44 Hz used to average about 31.
+- **The show stays on the beat after a stall** of up to three seconds.
+- **A slow receiver gets the newest frame.** It used to work through a queue, and
+  a blackout waited at the end of it.
+- **A run that fails leaves the playing scene whole**: sliders, colour wheels and
+  look buttons went dead with it before.
+- **Editing while a scene runs no longer breaks a look or block run.** Looks keep
+  the edits that have not been run yet, and an error points at the right line.
+- **A refresh keeps what you typed since the last run**, an old tab no longer
+  writes over newer work from another, and a browser that will not store the
+  scene says so.
+- **Share links made on this machine point at gobolive.cc.**
+- **Holding the stop key counts as one press.** In freeze mode the repeats
+  blacked the rig out.
+- **A pattern that fails while it plays is reported** against its channel. It
+  used to go dark in silence.
+- **Clearer errors**: a mistake in a pattern's text is one sentence, a name
+  declared twice says which line, and a mistyped method suggests ones the light
+  has.
+- **`.chase().down()` and `.pixelGrid().repeat()` no longer warn** that a channel
+  was set twice, and neither do `.solo()` and `.off()` after a look.
+- **`bar.pixels.solo()` keeps the bar lit.** It blacked out the whole rig.
+- **CMY heads mix colours the right way round.**
+- A wheel slot at DMX value 1 is sent as 1, not 255.
+- A fixture whose channels overlap is refused, naming both.
+- An amber, white or uv channel is no longer taken for the master dimmer.
+- The sim draws amber, uv, warm, cold and CMY lights in their own colour.
+- Sliders, swatches and meters stay with their line as you type.
+- Formatting keeps what you type while it works.
+- Search results in the docs for scenes and panels can be clicked.
+- **The docs examples do what they say.** Several left a light simply on, one
+  failed, and the TouchDesigner recipe for `td()` named an operator that cannot
+  accept a connection. It uses the Web Server DAT now.
+- The README no longer describes saving and opening files, which gobo does not
+  have.
+
 ## [0.7.5] - 2026-09-27
 
 ### Added
