@@ -39,10 +39,13 @@ Channel `type` is one of `intensity`, `color`, `position`, `strobe`,
 `control`, `generic`, `strip`. The built-in ids (`dim`, `rgb`, `rgbw`,
 `rgba`, `dim-rgb`, `dim-rgbw`, `moving-head-basic`, `moving-head-spot`,
 `strobe`) can't be reused; the validator will reject a PR that tries.
-Their pre-0.2 `generic-*` spellings still resolve as aliases, so don't
-claim one of those either: the validator doesn't currently catch it, but
-a fixture named `generic-rgbw` would shadow the alias. Pick a
-manufacturer-and-model id.
+Their pre-0.2 `generic-*` spellings (and `strobe-basic`) still resolve to the
+built-ins, so the validator rejects those too. Pick a manufacturer-and-model
+id.
+
+Two channels cannot share an offset. A strip covers every channel of every
+pixel, so an 8-pixel `rgbw` strip at offset 2 runs to offset 33 and the next
+channel goes at 34 or later.
 
 ## Exporting from the app
 
