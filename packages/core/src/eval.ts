@@ -1478,10 +1478,12 @@ export function methodHint(
     return `${message}. ${name} is used above the line that makes it: move this line below ${where}, since a scene runs top to bottom.`;
   }
 
-  // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
-  // the engine's message quotes that rewrite. The scene said '…'.method().
+  // A hint with the scene's own name for the light, or `par` for an expression.
   const light = (hint: string, name: string): string =>
     hint.replaceAll('LIGHT', /^[\w$]+$/.test(name) ? name : 'par');
+
+  // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
+  // the engine's message quotes that rewrite. The scene said '…'.method().
   const onPattern = /^(?:m|mini)\(\.\.\.\)\.(\w+) is not a function$/.exec(message);
   if (onPattern) {
     const name = onPattern[1];

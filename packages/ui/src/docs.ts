@@ -1317,7 +1317,7 @@ export const DOCS: DocSection[] = [
         signature: 'spot.solo()',
         description:
           'Darkens every other light this scene patched and leaves this one as it is, like the solo button on a desk, for checking one light without unpicking the look around it. The others are darkened, not forgotten, so running the scene again brings the whole look back. It only knows the lights this run patched, because each run re-patches what it uses.',
-        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\n// ctrl+enter again puts the look back',
+        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\nrig.solo()             // just the lights in this group\n// ctrl+enter again puts the look back',
       },
       {
         name: '.color on a strip',
