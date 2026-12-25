@@ -292,6 +292,12 @@ describe('methodsAfter offers what the light actually has', () => {
     expect(opts.filter((o) => o.label === 'red')).toHaveLength(1);
   });
 
+  it('offers a group the channels its members have', () => {
+    const doc = "const spot = fixture(1, 'moving-head-spot')\nconst rig = group(spot)";
+    const labels = methodsAfter(doc, 'rig', '').map((o) => o.label);
+    for (const verb of ['zoom', 'gobo', 'strobe', 'solo']) expect(labels, verb).toContain(verb);
+  });
+
   it('leaves a non-light receiver on the shared pool', () => {
     const opts = methodsAfter('const p = sine()', 'p', '');
     expect(opts.some((o) => o.label === 'slow')).toBe(true);

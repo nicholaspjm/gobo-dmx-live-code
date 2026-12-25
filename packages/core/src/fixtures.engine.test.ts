@@ -122,3 +122,45 @@ describe('pan and tilt on a head with fine channels', () => {
     expect(core.getQueryFailures().map((f) => f.channel)).toEqual([1]);
   });
 });
+
+describe("a group's setters for the channels its members have", () => {
+  const RIG = "const spot = fixture(1, 'moving-head-spot')\nconst par = fixture(13, 'rgba')\nconst rig = group(spot, par)\n";
+
+  it('reaches every member that has the channel and skips the rest', () => {
+    run(`${RIG}rig.strobe('1 0')\nrig.zoom(0.5)\nrig.amber(1)`);
+    expect(read(7, 8, 0.1)).toEqual([255, 128]);
+    expect(read(7, 7, 0.6)).toEqual([0]);
+    expect(read(13, 16)).toEqual([0, 0, 0, 255]);
+  });
+
+  it('takes a slot name where the channel has slots', () => {
+    core.defineFixture('wheel-head', {
+      name: 'Wheel head', manufacturer: 'Test', type: 'moving-head', channelCount: 2,
+      channels: [
+        { offset: 0, name: 'dim', type: 'intensity' },
+        { offset: 1, name: 'gobo', type: 'control', slots: [{ name: 'open', value: 0 }, { name: 'dots', value: 40 }] },
+      ],
+    });
+    run("const r = group(fixture(1, 'wheel-head'), fixture(3, 'wheel-head'))\nr.gobo('dots')");
+    expect([read(2, 2)[0], read(4, 4)[0]]).toEqual([40, 40]);
+  });
+
+  it('never gives a group method away to a channel of the same name', () => {
+    define('odd-names', 'size:control color:control each:control');
+    run("const r = group(fixture(1, 'odd-names'))\nr.set('size', r.size / 2)");
+    expect(read(1, 3)).toEqual([128, 0, 0]);
+  });
+
+  it('solo() keeps every member, a bar passed as its pixels included', () => {
+    core.defineFixture('solo-px', {
+      name: 'Bar', manufacturer: 'Test', type: 'generic', channelCount: 4,
+      channels: [
+        { offset: 0, name: 'dim', type: 'intensity' },
+        { offset: 1, name: 'pixels', type: 'strip', pixelCount: 1 },
+      ],
+    });
+    run("const a = fixture(1, 'rgb')\nconst b = fixture(4, 'rgb')\nconst bar = fixture(7, 'solo-px')\n"
+      + 'for (const l of [a, b, bar]) l.full()\ngroup(group(a), bar.pixels).solo()');
+    expect(read(1, 10)).toEqual([255, 255, 255, 0, 0, 0, 255, 255, 255, 255]);
+  });
+});

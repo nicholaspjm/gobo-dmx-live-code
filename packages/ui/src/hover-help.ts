@@ -21,6 +21,7 @@ import { findHelp, type HelpEntry } from './help-data.js';
 import {
   describeLight,
   findLight,
+  findLights,
   formatChannelMap,
   type LightInfo,
 } from './declared-lights.js';
@@ -172,9 +173,10 @@ export const goboHoverHelp = hoverTooltip(
 
     // A declared name wins over the API index: someone who writes
     // `const strip = …` means their strip, not the constructor.
-    const decl = findLight(view.state.doc.toString(), hit.word);
+    const doc = view.state.doc.toString();
+    const decl = findLight(doc, hit.word);
     if (decl) {
-      const info = describeLight(decl);
+      const info = describeLight(decl, findLights(doc));
       return {
         pos: hit.from,
         end: hit.to,

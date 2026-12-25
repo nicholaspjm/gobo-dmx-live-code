@@ -162,6 +162,23 @@ describe('describeLight', () => {
     expect(only('const rig = group(a)').summary).toContain('1 member under');
   });
 
+  it("lists the channels a group's members have", () => {
+    const doc = [
+      "const spot = fixture(1, 'moving-head-spot')",
+      "const pars = group(fixture(13, 'rgba'))",
+      'const rig = group(spot, pars)',
+    ].join('\n');
+    const lights = findLights(doc);
+    const { commands } = describeLight(lights.find((d) => d.name === 'rig')!, lights);
+    expect(commands).toEqual(expect.arrayContaining(['zoom(v)', 'strobe(v)', 'amber(v)', 'solo()']));
+    expect(commands.filter((c) => c === 'pan(v)')).toHaveLength(1);
+  });
+
+  it('survives a group that names itself', () => {
+    const lights = findLights('const rig = group(rig)');
+    expect(describeLight(lights[0], lights).commands).toContain('dim(v)');
+  });
+
   it('falls back to a plain description when the count is an expression', () => {
     expect(only('const s = rgbStrip(start, count)').summary).toBe('An RGB strip.');
   });

@@ -690,8 +690,12 @@ function registerPatchedLight(token: object, off: () => void): void {
   _patchedLights.push({ token, off });
 }
 
+/** The fixture a built-in strip belongs to, so soloing the pixels, or a group
+ *  that holds them, finds the light that was patched. */
+const _stripOwner = new WeakMap<object, object>();
+
 /**
- * Darken every patched light except this one.
+ * Darken every patched light except these.
  *
  * A scene builds a look, then one line isolates a single light without
  * unpicking the rest of it. The others are only darkened, so running the scene
@@ -700,9 +704,10 @@ function registerPatchedLight(token: object, off: () => void): void {
  * Only lights patched in this run are known, which is the same window
  * everything else here works in: a run re-patches what it uses.
  */
-function soloExcept(token: object): void {
+function soloExcept(...lights: readonly object[]): void {
+  const keep = new Set(lights.map((l) => _stripOwner.get(l) ?? l));
   for (const light of _patchedLights) {
-    if (light.token === token) continue;
+    if (keep.has(light.token)) continue;
     withoutOverwriteNotice(() => { light.off(); });
   }
 }
@@ -1910,9 +1915,7 @@ export function fixture(
             ? monoStrip(stripStart, pixelCount, universe, stripOpts)
             : rgbStrip(stripStart, pixelCount, universe, stripOpts);
       // The pixels are part of this light, so soloing them soloes the light.
-      // The strip is not registered as a light of its own, so its own solo()
-      // would darken this fixture along with the rest of the rig.
-      (inst[ch.name] as { solo(): void }).solo = () => { inst.solo(); };
+      _stripOwner.set(inst[ch.name] as object, inst);
     } else {
       // A channel must not take a generic method's name away from it. A def
       // with a channel called `color`, which is what the docs recommend for a
@@ -3701,6 +3704,8 @@ export interface GroupInstance {
   pan(...v: [PatternOrValue?]): void;
   /** Tilt every head that has it. */
   tilt(...v: [PatternOrValue?]): void;
+  // Every other channel a member has is a setter here too, attached when the
+  // group is built: rig.strobe(v), rig.zoom(v), rig.amber(v).
 
   /**
    * Set r/g/b (and optionally w) across the group, skipping roles a given
@@ -3724,6 +3729,9 @@ export interface GroupInstance {
    */
   temp(kelvin: number): void;
 
+  /** Darken every light this scene patched that is not in the group. */
+  solo(): void;
+
   /** Zero every light-emitting role across the group. */
   off(): void;
   /** Drive every light-emitting role across the group to full. */
@@ -3744,15 +3752,30 @@ export interface GroupInstance {
   each(fn: EachArg<PatternOrValue | PatternOrValue[]>, spread?: number): void;
 }
 
+/** Method and property names on every group. A channel that shares one is
+ *  reached through .set(name, v), as on a fixture. */
+const GROUP_METHODS = new Set([
+  'set', 'color', 'mono', 'temp', 'each', 'full', 'off', 'solo', 'size', 'members',
+]);
+
 /**
- * What can be called on a group. Fixed, unlike a fixture's: a group answers to
- * roles rather than channels, and skips members that do not have the one asked
- * for.
+ * What can be called on a group: the roles every group answers to, and a setter
+ * for each other channel its members have. Members that do not have the one
+ * asked for are skipped.
+ *
+ * @param members  the definitions of the fixtures in it, where they are known
  */
-export function groupCommands(): string[] {
+export function groupCommands(members: readonly FixtureDef[] = []): string[] {
+  const roles = ['red(v)', 'green(v)', 'blue(v)', 'white(v)', 'dim(v)', 'pan(v)', 'tilt(v)'];
+  for (const def of members) {
+    for (const c of def.channels) {
+      if (c.type === 'strip' || GROUP_METHODS.has(c.name)) continue;
+      if (!roles.includes(`${c.name}(v)`)) roles.push(`${c.name}(v)`);
+    }
+  }
   return [
-    'red(v)', 'green(v)', 'blue(v)', 'white(v)', 'dim(v)', 'pan(v)', 'tilt(v)',
-    'color(r,g,b)', 'mono(v)', 'temp(k)', 'set(role, v)', 'each(pattern)', 'full()', 'off()', 'size',
+    ...roles,
+    'color(r,g,b)', 'mono(v)', 'temp(k)', 'set(role, v)', 'each(pattern)', 'full()', 'off()', 'solo()', 'size',
   ];
 }
 
@@ -3931,11 +3954,13 @@ export function group(...members: GroupMember[]): GroupInstance {
   }
 
   const cells: GroupCell[] = [];
+  const lights: object[] = [];
   const collect = (m: GroupMember, path: string): void => {
     if (isGroup(m)) {
       for (const inner of m.members) collect(inner, path);
       return;
     }
+    lights.push(m);
     if (isStrip(m)) {
       const stride = m.channelCount / m.pixelCount;
       for (let i = 0; i < m.pixelCount; i++) {
@@ -4078,6 +4103,10 @@ export function group(...members: GroupMember[]): GroupInstance {
       for (const cell of cells) cell.all(1);
     },
 
+    solo() {
+      soloExcept(...lights);
+    },
+
     each(arg, spread) {
       const fn = eachFunction(arg, spread);
       const count = cells.length;
@@ -4098,6 +4127,16 @@ export function group(...members: GroupMember[]): GroupInstance {
       }
     },
   };
+
+  // A setter for every other channel a member has, so rig.strobe('1 0') works
+  // where head.strobe('1 0') does. A name the group already uses keeps its
+  // meaning there: a channel called `size` or `color` stays behind .set().
+  const setters = inst as unknown as Record<string, unknown>;
+  for (const cell of cells) {
+    for (const role of cell.roles) {
+      if (!(role in inst)) setters[role] = roleSetter(role);
+    }
+  }
 
   return inst;
 }
