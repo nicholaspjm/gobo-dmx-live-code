@@ -49,6 +49,8 @@ function check(ok, what) {
   console.log(`  ok  ${what}`);
 }
 
+let onTimeout = async () => '';
+
 /** Wait until `test` returns something truthy, and return it. */
 async function until(test, what, ms = 10_000) {
   const end = Date.now() + ms;
@@ -57,7 +59,7 @@ async function until(test, what, ms = 10_000) {
     if (got) return got;
     await sleep(50);
   }
-  throw new Error(`timed out waiting for ${what}`);
+  throw new Error([`timed out waiting for ${what}`, await onTimeout()].filter(Boolean).join('; '));
 }
 
 // ─── The light at the far end ────────────────────────────────────────────────
@@ -165,6 +167,8 @@ async function throughEditor() {
   });
   const evaluate = async (expression) =>
     (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
+  // What the status bar says is usually why nothing arrived.
+  onTimeout = async () => `the status bar says "${await status()}"`;
   const status = () => evaluate("document.getElementById('eval-status')?.textContent ?? ''");
   const press = async (key, code, keyCode, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) {

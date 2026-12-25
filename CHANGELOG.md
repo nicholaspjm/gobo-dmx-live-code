@@ -155,6 +155,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 - **USB: unplugging the interface shows at once, and plugging it back in carries
   on** with no click. Disconnecting from the panel sends a dark frame first.
+- **Ctrl+enter pressed while gobo is still loading runs the scene** once it has.
+  The press used to be refused, which a slow computer made easy to meet.
 - **The send rate is the one you picked.** 44 Hz used to average about 31.
 - **The show stays on the beat after a stall** of up to three seconds.
 - **A slow receiver gets the newest frame.** It used to work through a queue, and

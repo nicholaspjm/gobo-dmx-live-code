@@ -250,6 +250,11 @@ const connectorBannerMoreEl = document.getElementById('connector-banner-more') a
  *  whether something newer has happened. */
 let _runTurn = 0;
 
+/** The pattern engine, loading. It never rejects: a failure is what
+ *  isStrudelReady() and the status bar say. */
+let _engine: Promise<void> = Promise.resolve();
+let _engineSettled = false;
+
 /** My rig as it was at the last run that worked. */
 let _rigInUse: string | undefined;
 
@@ -257,6 +262,16 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   // A cue press or a block run does not wait for the formatter, and must not
   // cancel a whole-file run that is.
   const turn = opts.format === false ? _runTurn : ++_runTurn;
+  // Pressed before the pattern engine has loaded, which on a slow machine is
+  // easy to do: the run waits for it rather than being refused.
+  if (opts.format !== false && !_engineSettled) {
+    setStatus('', 'loading · the scene runs in a moment');
+    await _engine;
+    if (turn !== _runTurn) return false;
+    // Only the scene that was there when the key was pressed. One that came in
+    // a link meanwhile is for reading first.
+    if (editorView.state.doc.toString() !== code) return false;
+  }
   // Format-on-run: if the setting is on, reformat the buffer before
   // evaluation. A failure (a syntax error mid-edit, say) falls through to
   // eval, which surfaces a clearer message than prettier's parse trace.
@@ -3002,7 +3017,7 @@ window.addEventListener('hashchange', () => {
   void handleArrival(false);
 });
 
-initStrudel().then(() => {
+_engine = initStrudel().finally(() => { _engineSettled = true; }).then(() => {
   // No pattern engine means no waveforms, and evalCode() refuses every run
   // rather than resolving scenes to something else. Say so in the status bar
   // and leave it there.

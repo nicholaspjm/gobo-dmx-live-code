@@ -1,0 +1,3 @@
+# The same line endings on every system. The docs, the bundled scenes and the
+# tests read these files as text.
+* text=auto eol=lf
