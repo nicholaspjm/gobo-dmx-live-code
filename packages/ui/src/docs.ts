@@ -452,14 +452,14 @@ export const DOCS: DocSection[] = [
         name: '$: and labels → looks',
         signature: 'verse: { … }  ·  cue(verse, chorus)  ·  _verse:',
         description:
-          "A named block is a look, like a cue on a desk, and cue() switches between them with the chips, alt+1…9, a MIDI program change, or a pattern of names. An underscore mutes a block or a line, as in strudel. $: on a line runs it.",
+          "A named block is a look, like a cue on a desk, and cue() switches between them with the chips, alt+1…9, a MIDI program change, or a pattern of names. An underscore mutes a block or a line, as in Strudel, inside a look too. $: on a line runs it, and S$: solos it: the other labelled lines wait while it is there.",
         example: "verse: {\n  wash.color(blue)\n}\nchorus: {\n  wash.color(red)\n}\ncue(verse, chorus)",
       },
       {
         name: 'shared syntax',
         signature: 'sine.slow(4)  ·  .every(4, fast(2))  ·  setcpm(30)',
         description:
-          "Signals work bare or called. Changes are curried values, as in strudel. Tempo: one cycle is one bar of four beats, so setcpm(30) is 120 BPM, and setBPM(120) says the same in a lighting desk's words. hush() takes everything dark. Ctrl+Enter or Alt+Enter runs, Ctrl+. or Alt+. stops.",
+          "Signals work bare or called. Changes are curried values, as in Strudel: .every(2, off(0.25, mul(0.5))). A pattern can be given a name and chained later: const kick = '1 - - -', then kick.fast(2). Tempo: one cycle is one bar of four beats, so setcpm(30) is 120 BPM, and setBPM(120) says the same in a lighting desk's words. hush() takes everything dark. Ctrl+Enter or Alt+Enter runs, Ctrl+. or Alt+. stops.",
         example: "wash.dim(sine.slow(4))\nwash.dim('1 - 1 -'.every(4, fast(2)))",
       },
       {
@@ -670,7 +670,7 @@ export const DOCS: DocSection[] = [
         name: 'unselected looks',
         signature: 'switching, not layering',
         description:
-          "Every look is run, and each channel any of them drives gets one value that resolves whichever look the selector names. A channel a look does not touch reads zero while that look is up, the same rule as running the file again with a different look called. Two looks that both want a control need one name each, because with a selector both are run.",
+          "Every look is run, and each channel any of them drives gets one value that resolves whichever look the selector names. A channel one look drives reads zero while a look that does not touch it is up, even if a line above the looks set it. A channel no look drives keeps what that line gave it. Two looks that both want a control need one name each, because with a selector both are run.",
       },
       {
         name: 'picking a look',

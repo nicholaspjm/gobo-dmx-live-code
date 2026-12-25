@@ -138,6 +138,23 @@ export function restoreCue(name: string | null): void {
   _selected = name;
 }
 
+/**
+ * Forget the looks on offer at the start of a run, and return what puts them
+ * back. A scene with no cue() offers none, and a run that throws leaves the
+ * scene before it playing, whose looks are the ones the buttons still show.
+ * The selection is kept either way.
+ */
+export function beginCues(): () => void {
+  const names = _names;
+  const driven = _driven;
+  _names = [];
+  _driven = false;
+  return () => {
+    _names = names;
+    _driven = driven;
+  };
+}
+
 /** Forget everything. Tests, and nothing else. */
 export function resetCues(): void {
   _names = [];

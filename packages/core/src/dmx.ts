@@ -413,9 +413,13 @@ export function patchAt(universe: number, channel: number): { label: string; sta
  * how anything can tell what a run drove without hooking every path
  * that writes: a strip's pixels, a group's members and a plain `ch()` all end
  * up here, and only here.
+ *
+ * While a look is being captured, what the scene set around the looks counts
+ * too, since that is what the look would find if it were pressed.
  */
 export function isChannelDriven(universe: number, channel: number): boolean {
-  return (_capture ?? _staging ?? _defs).has(key(universe, channel));
+  const k = key(universe, channel);
+  return (_capture?.has(k) ?? false) || (_staging ?? _defs).has(k);
 }
 
 /** Alias for ch(): set a dimmer channel. Omit the value for full. */
@@ -613,21 +617,37 @@ function resetQueryFailures(): void {
 }
 
 /**
- * A word in a pattern where a level belongs: mini('1 x 1'), or a colour name
- * in a pattern handed to a dimmer. Strudel keeps it as a string, which is no
- * level, so that step is dark. It is reported the way a throwing pattern is,
+ * A step that carries no level where a level belongs: a word, mini('1 x 1'), a
+ * colour from .palette() handed to a dimmer, or the list Strudel makes of
+ * '1:0.5'. That step is dark. It is reported the way a throwing pattern is,
  * once per channel, on the status bar.
  *
  * The existing entry is checked first so the message, and the Error, are made
- * once rather than on every tick the word comes round.
+ * once rather than on every tick the step comes round.
  */
-function recordWordHap(def: ChannelDef, word: string): void {
+function recordNoLevel(def: ChannelDef, raw: unknown): void {
   const existing = _queryFailures.get(key(def.universe, def.channel));
   if (existing !== undefined) {
     existing.ticks++;
     return;
   }
-  const shown = word.length > 24 ? `${word.slice(0, 24)}…` : word;
+  // A fade or a place wraps the value it was given.
+  const v = raw !== null && typeof raw === 'object' && 'value' in raw ? (raw as { value: unknown }).value : raw;
+  if (Array.isArray(v)) {
+    const shown = v.map(String).join(':');
+    recordQueryFailure(def, new Error(
+      `${shown} in a pattern is a list, not a level, so that step is dark. Write one number from 0 to 1 for each step.`,
+    ));
+    return;
+  }
+  if (typeof v === 'object' && v !== null && 'r' in v && 'g' in v && 'b' in v) {
+    recordQueryFailure(def, new Error(
+      'a colour in a pattern is not a level, so that step is dark. A pattern of colours goes to .color(), and a level is a number from 0 to 1.',
+    ));
+    return;
+  }
+  if (typeof v !== 'string') return;
+  const shown = v.length > 24 ? `${v.slice(0, 24)}…` : v;
   recordQueryFailure(def, new Error(
     `"${shown}" in a pattern is not a level, so that step is dark. A level is a number from 0 to 1, `
     + 'a rest is - or ~, and a colour name goes to .color().',
@@ -968,7 +988,7 @@ export function tick(rawCyclePos: number): void {
           for (let i = 0; i < haps.length; i++) {
             const raw = haps[i].value;
             const v = levelOf(raw);
-            if (typeof raw === 'string') recordWordHap(def, raw);
+            if (v === null) recordNoLevel(def, raw);
             if (v !== null && v > floatVal) floatVal = v;
             // Only a hap that is lighting something. Outlining tokens that sit
             // at zero would light the whole string up at once.

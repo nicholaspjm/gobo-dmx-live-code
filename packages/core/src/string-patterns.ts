@@ -27,7 +27,55 @@ export function stringPattern(source: string, what: string): PatternLike | null 
   try {
     return _parse(source);
   } catch (err) {
+    if (err instanceof PatternTextError) throw new Error(`${what}: ${err.message}`, { cause: err });
     const reason = err instanceof Error ? err.message.split('\n')[0] : String(err);
     throw new Error(`${what}: "${source}" is not a pattern: ${reason}`);
   }
+}
+
+/** Text that is not mini-notation, said in terms of the text. */
+class PatternTextError extends Error {}
+
+/**
+ * The parser's error in words about the pattern.
+ *
+ * Its own message lists every token it would have taken, thirty or so, and
+ * ends with the one that matters, where a one-line status bar has already
+ * clipped it. It also counts lines inside the string, beside the scene line the
+ * run puts in front. The original stays on as the cause.
+ */
+function patternTextError(source: string, err: unknown): unknown {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (!raw.includes('parse error')) return err;
+  const flat = source.replace(/\s+/g, ' ').trim();
+  const shown = `the pattern '${flat.length > 40 ? `${flat.slice(0, 40)}…` : flat}'`;
+  const say = (what: string): Error => new PatternTextError(what, { cause: err });
+  if (flat === '') return say("a pattern needs at least one step, and this one is empty: '1 - 1 -' has four, and - is a rest");
+
+  const open: string[] = [];
+  const pairs: Record<string, string> = { ']': '[', '>': '<', ')': '(', '}': '{' };
+  for (const c of source) {
+    if ('[<({'.includes(c)) open.push(c);
+    else if (c in pairs) {
+      const last = open.pop();
+      if (last === undefined) return say(`${shown} has a ${c} with no ${pairs[c]} before it`);
+      if (last !== pairs[c]) return say(`${shown} has a ${last} that is never closed`);
+    }
+  }
+  if (open.length > 0) return say(`${shown} has a ${open[open.length - 1]} that is never closed`);
+  const found = /but "((?:[^"\\]|\\.)*)" found/.exec(raw)?.[1].replace(/\\(.)/g, '$1');
+  // The parser is given the text in quotes, so a quote is the end of it.
+  if (found === undefined || found === '"') return say(`${shown} stops short: something belongs after its last character`);
+  return say(`${shown} has a ${found} where a step, a rest (-) or a bracket belongs`);
+}
+
+/** A parser whose errors read as above. */
+export function withPatternErrors<T>(parse: (source: string, ...rest: unknown[]) => T): (source: string, ...rest: unknown[]) => T {
+  return (source, ...rest) => {
+    try {
+      return parse(source, ...rest);
+    } catch (err) {
+      throw typeof source === 'string' ? patternTextError(source, err) : err;
+    }
+  };
 }

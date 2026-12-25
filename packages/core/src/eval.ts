@@ -47,8 +47,11 @@ import {
 import { COLORS, colorFromToken, mix, toColorValue, type Color } from './colors.js';
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
-import { danglingPatternLines, quotedReceivers, rewriteLooks } from './looks.js';
-import { setStringPatternParser, stringPattern } from './string-patterns.js';
+import {
+  danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, quotedReceivers, rewriteLooks, unrunLooks,
+  type LookRewrite,
+} from './looks.js';
+import { setStringPatternParser, stringPattern, withPatternErrors } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -73,13 +76,14 @@ import { isUsbConnected, isUsbDmxSupported, setUsbUniverse } from './usb-dmx.js'
 import { midiCC } from './midi-in.js';
 import {
   clearPatternVizRegistry,
+  holdPatternViz,
   registerPatternViz,
   PATTERN_VIZ_METHOD_NAMES,
   patternVizKindOf,
 } from './pattern-viz.js';
-import { registerCues, getSelectedCue } from './cues.js';
+import { beginCues, registerCues, getSelectedCue } from './cues.js';
 import { screen, clearScreens } from './screen.js';
-import { slider, pick, clearControls, clearPickers, setLiveSource } from './controls.js';
+import { slider, pick, clearControls, clearPickers, holdControls, setLiveSource } from './controls.js';
 
 // Strudel functions, loaded once via initStrudel()
 const _strudelCtx: Record<string, unknown> = {};
@@ -226,6 +230,22 @@ function applyAllChanges(): void {
   if (_allChanges.length === 0) return;
   const changes = _allChanges;
   mapLightChannels((value) => changes.reduce<unknown>((acc, change) => change(asStrudelPattern(acc)), value) as PatternOrValue);
+}
+
+/**
+ * Let an error inside a pattern reach the tick.
+ *
+ * Strudel's queryArc() catches whatever the pattern throws, logs it and
+ * answers with no steps, so the light goes dark and nothing says which one or
+ * why. The tick has a guard of its own that reports the channel, and every
+ * other reader here has one too, so the error is passed on to them.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function installThrowingQuery(proto: any, State: any, TimeSpan: any): void {
+  if (typeof State !== 'function' || typeof TimeSpan !== 'function') return;
+  proto.queryArc = function (this: { query(state: unknown): unknown[] }, begin: number, end: number, controls = {}) {
+    return this.query(new State(new TimeSpan(begin, end), controls));
+  };
 }
 
 /** Strudel's Pattern and Hap, kept once the engine loads, for asStrudelPattern(). */
@@ -399,9 +419,9 @@ export async function initStrudel(): Promise<void> {
       'fast', 'slow', 'early', 'late', 'rev', 'palindrome', 'iter', 'ply', 'linger',
       'degradeBy', 'segment', 'mul', 'add', 'sub', 'brak', 'press', 'fastGap', 'hurry', 'range',
       // The rest of Strudel's curried changes, so .every(2, struct('x ~'))
-      // and .sometimes(chunk(4, rev)) read as they do there. Left out: names a
-      // scene is likely to give a look or a light (off, when, layer, mask,
-      // echo), since a binding would clash with its declaration.
+      // and .sometimes(chunk(4, rev)) read as they do there. Names a scene is
+      // likely to give a look or a light (off, when, layer, mask, echo) are in
+      // OPTIONAL_CHANGES, where a scene can still declare them.
       'every', 'sometimes', 'often', 'rarely', 'almostNever', 'almostAlways', 'someCycles',
       'sometimesBy', 'someCyclesBy', 'struct', 'swingBy', 'swing', 'euclid', 'euclidRot',
       'euclidLegato', 'superimpose', 'chunk', 'inside', 'outside', 'firstOf', 'lastOf', 'stut',
@@ -434,6 +454,23 @@ export async function initStrudel(): Promise<void> {
       }
     }
 
+    const exportOf = (name: string): unknown => {
+      try {
+        return (core as Record<string, unknown>)[name];
+      } catch {
+        return undefined;
+      }
+    };
+    for (const name of OPTIONAL_CHANGES) {
+      const exported = exportOf(name);
+      _optionalCtx[name] = typeof exported === 'function' ? exported : changeOf(name);
+    }
+    for (const name of [...OPTIONAL_VALUES, ...OPTIONAL_SIGNALS]) {
+      const exported = exportOf(name);
+      if (exported === undefined) continue;
+      _optionalCtx[name] = (OPTIONAL_SIGNALS as readonly string[]).includes(name) ? wrap(exported) : exported;
+    }
+
     // Mini-notation lives in a separate @strudel/mini package and is not
     // re-exported from core. Import it so users can write mini('1 - 1 -') as
     // Strudel's docs do. If the mini package is missing, fall back to a thin
@@ -441,12 +478,13 @@ export async function initStrudel(): Promise<void> {
     // repeats or alternation.
     try {
       const miniMod = await import('@strudel/mini');
-      _strudelCtx.mini = miniMod.mini;
+      const parseMini = withPatternErrors(miniMod.mini as (s: string) => PatternLike);
+      _strudelCtx.mini = parseMini;
       // m() is what the editor turns a quoted setter argument into, for its
       // outlines. The source rides along on the pattern, so a wheel slot whose
       // name has a space in it ('light blue') still finds its slot rather than
       // being read as two steps. See resolveSlots in fixtures.ts.
-      const rawM = (miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>;
+      const rawM = withPatternErrors((miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>);
       _strudelCtx.m = (src: string, ...rest: unknown[]) => {
         const p = rawM(src, ...rest);
         if (p && typeof p === 'object' && typeof src === 'string') p._goboSource = src;
@@ -457,25 +495,37 @@ export async function initStrudel(): Promise<void> {
       // they do in strudel. Only with the real parser; the shim below is not
       // one Strudel should hand every string to.
       try {
-        (core.setStringParser as ((p: unknown) => void) | undefined)?.(miniMod.mini);
+        (core.setStringParser as ((p: unknown) => void) | undefined)?.(parseMini);
       } catch {
         // An older Strudel without the hook: strings stay plain values there.
       }
-      // Two that read their arguments before Strudel reifies them: arrange
-      // calls .fast on each section, and polymeter counts steps, which a
-      // plain string has none of. Strings are parsed first, as they would be
-      // anywhere else.
-      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? miniMod.mini(x) : x);
+      // Some read their arguments before Strudel reifies them: arrange calls
+      // .fast on each section, polymeter and stepcat count steps, which a plain
+      // string has none of, and squeeze calls .fmap. Strings are parsed first,
+      // as they would be anywhere else.
+      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? parseMini(x) : x);
       for (const name of ['polymeter', 'pm', 'polyrhythm', 'pr'] as const) {
         const fn = _strudelCtx[name];
         if (typeof fn === 'function') {
           _strudelCtx[name] = (...args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args.map(asPattern));
         }
       }
-      const arrange = _strudelCtx.arrange;
-      if (typeof arrange === 'function') {
-        _strudelCtx.arrange = (...sections: unknown[]) => (arrange as (...a: unknown[]) => unknown)(
-          ...sections.map((s) => (Array.isArray(s) ? s.map((x, i) => (i === 0 ? x : asPattern(x))) : asPattern(s))),
+      const weighted = (s: unknown): unknown =>
+        (Array.isArray(s) ? s.map((x, i) => (i === 0 ? x : asPattern(x))) : asPattern(s));
+      for (const [ctx, name] of [
+        [_strudelCtx, 'arrange'], [_strudelCtx, 'stepcat'], [_strudelCtx, 'timeCat'],
+        [_optionalCtx, 'timecat'], [_optionalCtx, 's_cat'],
+      ] as const) {
+        const fn = ctx[name];
+        if (typeof fn === 'function') {
+          ctx[name] = (...sections: unknown[]) => (fn as (...a: unknown[]) => unknown)(...sections.map(weighted));
+        }
+      }
+      const squeeze = _strudelCtx.squeeze;
+      if (typeof squeeze === 'function') {
+        _strudelCtx.squeeze = (chooser: unknown, choices: unknown) => (squeeze as (...a: unknown[]) => unknown)(
+          asPattern(chooser),
+          Array.isArray(choices) ? choices.map(asPattern) : choices,
         );
       }
     } catch {
@@ -544,10 +594,12 @@ export async function initStrudel(): Promise<void> {
       // Per-step fades, and Strudel's envelope names reading as light. See
       // envelope.ts.
       if (proto) installFades({ Pattern: core.Pattern, Hap: core.Hap, TimeSpan: core.TimeSpan, Fraction: core.Fraction }, proto);
-      if (proto) installSoundNotes(proto);
+      if (proto) installSoundNotes(proto, Object.keys((exportOf('controls') as object | undefined) ?? {}));
       if (proto) installLog(core.Pattern, proto);
       if (proto) installPalette(proto);
       _patternKit = { Pattern: core.Pattern, Hap: core.Hap };
+      _strudelRegister = typeof core.register === 'function' ? core.register : null;
+      if (proto) installThrowingQuery(proto, core.State, core.TimeSpan);
       if (proto) installJux(proto, core.stack as (...pats: unknown[]) => unknown);
     } catch {
       // Strudel's internals changed shape, or sample failed. Audio reactives
@@ -703,6 +755,8 @@ interface SideEffectBuffer {
   config: BridgeConfig | null;
   bpm: number | null;
   direct: { host: string; port: number } | null;
+  /** From usb(): a universe, null to follow the scene, undefined when not called. */
+  usbUniverse: number | null | undefined;
 }
 
 /**
@@ -778,9 +832,24 @@ const sandboxOutputBindings: Record<string, unknown> = {
   usb: (universe?: number): void => requireUsb(universe),
   // A quoted tempo, setBPM('140'), is read as the number it spells rather than
   // dropped with the non-finite values stageBPM() filters out.
-  setBPM: (value: number | string): void =>
-    stageBPM(typeof value === 'string' && value.trim() !== '' ? Number(value) : value as number),
+  setBPM: (value: unknown): void => stageBPM(tempoOf(value, 'setBPM(124)')),
 };
+
+/**
+ * The number a tempo call was given, or an error naming the form it takes.
+ *
+ * A pattern of tempos, setcpm('<30 60>'), works in Strudel. The tempo here is
+ * the clock the whole rig runs on, so it is one number at a time.
+ */
+function tempoOf(value: unknown, example: string): number {
+  if (typeof value === 'number') return value;
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (Number.isFinite(n)) return n;
+  throw new Error(`${example.replace(/\(.*/, '()')} takes one number, as in ${example}. A pattern of tempos is not something it can follow.`);
+}
+
+const setcps = (cps: unknown): void => stageBPM(tempoOf(cps, 'setcps(0.5)') * 4 * 60);
+const setcpm = (cpm: unknown): void => stageBPM(tempoOf(cpm, 'setcpm(30)') * 4);
 
 /**
  * Direct output to a WebSocket receiver, usually TouchDesigner.
@@ -821,12 +890,12 @@ function requireUsb(universe?: number): void {
     if (!Number.isInteger(universe) || universe < 0) {
       throw new Error(`usb(${String(universe)}): a universe is a whole number from 0 up. Leave it out to send whichever universe the scene drives.`);
     }
-    setUsbUniverse(universe);
-  } else {
-    // Every run re-states the output, so clearing here is what lets a scene
-    // drop the argument again and go back to following itself.
-    setUsbUniverse(null);
   }
+  // Every run re-states the output, so null is what lets a scene drop the
+  // argument again and go back to following itself. Held with the run: with an
+  // interface connected this decides which universe is on the wire.
+  if (_activeBuffer === null) setUsbUniverse(universe ?? null);
+  else _activeBuffer.usbUniverse = universe ?? null;
   if (isUsbConnected()) return;
   if (!isUsbDmxSupported()) {
     throw new Error('usb() needs WebSerial, which Chrome and Edge have but Firefox and Safari do not.');
@@ -856,6 +925,7 @@ function applyDirect(host: string, port: number): void {
 
 /** Apply a run's buffered calls. Call after the staged defs are committed. */
 function flushSideEffects(buffer: SideEffectBuffer): void {
+  if (buffer.usbUniverse !== undefined) setUsbUniverse(buffer.usbUniverse);
   if (buffer.config !== null) sendConfig(buffer.config);
   if (buffer.bpm !== null) setBPM(buffer.bpm);
   if (buffer.direct !== null) applyDirect(buffer.direct.host, buffer.direct.port);
@@ -870,13 +940,32 @@ function flushSideEffects(buffer: SideEffectBuffer): void {
 //   register('punch', range(-4, 1))
 //   spot.white('1 - - -'.punch())
 //
+// With arguments, as Strudel writes it, the pattern comes last:
+//
+//   register('dip', (amount, pat) => pat.mul(amount))
+//   spot.white('1 0'.dip(0.5))
+//
 // Idempotent: re-registering overwrites the previous body so re-evaluating
 // a scene with edited register() bodies picks up the new code. Names persist
 // across evals (we can't tell which were "removed" without diffing the doc),
 // which matches Strudel's behaviour.
 //
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function register(name: string, fn: (pat: any) => any): (pat: any) => any {
+function register(name: string | string[], fn: (...args: any[]) => any): unknown {
+  // Strudel's own register() takes the arguments, patterned ones included, and
+  // hands back the change, so .every(2, dip(0.5)) works. A change made by
+  // another call, mul(0.5), is itself a function of the pattern alone.
+  const strudels = _strudelRegister;
+  if (strudels !== null && typeof fn === 'function' && fn.length > 1) {
+    const made = strudels(name, fn);
+    for (const n of [name].flat()) _registered.set(n, Array.isArray(name) ? (made as Record<string, unknown>)[n] : made);
+    return made;
+  }
+  if (Array.isArray(name)) {
+    for (const n of name) register(n, fn);
+    return fn;
+  }
+  if (typeof name === 'string') _registered.set(name, fn);
   if (_patternProto && typeof name === 'string' && name.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias, @typescript-eslint/no-explicit-any
     _patternProto[name] = function (this: any): any {
@@ -889,6 +978,12 @@ function register(name: string, fn: (pat: any) => any): (pat: any) => any {
   }
   return fn;
 }
+
+/** Strudel's register(), once it has loaded. */
+let _strudelRegister: ((name: string | string[], fn: unknown) => unknown) | null = null;
+
+/** The change behind each registered name, for a scene that uses it as a value. */
+const _registered = new Map<string, unknown>();
 
 export interface EvalResult {
   success: boolean;
@@ -1020,13 +1115,19 @@ function sceneLine(err: unknown, code: string): number | null {
   return line >= 1 && line <= lines ? line : null;
 }
 
+/** Dimmers this run raised because a colour implied it. Reported, never silent. */
+let _implied: string[] = [];
+/** Emitters raised because a master was driven and nothing under it was. */
+let _impliedColour: string[] = [];
+
 /** Things cue() noticed during this run, to report as warnings rather than errors. */
 let _cueNotes: string[] = [];
 
 /**
  * Strudel's controls that shape sound and have nothing to act on in a light.
  * Pasted onto a pattern they are accepted and change nothing, so a run that
- * uses one says so in its status line.
+ * uses one says so in its status line. These are the common ones; Strudel's own
+ * list of several hundred is added to them when it loads.
  */
 const SOUND_CONTROLS = [
   's', 'sound', 'n', 'note', 'bank', 'lpf', 'cutoff', 'lpq', 'resonance', 'hpf', 'hcutoff', 'hpq',
@@ -1035,13 +1136,28 @@ const SOUND_CONTROLS = [
   'postgain', 'detune',
 ] as const;
 
+/** The controls among Strudel's that a light does answer to, short names included. */
+const LIGHT_CONTROLS = new Set([
+  'gain', 'velocity', 'vel', 'pan', 'clip', 'legato', 'color', 'colour', 'adsr',
+  'attack', 'att', 'decay', 'dec', 'sustain', 'sus', 'release', 'rel',
+]);
+
+/** Every sound method there is, filled in from Strudel's own list once it loads. */
+const _soundNames = new Set<string>();
+
+/** Names in a sentence: "a", "a and b", "a, b and c". */
+function listOf(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** The sound controls this run called, for its status line. */
 let _soundNotes = new Set<string>();
 
-function installSoundNotes(proto: Record<string, unknown>): void {
-  for (const name of SOUND_CONTROLS) {
+function installSoundNotes(proto: Record<string, unknown>, controls: Iterable<string>): void {
+  for (const name of new Set([...SOUND_CONTROLS, ...controls])) {
     const own = proto[name];
-    if (typeof own !== 'function') continue;
+    if (typeof own !== 'function' || LIGHT_CONTROLS.has(name)) continue;
+    _soundNames.add(name);
     proto[name] = function (this: unknown, ...args: unknown[]) {
       _soundNotes.add(name);
       return (own as (...a: unknown[]) => unknown).apply(this, args);
@@ -1247,6 +1363,11 @@ function cueBySelector(
     beginCapture();
     try {
       (looks[name] as () => void)();
+      // Inside the capture, so each look gets the brightness it would have if
+      // its button were pressed. Worked out over the merged looks instead, one
+      // look setting a dimmer would leave it at zero in all the others.
+      _implied.push(...raiseImpliedDimmers());
+      _impliedColour.push(...raiseImpliedEmitters());
     } catch (err) {
       // The redirect must not outlive the look that threw, or every later
       // write in the run lands in a map nobody reads and the scene commits
@@ -1397,6 +1518,7 @@ const METHOD_HINTS: Record<string, string> = {
     + '.mono(v) is white on one: all three emitters at the same level.',
   scale: "a light has no notes to put in a key. .palette([amber, orange, red]) is the lighting form: the numbers in a pattern pick colours from it, as in '0 1 2'.palette(warm).",
   fade: 'there is no .fade(): .fadeIn(beats) brings each step up, .fadeOut(beats) lets it glow after it ends, and a slow swell is a pattern, as in .dim(sine.slow(4)).',
+  reverse: "a pattern runs backwards with .rev(), as in '1 0 0'.rev().",
   play: 'a scene has no .play(). Ctrl+Enter runs it and Ctrl+. stops it.',
   // Strudel names that describe music. The lighting word is offered instead
   // of an alias, so the code a scene keeps says what it does to light.
@@ -1420,6 +1542,28 @@ const MUSIC_NAMES: Record<string, string> = {
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
 };
 
+/** What a scene names for itself, for messages about a name. */
+export interface SceneNames {
+  /** Everything it declares, looks included. */
+  declared: Iterable<string>;
+  /** The names it gave to lights. */
+  lights: Iterable<string>;
+}
+
+function sceneNames(code: string, looks: readonly string[]): SceneNames {
+  const declared = [...code.matchAll(/(?<![\p{ID_Continue}$.])(?:const|let|var|function)\s+([\p{ID_Continue}$]+)/gu)].map((m) => m[1]);
+  const lights = [...code.matchAll(
+    /(?<![\p{ID_Continue}$.])(?:const|let|var)\s+([\p{ID_Continue}$]+)\s*=\s*(?:fixture|rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\(/gu,
+  )].map((m) => m[1]);
+  return { declared: [...declared, ...looks], lights };
+}
+
+/** Whether a pattern answers to a method. */
+function patternHas(name: string): boolean {
+  const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
+  return typeof pure === 'function' && typeof pure(0)[name] === 'function';
+}
+
 /**
  * Turn "x.y is not a function" into something that says what to write.
  *
@@ -1438,14 +1582,17 @@ export function methodHint(
   globals: Iterable<string>,
   methods: Iterable<string> = [],
   looks: Iterable<string> = [],
+  scene: SceneNames = { declared: [], lights: [] },
 ): string {
+  // The call gobo puts around a name that holds text is not the scene's.
+  message = message.replace(/\$text\(\.\.\.\)/g, 'mini(...)');
   // A name that is nothing at all, which under pressure is nearly always a
   // typo: `sinee()` rather than `sine()`.
-  const undefinedName = /^(\w+) is not defined$/.exec(message);
+  const undefinedName = /^([\p{ID_Continue}$]+) is not defined$/u.exec(message);
   if (undefinedName) {
     const music = MUSIC_NAMES[undefinedName[1]];
     if (music) return `${message}. ${music}`;
-    const near = nearestName(undefinedName[1], globals);
+    const near = nearestName(undefinedName[1], [...scene.declared, ...globals]);
     return near ? `${message}. Did you mean ${near}?` : message;
   }
 
@@ -1454,9 +1601,7 @@ export function methodHint(
   const chainedOff = /^Cannot read properties of undefined \(reading '([\w$]+)'\)$/.exec(message);
   if (chainedOff) {
     const name = chainedOff[1];
-    const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
-    const isPatternMethod = typeof pure === 'function' && typeof pure(0)[name] === 'function';
-    if (!isPatternMethod) {
+    if (!patternHas(name)) {
       return `${message}. What comes before .${name} is nothing: check that name is spelt the way it was declared, and that this light has it.`;
     }
     return (
@@ -1467,7 +1612,7 @@ export function methodHint(
 
   // A name used above the line that makes it. With looks this is nearly
   // always cue(verse) written before the verse: { … } block it picks.
-  const early = /^Cannot access '([\w$]+)' before initialization$/.exec(message);
+  const early = /^Cannot access '([\p{ID_Continue}$]+)' before initialization$/u.exec(message);
   if (early) {
     const name = early[1];
     const where = new Set(looks).has(name) ? `the ${name}: { … } block` : `const ${name} = …`;
@@ -1475,8 +1620,9 @@ export function methodHint(
   }
 
   // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
-  // the engine's message quotes that rewrite. The scene said '…'.method().
-  const onPattern = /^(?:m|mini)\(\.\.\.\)\.(\w+) is not a function$/.exec(message);
+  // the engine's message quotes that rewrite. The scene said '…'.method(),
+  // and a method no pattern has is not rewritten at all.
+  const onPattern = /^(?:(?:m|mini)\(\.\.\.\)|"[^"]*")\.([\p{ID_Continue}$]+) is not a function$/u.exec(message);
   if (onPattern) {
     const name = onPattern[1];
     const head = `a pattern has no .${name}()`;
@@ -1485,7 +1631,7 @@ export function methodHint(
     const near = nearestName(name, patternMethodNames());
     return near ? `${head}. Did you mean .${near}()?` : head;
   }
-  const m = /^(.+)\.(\w+) is not a function$/.exec(message);
+  const m = /^(.+)\.([\p{ID_Continue}$]+) is not a function$/u.exec(message);
   if (!m) return message;
   const [, receiver, method] = m;
 
@@ -1501,6 +1647,18 @@ export function methodHint(
 
   const specific = METHOD_HINTS[method];
   if (specific) return `${message}. ${specific}`;
+
+  // A pattern's method on something that is not one. The pictures are left to
+  // the answer below: flash and glow are values as well as methods.
+  if (patternHas(method) && !PATTERN_VIZ_METHOD_NAMES.includes(method)) {
+    const base = /^[\p{ID_Continue}$]+/u.exec(receiver)?.[0] ?? '';
+    if (!new Set(scene.lights).has(base)) {
+      return `${message}. ${receiver} is not a pattern here. If it holds text, write mini(${receiver}).${method}(…).`;
+    }
+    return lightMethodNames().has(method)
+      ? `${message}. This light has no ${method} channel.`
+      : `${message}. .${method}() changes a pattern, so it goes inside a setter, on the pattern: wash.dim('1 0'.${method}(…)).`;
+  }
 
   // Anything else the sandbox binds. A pattern, a colour or a helper used as
   // if it were a method: it is a value, and it goes inside a setter.
@@ -1583,14 +1741,12 @@ function editDistance(a: string, b: string, cap: number): number {
  * of the error, so a defineFixture() from this run is already in it.
  */
 function knownMethodNames(): Set<string> {
-  const names = new Set<string>();
-  const add = (command: string): void => {
-    const name = /(\w+)(?:\(|$)/.exec(command)?.[1];
-    if (name) names.add(name);
-  };
+  // The lights' own first: of two names equally close to a typo the first is
+  // offered, and w.din(1) is a misspelt dim.
+  const names = lightMethodNames();
   if (_patternProto) {
     for (const key of Object.getOwnPropertyNames(_patternProto)) {
-      if (key.startsWith('_') || key === 'constructor') continue;
+      if (key.startsWith('_') || key === 'constructor' || _soundNames.has(key)) continue;
       try {
         if (typeof _patternProto[key] === 'function') names.add(key);
       } catch {
@@ -1598,6 +1754,16 @@ function knownMethodNames(): Set<string> {
       }
     }
   }
+  return names;
+}
+
+/** Every method some light answers to. */
+function lightMethodNames(): Set<string> {
+  const names = new Set<string>();
+  const add = (command: string): void => {
+    const name = /(\w+)(?:\(|$)/.exec(command)?.[1];
+    if (name) names.add(name);
+  };
   for (const id of listFixtures()) {
     const def = findFixtureDef(id);
     if (def) fixtureCommands(def).forEach(add);
@@ -1613,7 +1779,7 @@ function patternMethodNames(): string[] {
   if (typeof pure !== 'function') return [];
   const names = new Set<string>();
   for (let o: object | null = Object.getPrototypeOf(pure(0)); o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
-    for (const n of Object.getOwnPropertyNames(o)) if (/^[a-z]\w*$/i.test(n)) names.add(n);
+    for (const n of Object.getOwnPropertyNames(o)) if (/^[a-z]\w*$/i.test(n) && !_soundNames.has(n)) names.add(n);
   }
   return [...names];
 }
@@ -1629,8 +1795,9 @@ function changeOf(method: string): (...args: unknown[]) => (pattern: unknown) =>
 
 /**
  * `'1 0'.fast(2)` becomes `mini('1 0').fast(2)`: Strudel's chain on a quoted
- * pattern (see quotedReceivers in looks.ts). Only for names a pattern answers
- * to, and only within a line, so error line numbers are unchanged.
+ * pattern (see quotedReceivers in looks.ts), and the same for a name the scene
+ * gave to one. Only for names a pattern answers to, and nothing is added across
+ * lines, so error line numbers are unchanged.
  */
 function chainOnStrings(code: string): string {
   const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
@@ -1638,14 +1805,73 @@ function chainOnStrings(code: string): string {
   const probe = pure(0);
   // Methods the scene adds with register() do not exist until it runs, so
   // their names are read out of the source.
-  const registered = new Set([...code.matchAll(/\bregister\s*\(\s*['"`]([\w$]+)['"`]/g)].map((m) => m[1]));
-  const spots = quotedReceivers(code, (name) => typeof probe[name] === 'function' || registered.has(name));
+  const registered = new Set(registeredNames(code));
+  const isMethod = (name: string): boolean => typeof probe[name] === 'function' || registered.has(name);
+  const spots = [
+    ...quotedReceivers(code, isMethod, true).map((s) => ({ ...s, wrap: 'mini' })),
+    ...namedReceivers(code, isMethod).map((s) => ({ ...s, wrap: '$text' })),
+  ].sort((a, b) => b.from - a.from);
   let out = code;
-  for (let k = spots.length - 1; k >= 0; k--) {
-    const { from, to } = spots[k];
-    out = `${out.slice(0, from)}mini(${out.slice(from, to)})${out.slice(to)}`;
+  for (const { from, to, wrap } of spots) {
+    out = `${out.slice(0, from)}${wrap}(${out.slice(from, to)})${out.slice(to)}`;
   }
   return out;
+}
+
+/** The names a scene hands to register(), read out of its source. */
+function registeredNames(code: string): string[] {
+  return [...code.matchAll(/\bregister\s*\(\s*(\[[^\]]*\]|(['"`])[\w$]+\2)/g)]
+    .flatMap((m) => [...m[1].matchAll(/['"`]([\w$]+)['"`]/g)].map((n) => n[1]));
+}
+
+/**
+ * What stands in front of a chain on a name that was declared as text:
+ * `kick.fast(2)` runs as `$text(kick).fast(2)`. By then the name may hold
+ * something else, so only text is read as a pattern.
+ */
+function textAsPattern(value: unknown): unknown {
+  return typeof value === 'string' ? (_strudelCtx.mini as (s: string) => unknown)(value) : value;
+}
+
+/**
+ * Strudel's words a scene may use, and may also declare for itself.
+ *
+ * The first list is curried changes, for .every(2, off(0.25, mul(0.5))). The
+ * second is functions and signals. Both are words somebody might well give a
+ * light, a look or a level, which is why they are not reserved.
+ */
+const OPTIONAL_CHANGES = [
+  'off', 'echo', 'echoWith', 'layer', 'mask', 'when', 'zoom', 'div', 'mod', 'pow', 'set', 'keep', 'seg',
+  'always', 'never', 'range2', 'rangex', 'round', 'chunkBack', 'chunkInto', 'chunkBackInto', 'fastChunk', 'iterBack',
+  'within', 'beat', 'undegradeBy', 'undegrade', 'expand', 'contract', 'extend', 'take', 'drop', 'shrink', 'grow', 'pace',
+] as const;
+const OPTIONAL_VALUES = [
+  'timecat', 's_cat', 'randL', 'binary', 'binaryN', 'stepalt', 'zip', 'morph', 'seqPLoop', 'gap', 'nothing', 'signal',
+] as const;
+const OPTIONAL_SIGNALS = ['time', 'mousex', 'mousey'] as const;
+
+/** Those names with their values, filled in once Strudel has loaded. */
+const _optionalCtx: Record<string, unknown> = {};
+
+/** The names a scene may shadow: Strudel's, and what the scene registers. */
+function optionalNames(code: string): Record<string, unknown> {
+  const names: Record<string, unknown> = {
+    ..._optionalCtx,
+    // The other spellings Strudel's editor knows.
+    setCps: setcps,
+    setCpm: setcpm,
+    setbpm: sandboxOutputBindings.setBPM,
+  };
+  for (const name of registeredNames(code)) {
+    // register() runs with the scene, after this is bound, so it is looked up
+    // when it is used.
+    names[name] = (...args: unknown[]): unknown => {
+      const change = _registered.get(name);
+      if (typeof change !== 'function') throw new Error(`${name} is used above the register('${name}', …) that makes it.`);
+      return change(...args);
+    };
+  }
+  return names;
 }
 
 /**
@@ -1667,11 +1893,11 @@ export function locatedError(
   } catch {
     // Without the looks the hint is less specific; the error still goes out.
   }
-  let message = methodHint(errorMessage(err), globals, methods, looks);
+  let message = methodHint(errorMessage(err), globals, methods, looks, sceneNames(code, looks));
   // Strudel's one-line label, verse: wash.dim(1), runs that line and names
   // nothing; a look is a block.
-  const missing = /^(\w+) is not defined/.exec(message);
-  if (missing && new RegExp(`^\\s*${missing[1]}\\s*:(?!\\s*\\{)`, 'm').test(code)) {
+  const missing = /^([\p{ID_Continue}]+) is not defined/u.exec(message);
+  if (missing && new RegExp(`^\\s*${missing[1]}\\s*:(?!\\s*\\{)`, 'mu').test(code)) {
     message = `${missing[1]} is not defined. ${missing[1]}: on one line runs that line and names nothing; `
       + `a look is a block, ${missing[1]}: { … }, which cue(${missing[1]}, …) can pick.`;
   }
@@ -1681,6 +1907,15 @@ export function locatedError(
   return line === null ? message : `line ${line}: ${message}`;
 }
 
+/** The error of a scene that does not compile, with its line where it is known. */
+function syntaxMessage(message: string, code: string, reserved: string[]): string {
+  const awaited = awaitHint(message, code);
+  if (awaited !== null) return awaited;
+  const known = explainSyntaxError(code, message);
+  if (known === null) return reservedNameHint(message, reserved);
+  return `line ${known.line}: ${reservedNameHint(known.message, reserved)}`;
+}
+
 /**
  * Strudel scenes await samples() before they play. A gobo scene runs straight
  * through and loads fixtures, not sounds. Returns the message with its line,
@@ -1688,8 +1923,10 @@ export function locatedError(
  */
 function awaitHint(message: string, code: string): string | null {
   if (!/await is only valid/.test(message)) return null;
-  const hint = 'await is not needed: a scene runs straight through, and there are no samples to load. '
-    + "A scene loads lights instead: fixture(1, 'rgb'), or defineFixture() for your own.";
+  const hint = /\binitHydra\b/.test(code)
+    ? 'Hydra draws video behind a pattern in Strudel, and gobo has no video to draw: take this line out.'
+    : 'await is not needed: a scene runs straight through, and there are no samples to load. '
+      + "A scene loads lights instead: fixture(1, 'rgb'), or defineFixture() for your own.";
   const at = code.split('\n').findIndex((l) => /(^|[^\w$.])await\b/.test(l.replace(/\/\/.*$/, '')));
   return at === -1 ? hint : `line ${at + 1}: ${hint}`;
 }
@@ -1715,9 +1952,11 @@ export function evalCode(code: string): EvalResult {
   const refusal = strudelRefusal();
   if (refusal !== null) return { success: false, error: refusal };
   _cueNotes = [];
+  _implied = [];
+  _impliedColour = [];
   _soundNotes = new Set();
 
-  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null };
+  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usbUniverse: undefined };
 
   const ctx: Record<string, unknown> = {
     // Colours, as identifiers. A colour is a value here rather than a quoted
@@ -1744,7 +1983,6 @@ export function evalCode(code: string): EvalResult {
     fadeIn: changeOf('fadeIn'),
     fadeOut: changeOf('fadeOut'),
     settle: changeOf('settle'),
-    adsr: changeOf('adsr'),
     across: changeOf('across'),
     jux: changeOf('jux'),
     /**
@@ -1756,10 +1994,10 @@ export function evalCode(code: string): EvalResult {
     //
     // Through stageBPM like setBPM, so the tempo belongs to the run's
     // transaction: a scene that calls setcps() and then fails on a later line
-    // leaves the tempo where it was. Number() so a quoted value reads as the
-    // number it spells.
-    setcps: (cps: number | string) => stageBPM(Number(cps) * 4 * 60),
-    setcpm: (cpm: number | string) => stageBPM(Number(cpm) * 4),
+    // leaves the tempo where it was. A quoted value reads as the number it
+    // spells.
+    setcps,
+    setcpm,
     // Fixture system
     fixture,
     defineFixture,
@@ -1785,8 +2023,19 @@ export function evalCode(code: string): EvalResult {
     mix,
     // Pattern extension: define custom chain methods at top level.
     register,
+    $text: textAsPattern,
     // Patterns (populated by initStrudel)
     ..._strudelCtx,
+    // adsr() makes an envelope from four numbers, and is a change when it is
+    // given Strudel's text form, .every(2, adsr('0.1:0.1:0.5:0.1')).
+    adsr: (...args: unknown[]): unknown => {
+      const envelope = _strudelCtx.adsr as ((...a: unknown[]) => unknown) | undefined;
+      const text = typeof args[0] === 'string' && args[0].includes(':');
+      return text || envelope === undefined ? changeOf('adsr')(...args) : envelope(...args);
+    },
+    // Through the method, which knows what to do with a faded pattern.
+    ply: (...args: unknown[]): unknown =>
+      (args.length > 1 ? (_strudelCtx.ply as (...a: unknown[]) => unknown)(...args) : changeOf('ply')(...args)),
     // Clock + bridge config. These reach past the staging map to the wire and
     // the scheduler, so the sandbox gets stand-ins that route through the eval
     // in flight instead. Spread after the pattern context, which must not
@@ -1799,34 +2048,51 @@ export function evalCode(code: string): EvalResult {
 
   const keys = Object.keys(ctx);
   const values = Object.values(ctx);
+  const optional = optionalNames(code);
 
   // Compile before touching any live state. Building the context above is only
   // reference-gathering, so a SyntaxError here returns with the running scene
   // bit-for-bit unchanged: a mistyped paren is a status-bar message, not a
   // blackout.
   let fn: (...args: unknown[]) => unknown;
+  let rewritten: LookRewrite;
   try {
     // new Function is intentional: this is the eval sandbox
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     // Labelled blocks become looks and _labels mute, before anything else
     // reads the code. See looks.ts.
-    const rewritten = rewriteLooks(code);
+    rewritten = rewriteLooks(code);
     _mutedLooks = new Set(rewritten.mutedLooks);
-    fn = new Function(...keys, `"use strict";\n${chainOnStrings(rewritten.code)}`) as (...args: unknown[]) => unknown;
+    //
+    // Two functions, one inside the other. A name bound by the inner one is
+    // reserved: the scene cannot declare it. The outer one holds the names a
+    // scene may well want for itself, which its own declaration then shadows.
+    //
+    // Compiled on its own first, so a stray } is an error rather than the end
+    // of the inner function with the rest of the scene left outside it.
+    const body = `"use strict";\n${chainOnStrings(rewritten.code)}\n`;
+    new Function(...keys, body);
+    const outer = new Function(
+      ...Object.keys(optional),
+      `return function(${keys.join(', ')}) {${body}}`,
+    ) as (...args: unknown[]) => (...args: unknown[]) => unknown;
+    fn = outer(...Object.values(optional));
   } catch (err) {
-    return { success: false, error: awaitHint(errorMessage(err), code) ?? reservedNameHint(errorMessage(err), keys) };
+    return { success: false, error: syntaxMessage(errorMessage(err), code, keys) };
   }
 
   // The code parses, so it is worth building a scene from. Channel writes go to
   // the staging map, which the renderer cannot see until it is committed.
   //
   // The display-only registries work differently: user code fills them as it
-  // runs, so they are emptied first and there is no prior state to restore if
-  // the run then throws. A failed run empties them again, best-effort (see the
-  // failure branch below), rather than leaving a fragment of a scene that
-  // never went live. The UI reads them only on the success path, but that is a
-  // calling convention in another package and this invariant should not rest
-  // on it.
+  // runs, so they are emptied first. A failed run empties the drawn ones again,
+  // best-effort (see the failure branch below), rather than leaving a fragment
+  // of a scene that never went live. The UI reads them only on the success
+  // path, but that is a calling convention in another package and this
+  // invariant should not rest on it.
+  //
+  // What a person has hold of while the old scene plays (its sliders, its
+  // colour wheels, its look buttons, its inline pictures) is put back instead.
   //
   // Every exit from the block below runs the finally, so the staging map is
   // always closed out, including when one of the clears is what threw.
@@ -1835,10 +2101,7 @@ export function evalCode(code: string): EvalResult {
   // finally without setting a result rolls back rather than publishing a scene
   // nobody confirmed.
   let result: EvalResult = { success: false, error: 'evaluation did not complete' };
-  /** Dimmers this run raised because a colour implied it. Reported, never silent. */
-  let implied: string[] = [];
-  /** Emitters raised because a master was driven and nothing under it was. */
-  let impliedColour: string[] = [];
+  const putBack = [holdControls(), holdPatternViz(), beginCues()];
   beginStaging();
   try {
     // Claim ownership of the output-changing calls. From here until the finally
@@ -1859,14 +2122,14 @@ export function evalCode(code: string): EvalResult {
     // Inside the try and before the commit, so raised dimmers belong to the
     // same transaction: a scene that throws after this rolls them back with
     // everything else rather than leaving a rig lit by a run that failed.
-    implied = raiseImpliedDimmers();
-    impliedColour = raiseImpliedEmitters();
+    _implied.push(...raiseImpliedDimmers());
+    _impliedColour.push(...raiseImpliedEmitters());
     // Last, so the grand master also scales a dimmer gobo raised for the
     // scene. Still inside the run, so it commits or rolls back with it.
     applyAllChanges();
     result = { success: true };
   } catch (err) {
-    result = { success: false, error: locatedError(err, code, keys, knownMethodNames()) };
+    result = { success: false, error: locatedError(err, code, [...keys.filter((k) => k !== '$text'), ...Object.keys(optional)], knownMethodNames()) };
   } finally {
     // Release ownership before anything else in this block, on both paths. A
     // stranded _activeBuffer would buffer every later artnet()/setBPM(), from
@@ -1892,6 +2155,8 @@ export function evalCode(code: string): EvalResult {
       // Raising a dimmer changes what a scene puts on the wire without the
       // scene saying so, which is infuriating when the guess is wrong, so it is
       // always reported.
+      const implied = [...new Set(_implied)];
+      const impliedColour = [...new Set(_impliedColour)];
       const impliedNote = implied.length === 0
         ? null
         : `brightness inferred: ${implied.join(', ')}. ` +
@@ -1912,11 +2177,21 @@ export function evalCode(code: string): EvalResult {
       const danglingNote = dangling.length === 0
         ? null
         : `line ${dangling.join(', ')}: a pattern on its own reaches no light. Hand it to one, as in wash.dim(…) or rig.each(…).`;
+      const unrun = unrunLooks(code, rewritten.looks);
+      const unrunNote = unrun.length === 0
+        ? null
+        : `${unrun.length === 1 ? `${unrun[0]} is a look, and nothing runs it` : `${listOf(unrun)} are looks, and nothing runs them`}. `
+          + `Add cue(${unrun.join(', ')}) at the end.`;
+      const soloNote = rewritten.solo.length === 0
+        ? null
+        : `solo: of the labelled lines, only ${rewritten.solo.length === 1 ? 'line' : 'lines'} `
+          + `${listOf(rewritten.solo.map((at) => String(lineOf(code, at))))} ${rewritten.solo.length === 1 ? 'runs' : 'run'}.`;
       const soundNote = _soundNotes.size === 0
         ? null
         : `${[..._soundNotes].map((n) => `.${n}()`).join(', ')} ${_soundNotes.size === 1 ? 'shapes' : 'shape'} sound in Strudel and `
-          + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`;
-      const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, danglingNote, soundNote, ..._cueNotes]
+          + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`
+          + ([..._soundNotes].some((n) => /^fade/.test(n)) ? ' A light fades with .fadeIn(beats) and .fadeOut(beats).' : '');
+      const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
         .filter((w) => w !== null).join(' ') || null;
       if (warning !== null) {
         // The status line is the UI's to write, and it may be showing something
@@ -1939,15 +2214,10 @@ export function evalCode(code: string): EvalResult {
       // exception its callers have no path for. The failure is already in
       // `result`; a stale swatch in a panel is not worth losing it over.
       try {
+        for (const restore of putBack) restore();
         clearVizRegistry();
-        clearPatternVizRegistry();
         clearSimFixtures();
         clearScreens();
-        clearControls();
-        // Pickers and fixture activity are cleared on the way in, so a failed
-        // run leaves both holding a scene that never reached the wire. The
-        // panel would keep offering swatches for lights the run rolled back.
-        clearPickers();
         clearFixtureActivity();
       } catch {
         // Nothing left to do; the rig is already back on the old scene.

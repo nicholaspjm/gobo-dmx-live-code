@@ -181,8 +181,15 @@ describe('chase', () => {
     const strip = rgbStrip(1, 12, 0, { columns: 4, skipSim: true });   // 4 x 3
     strip.chase(COLORS.red, { down: true });
     // Three rows, four cells each, all cells in a row sharing a phase.
-    expect(calls.map((c) => c.early))
-      .toEqual([-0, -0, -0, -0, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -2 / 3, -2 / 3, -2 / 3, -2 / 3]);
+    const rows = [0, 0, 0, 0, -1 / 3, -1 / 3, -1 / 3, -1 / 3, -2 / 3, -2 / 3, -2 / 3, -2 / 3];
+    expect(calls).toHaveLength(rows.length);
+    calls.forEach((c, i) => expect(c.early).toBeCloseTo(rows[i], 4));
+  });
+
+  it('shifts by binary fractions, which the pattern engine makes exact at once', () => {
+    const strip = rgbStrip(1, 12, 0, { skipSim: true });
+    strip.chase(COLORS.red);
+    for (const c of calls) expect(Number.isInteger(c.early * 65536)).toBe(true);
   });
 
   it('offsets the whole chase when asked, so two can run out of step', () => {

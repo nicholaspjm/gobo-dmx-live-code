@@ -178,8 +178,11 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
       : merged.release;
     const r = Math.min(cyclesOf(release, bpm), MAX_TAIL_CYCLES);
     const patterned = !!(merged.attack?.pattern || merged.decay?.pattern || merged.release?.pattern);
-    const from = Fraction(t - r);
-    const to = Fraction(t + 1e-6);
+    // Rounded outwards to binary fractions, which Strudel makes exact at once;
+    // an arbitrary decimal takes it many times longer. A step that only the
+    // rounding lets in is dropped by shapedLevel().
+    const from = Fraction(Math.floor((t - r) * 65536) / 65536);
+    const to = Fraction(Math.ceil((t + 1e-6) * 1048576) / 1048576);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wide: any[] = src.query(state.setSpan(new TimeSpan(from, to)));
     // A continuous signal has no steps to shape, and a query as wide as the
@@ -352,6 +355,11 @@ export function installFades(kit: StrudelKit, proto: any): void {
   proto.adsr = function (this: unknown, spec: unknown) {
     return fade(kit, this, parseAdsr(spec));
   };
+  // Strudel's short names for the same four.
+  proto.att = proto.attack;
+  proto.dec = proto.decay;
+  proto.sus = proto.sustain;
+  proto.rel = proto.release;
   // How much of each step is lit. In Strudel .clip() and .legato() say how
   // long a note sounds against its step; for a light that is how long the
   // step stays on: '1*8'.clip(0.25) is eight short flashes, and a fade out
@@ -365,6 +373,18 @@ export function installFades(kit: StrudelKit, proto: any): void {
         return typeof own === 'function' ? own.call(this, v, ...rest) : this;
       }
       return shorten(kit, this, Math.max(0, n));
+    };
+  }
+
+  // A fade has no steps left in it, only a level at every instant, so what
+  // works on each step works on the pattern the fade was made from, and the
+  // fade goes back on.
+  for (const name of ['ply', 'clip', 'legato'] as const) {
+    const onSteps = proto[name];
+    if (typeof onSteps !== 'function') continue;
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      const faded = (this as Faded)[SOURCE];
+      return faded ? fade(kit, onSteps.apply(faded.source, args), faded.shape) : onSteps.apply(this, args);
     };
   }
 

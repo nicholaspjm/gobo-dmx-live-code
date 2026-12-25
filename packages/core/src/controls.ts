@@ -68,6 +68,23 @@ export function clearControls(): void {
   _unnamed = 0;
 }
 
+/**
+ * Keep the declarations of the scene that is playing, and return what puts
+ * them back. A run that throws leaves that scene on the rig with its handles
+ * still in the editor, and a handle needs its entry for its limits and for
+ * the key its position is stored under.
+ */
+export function holdControls(): () => void {
+  const entries = _entries;
+  const unnamed = _unnamed;
+  const pickers = _pickers;
+  return () => {
+    _entries = entries;
+    _unnamed = unnamed;
+    _pickers = pickers;
+  };
+}
+
 /** The controls the current scene declared, in the order it declared them. */
 export function getControls(): readonly ControlEntry[] {
   return _entries;
@@ -266,6 +283,11 @@ export function resetPickers(): void {
  *   const accent = pick('accent', { start: blue })
  */
 export function pick(name: string, opts: { start?: Color } = {}): Color {
+  if (Array.isArray(name) || Array.isArray(opts)) {
+    throw new Error(
+      "pick(): to choose between patterns, chain it: '<0 1>'.pick(['1 0', '0 1']). On its own, pick('name') is a colour wheel.",
+    );
+  }
   checkOptions(opts as Record<string, unknown>, ['start'], 'pick()');
   if (typeof name !== 'string' || name.trim() === '') {
     throw new Error('pick: needs a name, which labels it and stores its colour');
