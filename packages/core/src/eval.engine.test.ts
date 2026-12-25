@@ -226,3 +226,84 @@ describe('looks and labels', () => {
     expect(errorOf(`${RIG}verse: {\n  w.dim(1)\n\nchorus: {\n  w.dim(0)\n}\ncue(verse, chorus)`)).toMatch(/^line 3: the look verse opens/);
   });
 });
+
+describe('text held in a name', () => {
+  it('chains like the quoted pattern it is', () => {
+    run(`${RIG}const kick = '1 - - -'\nw.dim(kick.fast(2))\nconst beats = ['1 0', '0 1']\nx.dim(beats[1].fast(2))`);
+    expect(over([0.05, 0.2, 0.55])).toEqual([255, 0, 255]);
+    expect(over([0.05, 0.3], 2)).toEqual([0, 255]);
+  });
+
+  it('chains from a template and across a comment', () => {
+    run(`${RIG}const on = 1\nw.dim(\`\${on} 0\`.fast(2))\nx.dim('0 1' // off beat\n  .fast(2))`);
+    expect(over([0.1, 0.3, 0.6])).toEqual([255, 0, 255]);
+    expect(over([0.1, 0.3], 2)).toEqual([0, 255]);
+  });
+
+  it('lets a name that has moved on to a pattern through', () => {
+    run(`${RIG}let p = '1 0'\np = square.slow(2)\nw.dim(p.fast(2))`);
+    expect(over([0.1, 0.6])).toEqual([0, 255]);
+  });
+
+  it("chains Strudel's combining forms", () => {
+    run(`${RIG}w.dim('0.2 0.4'.add.squeeze('0 .2'))`);
+    expect(over([0.1, 0.3, 0.6])).toEqual([51, 102, 102]);
+  });
+});
+
+describe('register()', () => {
+  it('takes arguments before the pattern, as Strudel does, patterned ones too', () => {
+    run(`${RIG}register('dip', (amt, pat) => pat.mul(amt))\nw.dim('1'.dip(0.4))\nx.dim('1'.dip('<1 0.2>'))`);
+    expect(at(0.1)).toBe(102);
+    expect(over([0.1, 1.1], 2)).toEqual([255, 51]);
+  });
+
+  it('takes several names for one function', () => {
+    run(`${RIG}register(['aa', 'bb'], (amt, pat) => pat.mul(amt))\nw.dim('1'.bb(0.4))`);
+    expect(at(0.1)).toBe(102);
+    run(`${RIG}register(['cc', 'dd'], mul(0.4))\nw.dim('1'.dd())`);
+    expect(at(0.1)).toBe(102);
+  });
+
+  it('gives a change to use inside .every(), with or without arguments', () => {
+    run(`${RIG}register('dip', (amt, pat) => pat.mul(amt))\nregister('hit', mul(0.2))\n`
+      + "w.dim('1'.every(2, dip(0.4)))\nx.dim('1'.every(2, hit))");
+    expect(over([0.1, 1.1])).toEqual([102, 255]);
+    expect(over([0.1, 1.1], 2)).toEqual([51, 255]);
+  });
+
+  it('leaves its name free for the scene to declare', () => {
+    run(`${RIG}const dip = register('dip', (amt, pat) => pat.mul(amt))\nw.dim('1'.every(1, dip(0.4)))`);
+    expect(at(0.1)).toBe(102);
+  });
+});
+
+describe("Strudel's changes inside .every()", () => {
+  it('need no function', () => {
+    for (const change of [
+      'off(0.25, mul(0.5))', 'echo(3, 0.125, 0.5)', 'zoom(0, 0.5)', "mask('1 0')", "when('<0 1>', rev)", 'div(2)',
+      'seg(4)', 'set(0.5)', 'pow(3)', 'layer(rev, fast(2))', 'within(0, 0.5, fast(2))',
+    ]) {
+      run(`${RIG}w.dim('1 0.5'.every(1, ${change}))`);
+      over([0.1, 0.4, 0.6, 0.9]);
+      expect(core.getQueryFailures(), change).toEqual([]);
+    }
+    run(`${RIG}w.dim('1 0.5'.every(1, div(2)))`);
+    expect(over([0.1, 0.6])).toEqual([128, 64]);
+  });
+
+  it('are still free for a scene to declare', () => {
+    run(`${RIG}const off = 0.2\nmask: { w.dim(off) }\nconst time = 1\ncue(mask)\nx.dim(time)`);
+    expect([at(0.1), at(0.1, 2)]).toEqual([51, 255]);
+  });
+
+  it('do not move the line an error names', () => {
+    expect(errorOf(`${RIG}\nw.dim(nope)`)).toMatch(/^line 4: nope is not defined/);
+  });
+});
+
+describe('a stray closing brace', () => {
+  it('is an error, not the end of the scene', () => {
+    expect(errorOf(`${RIG}w.dim(1)\n}\nx.dim(1)\n{`)).toMatch(/Unexpected/);
+  });
+});

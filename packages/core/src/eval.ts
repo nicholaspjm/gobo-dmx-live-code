@@ -419,9 +419,9 @@ export async function initStrudel(): Promise<void> {
       'fast', 'slow', 'early', 'late', 'rev', 'palindrome', 'iter', 'ply', 'linger',
       'degradeBy', 'segment', 'mul', 'add', 'sub', 'brak', 'press', 'fastGap', 'hurry', 'range',
       // The rest of Strudel's curried changes, so .every(2, struct('x ~'))
-      // and .sometimes(chunk(4, rev)) read as they do there. Left out: names a
-      // scene is likely to give a look or a light (off, when, layer, mask,
-      // echo), since a binding would clash with its declaration.
+      // and .sometimes(chunk(4, rev)) read as they do there. Names a scene is
+      // likely to give a look or a light (off, when, layer, mask, echo) are in
+      // OPTIONAL_CHANGES, where a scene can still declare them.
       'every', 'sometimes', 'often', 'rarely', 'almostNever', 'almostAlways', 'someCycles',
       'sometimesBy', 'someCyclesBy', 'struct', 'swingBy', 'swing', 'euclid', 'euclidRot',
       'euclidLegato', 'superimpose', 'chunk', 'inside', 'outside', 'firstOf', 'lastOf', 'stut',
@@ -452,6 +452,23 @@ export async function initStrudel(): Promise<void> {
       } catch {
         // This Strudel build does not have it; the rest still load.
       }
+    }
+
+    const exportOf = (name: string): unknown => {
+      try {
+        return (core as Record<string, unknown>)[name];
+      } catch {
+        return undefined;
+      }
+    };
+    for (const name of OPTIONAL_CHANGES) {
+      const exported = exportOf(name);
+      _optionalCtx[name] = typeof exported === 'function' ? exported : changeOf(name);
+    }
+    for (const name of [...OPTIONAL_VALUES, ...OPTIONAL_SIGNALS]) {
+      const exported = exportOf(name);
+      if (exported === undefined) continue;
+      _optionalCtx[name] = (OPTIONAL_SIGNALS as readonly string[]).includes(name) ? wrap(exported) : exported;
     }
 
     // Mini-notation lives in a separate @strudel/mini package and is not
@@ -568,6 +585,7 @@ export async function initStrudel(): Promise<void> {
       if (proto) installLog(core.Pattern, proto);
       if (proto) installPalette(proto);
       _patternKit = { Pattern: core.Pattern, Hap: core.Hap };
+      _strudelRegister = typeof core.register === 'function' ? core.register : null;
       if (proto) installThrowingQuery(proto, core.State, core.TimeSpan);
       if (proto) installJux(proto, core.stack as (...pats: unknown[]) => unknown);
     } catch {
@@ -894,13 +912,32 @@ function flushSideEffects(buffer: SideEffectBuffer): void {
 //   register('punch', range(-4, 1))
 //   spot.white('1 - - -'.punch())
 //
+// With arguments, as Strudel writes it, the pattern comes last:
+//
+//   register('dip', (amount, pat) => pat.mul(amount))
+//   spot.white('1 0'.dip(0.5))
+//
 // Idempotent: re-registering overwrites the previous body so re-evaluating
 // a scene with edited register() bodies picks up the new code. Names persist
 // across evals (we can't tell which were "removed" without diffing the doc),
 // which matches Strudel's behaviour.
 //
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function register(name: string, fn: (pat: any) => any): (pat: any) => any {
+function register(name: string | string[], fn: (...args: any[]) => any): unknown {
+  // Strudel's own register() takes the arguments, patterned ones included, and
+  // hands back the change, so .every(2, dip(0.5)) works. A change made by
+  // another call, mul(0.5), is itself a function of the pattern alone.
+  const strudels = _strudelRegister;
+  if (strudels !== null && typeof fn === 'function' && fn.length > 1) {
+    const made = strudels(name, fn);
+    for (const n of [name].flat()) _registered.set(n, Array.isArray(name) ? (made as Record<string, unknown>)[n] : made);
+    return made;
+  }
+  if (Array.isArray(name)) {
+    for (const n of name) register(n, fn);
+    return fn;
+  }
+  if (typeof name === 'string') _registered.set(name, fn);
   if (_patternProto && typeof name === 'string' && name.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias, @typescript-eslint/no-explicit-any
     _patternProto[name] = function (this: any): any {
@@ -913,6 +950,12 @@ function register(name: string, fn: (pat: any) => any): (pat: any) => any {
   }
   return fn;
 }
+
+/** Strudel's register(), once it has loaded. */
+let _strudelRegister: ((name: string | string[], fn: unknown) => unknown) | null = null;
+
+/** The change behind each registered name, for a scene that uses it as a value. */
+const _registered = new Map<string, unknown>();
 
 export interface EvalResult {
   success: boolean;
@@ -1668,8 +1711,9 @@ function changeOf(method: string): (...args: unknown[]) => (pattern: unknown) =>
 
 /**
  * `'1 0'.fast(2)` becomes `mini('1 0').fast(2)`: Strudel's chain on a quoted
- * pattern (see quotedReceivers in looks.ts). Only for names a pattern answers
- * to, and only within a line, so error line numbers are unchanged.
+ * pattern (see quotedReceivers in looks.ts), and the same for a name the scene
+ * gave to one. Only for names a pattern answers to, and nothing is added across
+ * lines, so error line numbers are unchanged.
  */
 function chainOnStrings(code: string): string {
   const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
@@ -1677,14 +1721,67 @@ function chainOnStrings(code: string): string {
   const probe = pure(0);
   // Methods the scene adds with register() do not exist until it runs, so
   // their names are read out of the source.
-  const registered = new Set([...code.matchAll(/\bregister\s*\(\s*['"`]([\w$]+)['"`]/g)].map((m) => m[1]));
-  const spots = quotedReceivers(code, (name) => typeof probe[name] === 'function' || registered.has(name));
+  const registered = new Set(registeredNames(code));
+  const isMethod = (name: string): boolean => typeof probe[name] === 'function' || registered.has(name);
+  const spots = [
+    ...quotedReceivers(code, isMethod, true).map((s) => ({ ...s, wrap: 'mini' })),
+    ...namedReceivers(code, isMethod).map((s) => ({ ...s, wrap: '$text' })),
+  ].sort((a, b) => b.from - a.from);
   let out = code;
-  for (let k = spots.length - 1; k >= 0; k--) {
-    const { from, to } = spots[k];
-    out = `${out.slice(0, from)}mini(${out.slice(from, to)})${out.slice(to)}`;
+  for (const { from, to, wrap } of spots) {
+    out = `${out.slice(0, from)}${wrap}(${out.slice(from, to)})${out.slice(to)}`;
   }
   return out;
+}
+
+/** The names a scene hands to register(), read out of its source. */
+function registeredNames(code: string): string[] {
+  return [...code.matchAll(/\bregister\s*\(\s*(\[[^\]]*\]|(['"`])[\w$]+\2)/g)]
+    .flatMap((m) => [...m[1].matchAll(/['"`]([\w$]+)['"`]/g)].map((n) => n[1]));
+}
+
+/**
+ * What stands in front of a chain on a name that was declared as text:
+ * `kick.fast(2)` runs as `$text(kick).fast(2)`. By then the name may hold
+ * something else, so only text is read as a pattern.
+ */
+function textAsPattern(value: unknown): unknown {
+  return typeof value === 'string' ? (_strudelCtx.mini as (s: string) => unknown)(value) : value;
+}
+
+/**
+ * Strudel's words a scene may use, and may also declare for itself.
+ *
+ * The first list is curried changes, for .every(2, off(0.25, mul(0.5))). The
+ * second is functions and signals. Both are words somebody might well give a
+ * light, a look or a level, which is why they are not reserved.
+ */
+const OPTIONAL_CHANGES = [
+  'off', 'echo', 'echoWith', 'layer', 'mask', 'when', 'zoom', 'div', 'mod', 'pow', 'set', 'keep', 'seg',
+  'always', 'never', 'range2', 'rangex', 'round', 'chunkBack', 'chunkInto', 'chunkBackInto', 'fastChunk', 'iterBack',
+  'within', 'beat', 'undegradeBy', 'undegrade', 'expand', 'contract', 'extend', 'take', 'drop', 'shrink', 'grow', 'pace',
+] as const;
+const OPTIONAL_VALUES = [
+  'timecat', 's_cat', 'randL', 'binary', 'binaryN', 'stepalt', 'zip', 'morph', 'seqPLoop', 'gap', 'nothing', 'signal',
+] as const;
+const OPTIONAL_SIGNALS = ['time', 'mousex', 'mousey'] as const;
+
+/** Those names with their values, filled in once Strudel has loaded. */
+const _optionalCtx: Record<string, unknown> = {};
+
+/** The names a scene may shadow: Strudel's, and what the scene registers. */
+function optionalNames(code: string): Record<string, unknown> {
+  const names: Record<string, unknown> = { ..._optionalCtx };
+  for (const name of registeredNames(code)) {
+    // register() runs with the scene, after this is bound, so it is looked up
+    // when it is used.
+    names[name] = (...args: unknown[]): unknown => {
+      const change = _registered.get(name);
+      if (typeof change !== 'function') throw new Error(`${name} is used above the register('${name}', …) that makes it.`);
+      return change(...args);
+    };
+  }
+  return names;
 }
 
 /**
@@ -1835,6 +1932,7 @@ export function evalCode(code: string): EvalResult {
     mix,
     // Pattern extension: define custom chain methods at top level.
     register,
+    $text: textAsPattern,
     // Patterns (populated by initStrudel)
     ..._strudelCtx,
     // Clock + bridge config. These reach past the staging map to the wire and
@@ -1849,6 +1947,7 @@ export function evalCode(code: string): EvalResult {
 
   const keys = Object.keys(ctx);
   const values = Object.values(ctx);
+  const optional = optionalNames(code);
 
   // Compile before touching any live state. Building the context above is only
   // reference-gathering, so a SyntaxError here returns with the running scene
@@ -1863,7 +1962,20 @@ export function evalCode(code: string): EvalResult {
     // reads the code. See looks.ts.
     rewritten = rewriteLooks(code);
     _mutedLooks = new Set(rewritten.mutedLooks);
-    fn = new Function(...keys, `"use strict";\n${chainOnStrings(rewritten.code)}`) as (...args: unknown[]) => unknown;
+    //
+    // Two functions, one inside the other. A name bound by the inner one is
+    // reserved: the scene cannot declare it. The outer one holds the names a
+    // scene may well want for itself, which its own declaration then shadows.
+    //
+    // Compiled on its own first, so a stray } is an error rather than the end
+    // of the inner function with the rest of the scene left outside it.
+    const body = `"use strict";\n${chainOnStrings(rewritten.code)}\n`;
+    new Function(...keys, body);
+    const outer = new Function(
+      ...Object.keys(optional),
+      `return function(${keys.join(', ')}) {${body}}`,
+    ) as (...args: unknown[]) => (...args: unknown[]) => unknown;
+    fn = outer(...Object.values(optional));
   } catch (err) {
     return { success: false, error: syntaxMessage(errorMessage(err), code, keys) };
   }
@@ -1916,7 +2028,7 @@ export function evalCode(code: string): EvalResult {
     applyAllChanges();
     result = { success: true };
   } catch (err) {
-    result = { success: false, error: locatedError(err, code, keys, knownMethodNames()) };
+    result = { success: false, error: locatedError(err, code, [...keys.filter((k) => k !== '$text'), ...Object.keys(optional)], knownMethodNames()) };
   } finally {
     // Release ownership before anything else in this block, on both paths. A
     // stranded _activeBuffer would buffer every later artnet()/setBPM(), from
