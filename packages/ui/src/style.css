@@ -857,6 +857,16 @@ body.screen-backdrop-on .editor-wrap .cm-content {
 .fixture-empty.hidden {
   display: none;
 }
+/* What gobo is, for somebody who has never run anything here. Sits where
+   the lamps will be, so the first run takes it away without moving the
+   page. */
+.fixture-empty.first-visit {
+  max-width: 78ch;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
 
 /* 512 channel levels, as a reference strip. Fixed and short, since a row
    of level bars is readable at this height, so the space goes to the

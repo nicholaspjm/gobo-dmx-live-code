@@ -83,6 +83,9 @@ import {
 import { BufferSaver } from './buffer-saver.js';
 import { placeScene, readArrival } from './scene-arrival.js';
 import { ask } from './ask.js';
+import { DeliveryStatus } from './delivery-status.js';
+import { firstVisitLine, readyHint, runKeys, stopKeys } from './hints.js';
+import { endFirstVisit, isFirstVisit, noteVisit } from './first-visit.js';
 // Only the legacy-scene notice writes files: it offers scenes saved under the
 // pre-0.3 model as downloads, the only way to recover them.
 import { downloadScene, sceneFilename } from './scene-file.js';
@@ -212,15 +215,27 @@ const connectorBannerMoreEl = document.getElementById('connector-banner-more') a
 
 // ─── Eval ────────────────────────────────────────────────────────────────────
 
+/** Counts runs and stops, so a run that waited for the formatter can tell
+ *  whether something newer has happened. */
+let _runTurn = 0;
+
 async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[] } = {}): Promise<boolean> {
+  // A cue press or a block run does not wait for the formatter, and must not
+  // cancel a whole-file run that is.
+  const turn = opts.format === false ? _runTurn : ++_runTurn;
   // Format-on-run: if the setting is on, reformat the buffer before
   // evaluation. A failure (a syntax error mid-edit, say) falls through to
   // eval, which surfaces a clearer message than prettier's parse trace.
   // Same behaviour as Ctrl+Shift+F.
   let toRun = code;
   if (getSettings().formatOnRun && opts.format !== false) {
-    const formatted = await formatBuffer({ silent: true });
-    if (formatted !== null) toRun = formatted;
+    await formatBuffer({ silent: true });
+    // Stopped while waiting: the lights must not come back on by themselves.
+    // Run again while waiting: that run has the newer text.
+    if (turn !== _runTurn) return false;
+    // What the editor holds now, which is the formatted text, or the text as
+    // it was if formatting failed, or something typed in the meantime.
+    toRun = editorView.state.doc.toString();
   }
   // Give the mini-notation strings their document offsets, so the editor can
   // outline whichever token is driving light. It skips anything it is unsure
@@ -269,15 +284,13 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // a word, so undeliveredUniverseNote() reports it in the same mark.
     const note = [result.warning ?? null, undeliveredUniverseNote()]
       .filter((n) => n !== null).join(' ') || null;
-    const mark = note === null ? '' : ' · ⚠ see log';
-    if (out && !out.delivered) {
-      setStatus('error', `running, but ${out.short} was never reached. ${undeliveredHint()}`);
-      if (out.short !== 'td()') showConnectorBanner(out.short);
-    } else if (out) {
-      setConnectorBannerOpen(false);
-      setStatus('ok', `✓ running · ${out.text}${mark}`, note ?? undefined);
+    _runNote = note;
+    if (out) {
+      reportDelivery(out);
+      if (out.delivered) setConnectorBannerOpen(false);
+      else if (out.short !== 'td()') showConnectorBanner(out.short);
     } else {
-      setStatus('ok', `✓ running${mark}`, note ?? undefined);
+      setStatus('ok', `✓ running${note === null ? '' : LOG_MARK}`, note ?? undefined);
     }
     if (!isRunning()) start();
     flashRun();
@@ -289,6 +302,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     else refreshViz(editorView, { disabled: true });
     // Rebuild the sim panel: one fixture-unit per SimFixture registered by
     // the new code.
+    endFirstVisit();
     rebuildSimPanel();
     rebuildCueBar();
     rebuildScreens();
@@ -359,6 +373,7 @@ function flashRun(): void {
 let _stoppedAlready = false;
 
 function runStop(): void {
+  _runTurn++;
   // Under 'freeze', pressing stop again is the blackout. Read before stop().
   const panic = _stoppedAlready || getSettings().stopAction === 'blackout';
   stop();
@@ -381,7 +396,9 @@ function runStop(): void {
   _stoppedAlready = true;
   // The blackout hint shows only while the rig is holding a frame.
 
-  setStatus('', panic ? 'stopped · ctrl+enter to run' : 'stopped, rig holding · ctrl+. again to black out');
+  setStatus('', panic
+    ? `stopped · ${runKeys()} to run`
+    : `stopped, rig holding · ${stopKeys()} again to black out`);
 }
 
 // What is currently on the status bar. setStatus() is the only writer of
@@ -438,6 +455,27 @@ function describeOutput(): { text: string; short: string; delivered: boolean } |
   return { text, short: `${mode}()`, delivered: out.delivered };
 }
 
+/** What the last run had to say beyond "running": the text behind LOG_MARK. */
+let _runNote: string | null = null;
+const LOG_MARK = ' · ⚠ see log';
+
+/** Whether what the bar says about the output may be replaced, and by what. */
+const _delivery = new DeliveryStatus();
+
+function deliveryReport(out: { text: string; short: string; delivered: boolean }): string {
+  return out.delivered
+    ? `✓ running · ${out.text}${_runNote === null ? '' : LOG_MARK}`
+    : `running, but ${out.short} was never reached. ${undeliveredHint()}`;
+}
+
+/** Put on the bar that the scene is running and whether the output is reached. */
+function reportDelivery(out: { text: string; short: string; delivered: boolean }): void {
+  const message = deliveryReport(out);
+  if (out.delivered) setStatus('ok', message, _runNote ?? undefined);
+  else setStatus('error', message);
+  _delivery.wrote(message);
+}
+
 function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void {
   // Errors are marked with × in the text as well as the colour. The two status
   // colours, --sage #7a8c6e and --error #c45a5a, sit at 1.17:1 against each
@@ -476,7 +514,6 @@ function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void 
  */
 async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | null> {
   const src = editorView.state.doc.toString();
-  const lineBefore = editorView.state.doc.lineAt(editorView.state.selection.main.head).number;
   if (!opts.silent) setStatus('', 'formatting…');
   let formatted: string;
   try {
@@ -488,10 +525,17 @@ async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | n
     }
     return null;
   }
+  // The first format downloads the formatter, which takes seconds on a slow
+  // network. Anything typed meanwhile is newer than what was formatted.
+  if (editorView.state.doc.toString() !== src) {
+    if (!opts.silent) setStatus('', 'not formatted: the scene changed while it was working');
+    return null;
+  }
   if (formatted === src) {
     if (!opts.silent) setStatus('ok', 'already formatted');
     return null;
   }
+  const lineBefore = editorView.state.doc.lineAt(editorView.state.selection.main.head).number;
   // Replace the document, cursor on the same line number when possible.
   const newLineCount = formatted.split('\n').length;
   const targetLine = Math.min(lineBefore, newLineCount);
@@ -542,6 +586,7 @@ document.addEventListener('keydown', (e) => {
 // work. Durable copies are share links, or the text copied out of the share
 // dialog.
 
+noteVisit();
 const boot = loadBuffer();
 
 /**
@@ -610,7 +655,7 @@ function onEditorChange(_code: string, changes: ChangeSet): void {
  */
 async function runBlock(view: EditorView): Promise<void> {
   if (session.source === null) {
-    setStatus('', 'nothing is running yet · ctrl+enter runs the whole file first');
+    setStatus('', `nothing is running yet · ${runKeys()} runs the whole file first`);
     return;
   }
   const { state } = view;
@@ -624,7 +669,7 @@ async function runBlock(view: EditorView): Promise<void> {
 
   const spliced = session.splice(region.from, region.to);
   if (spliced === null) {
-    setStatus('', 'nothing edited there · ctrl+enter runs the whole file');
+    setStatus('', `nothing edited there · ${runKeys()} runs the whole file`);
     return;
   }
 
@@ -632,9 +677,12 @@ async function runBlock(view: EditorView): Promise<void> {
   // every line as edited.
   const ok = await runEval(spliced.source, { format: false, remaining: spliced.remaining });
   if (!ok) return;                                  // the rig is untouched; the edits stay pending
+  // An output that is not reached matters more than which block went out.
+  const out = describeOutput();
+  if (out !== null && !out.delivered) return;
   const left = spliced.remaining.length;
   setStatus('ok', left === 0
-    ? `✓ ran that block · ${describeOutput()?.text ?? 'no output chosen'}`
+    ? `✓ ran that block · ${out?.text ?? 'no output chosen'}`
     : `✓ ran that block · ${left} edit${left === 1 ? '' : 's'} elsewhere not running`);
 }
 
@@ -925,13 +973,14 @@ onTick((cyclePos, _delta) => {
   } else if (
     _queryFailureMsg !== null
     && _statusMsg !== _queryFailureMsg
-    && _statusKind !== 'error'
+    && (_statusKind !== 'error' || _delivery.owns({ kind: _statusKind, msg: _statusMsg }))
     && performance.now() - _statusAtMs >= QUERY_FAILURE_RECLAIM_MS
   ) {
     // Something unrelated took the bar while those channels are still dark.
     // Reclaim it once that message has had its moment, but never over another
     // error: stomping an eval or format error the user has not read yet would
-    // hide one problem behind another. (The clock is read last, so it costs
+    // hide one problem behind another. An output that is not reached gives way,
+    // because the connection light says that too. (The clock is read last, so it costs
     // nothing on frames where no warning is pending.)
     setStatus('error', _queryFailureMsg);
   }
@@ -1177,7 +1226,7 @@ function resync(): void {
   if (!isRunning()) {
     // A stopped clock is already at zero, and starting one here would put a
     // scene on the rig that nobody asked to run.
-    setStatus('', 'nothing running · ctrl+enter to run');
+    setStatus('', `nothing running · ${runKeys()} to run`);
     return;
   }
   resetPhase();
@@ -1225,33 +1274,22 @@ function refreshOutputIndicator(): void {
  * after that: the connector can go away mid-show, and the interface can be
  * unplugged. Without this, the bar would go on reading "✓ running · art-net →
  * 2.0.0.100" in green with nothing on the wire and the rig frozen on its last
- * frame. Direct output gets the same correction just below.
+ * frame. Direct output opens its socket after the eval has finished, so it is
+ * corrected the same way when that settles. What may be written over what is
+ * in delivery-status.ts.
  */
 function refreshOutputStatus(): void {
   refreshOutputIndicator();
   if (!isRunning()) return;
   const out = describeOutput();
-  if (!out) return;
-  if (out.delivered) setStatus('ok', `✓ running · ${out.text}`);
-  else setStatus('error', `running, but ${out.short} was never reached. ${undeliveredHint()}`);
+  if (out === null) return;
+  if (!_delivery.shouldWrite(deliveryReport(out), { kind: _statusKind, msg: _statusMsg })) return;
+  reportDelivery(out);
 }
 
 onStatusChange(refreshOutputStatus);
 onUsbStatusChange(refreshOutputStatus);
-
-/**
- * Direct output opens its socket asynchronously, so the status written the
- * instant an eval finishes always says "not reached". Correct it when the
- * socket settles, otherwise a working setup reads as broken.
- */
-onDirectStatusChange(() => {
-  refreshOutputIndicator();
-  if (!isRunning()) return;
-  const out = describeOutput();
-  if (!out) return;
-  if (out.delivered) setStatus('ok', `✓ running · ${out.text}`);
-  else setStatus('error', `running, but ${out.short} was never reached. Is the receiver listening?`);
-});
+onDirectStatusChange(refreshOutputStatus);
 
 connectBridge();
 
@@ -1330,23 +1368,34 @@ interface RenderedSimFixture {
 
 let _renderedSim: RenderedSimFixture[] = [];
 
+/**
+ * What the sim says while it has no lamps to draw.
+ *
+ * Nothing is registered until the scene has been evaluated, so "no fixtures
+ * in this scene" before a run, over `const wash = fixture(1, 'rgb')`, would
+ * read as a fault in the scene. Before a run it says how to run, and on a
+ * first visit what this is.
+ */
+function refreshSimEmpty(): void {
+  const first = isFirstVisit();
+  simEmptyEl.classList.toggle('first-visit', first);
+  simEmptyEl.textContent = first
+    ? firstVisitLine()
+    : isRunning() ? 'no fixtures in this scene' : `nothing running · ${runKeys()} to run`;
+}
+
 /** Wipe the sim panel and recreate one unit per registered sim fixture.
  *  Called after every successful evalCode(). */
 function rebuildSimPanel(): void {
   simContainerEl.innerHTML = '';
   _renderedSim = [];
+  // Its lamp is gone, and with it the mouseleave that would have closed it.
+  _hoveredSim = null;
+  tooltipEl.classList.remove('open');
 
   const fixtures = getSimFixtures();
   simEmptyEl.classList.toggle('hidden', fixtures.length > 0);
-  // Nothing is registered until the scene has been evaluated, so a scene that
-  // plainly declares a fixture still has none here until it runs. "no fixtures
-  // in this scene" over `const wash = fixture(1, 'rgb')` would read as a fault
-  // in the scene, and this is the state the app opens in, above the bundled
-  // example. Before a run the panel says how to run instead.
-
-  simEmptyEl.textContent = isRunning()
-    ? 'no fixtures in this scene'
-    : 'nothing running · ctrl+enter to run';
+  refreshSimEmpty();
 
   // Labelled with the names the scene gave its lights where they can be
   // matched by address, so the sim reads like the code. See declared-lights.ts.
@@ -1845,7 +1894,7 @@ function useOutputCode(code: string): void {
     scrollIntoView: true,
   });
   editorView.focus();
-  setStatus('', `${code} is in the scene · ctrl+enter to run it`);
+  setStatus('', `${code} is in the scene · ${runKeys()} to run it`);
 }
 
 /**
@@ -1872,7 +1921,7 @@ function insertPatch(code: string, summary: string): void {
     selection: { anchor: start, head: start + code.length },
     scrollIntoView: true,
   });
-  setStatus('', `added ${summary} · ctrl+enter to run`);
+  setStatus('', `added ${summary} · ${runKeys()} to run`);
 }
 
 // ─── Replacing the buffer ────────────────────────────────────────────────────
@@ -2065,7 +2114,7 @@ async function loadExample(ex: Example): Promise<void> {
   if (ex.code === editorView.state.doc.toString()) {
     saveExample(ex.id, ex.code);
     _dirtySinceFileSave = false;
-    setStatus('', `example: ${ex.label} is already in the editor · ctrl+enter to run`);
+    setStatus('', `example: ${ex.label} is already in the editor · ${runKeys()} to run`);
     return;
   }
   if (!await confirmReplace(`Load the "${ex.label}" example?`)) {
@@ -2075,7 +2124,7 @@ async function loadExample(ex: Example): Promise<void> {
   // Untouched example text is ours, not the user's work, so the next replace
   // has nothing to warn about. buffer.ts seeds a brand-new browser from
   // EXAMPLES[0] on the same reasoning.
-  replaceBuffer(ex.code, `example: ${ex.label} · ctrl+enter to run`, ex.id);
+  replaceBuffer(ex.code, `example: ${ex.label} · ${runKeys()} to run`, ex.id);
 }
 
 // ─── Shared scenes ───────────────────────────────────────────────────────────
@@ -2151,7 +2200,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   // Stripped only once it has been taken, so a refresh does not offer to
   // replace the scene with itself.
   clearShareFromLocation();
-  replaceBuffer(shared.code, 'shared scene loaded · read it, then ctrl+enter to run');
+  replaceBuffer(shared.code, `shared scene loaded · read it, then ${runKeys()} to run`);
 }
 
 // ─── Legacy scenes notice ────────────────────────────────────────────────────
@@ -2466,6 +2515,7 @@ refreshOutputIndicator();
 // hits Ctrl+Enter. Calling stop() unconditionally is a no-op on a cold
 // load and a reset under HMR.
 runStop();
+refreshSimEmpty();
 
 // One-time offer to export the pre-0.3 multi-scene saves as files. Reads the
 // legacy keys; never writes or clears them.
@@ -2501,7 +2551,7 @@ initStrudel().then(() => {
   // whichever order the network decides, and its message, that the code on
   // screen came from a link, says more than the generic hint.
   if (!_openedFromLink) {
-    setStatus('', 'ctrl+enter to run  ·  ctrl+space / ctrl+. to stop  ·  alt+m for minimal view');
+    setStatus('', readyHint());
   }
 });
 
