@@ -121,3 +121,79 @@ describe("lamps typed 'intensity' with no colour beside them", () => {
     expect(finish(p)).toEqual([255, 255, 0, 0]);
   });
 });
+
+describe('a group level on a light with no dimmer', () => {
+  /** A pixel bar at channel 1 with no scalar channel of its own. */
+  function bar(pixelLayout: 'rgb' | 'rgbw' | 'mono', extra: ChannelDef[] = []): FixtureInstance {
+    const span = 2 * (pixelLayout === 'rgbw' ? 4 : pixelLayout === 'mono' ? 1 : 3);
+    defineFixture('light', {
+      name: 'Bar', manufacturer: 'Test', type: 'generic', channelCount: span + extra.length,
+      channels: [{ offset: 0, name: 'pixels', type: 'strip', pixelCount: 2, pixelLayout },
+        ...extra.map((c, i) => ({ ...c, offset: span + i }))],
+    });
+    return fixture(1, 'light');
+  }
+  /** The light on the lit step and on the dark one. */
+  function steps(light: FixtureInstance): [number[], number[]] {
+    const on = finish(light);
+    tick(0.6);
+    return [on, Array.from(getUniverseBuffer(0).slice(0, light.def.channelCount))];
+  }
+
+  it('chases the colour of an rgb bar', () => {
+    const b = bar('rgb');
+    b.color(COLORS.red);
+    group(b).each(blink);
+    expect(steps(b)).toEqual([[255, 0, 0, 255, 0, 0], [0, 0, 0, 0, 0, 0]]);
+  });
+
+  it('is white on a bar nothing has coloured', () => {
+    const b = bar('rgbw');
+    group(b).each(blink);
+    expect(steps(b)).toEqual([[255, 255, 255, 0, 255, 255, 255, 0], new Array(8).fill(0)]);
+  });
+
+  it('scales the white of an rgbw bar with its colour', () => {
+    const b = bar('rgbw');
+    b.color(1, 0, 0, 0.5);
+    group(b).each(blink);
+    expect(steps(b)).toEqual([[255, 0, 0, 128, 255, 0, 0, 128], new Array(8).fill(0)]);
+  });
+
+  it('runs a bar of single-colour cells', () => {
+    const b = bar('mono');
+    group(b).each(blink);
+    expect(steps(b)).toEqual([[255, 255], [0, 0]]);
+  });
+
+  it('leaves white cells beside a colour strip dark unless the scene lit them', () => {
+    const cells: ChannelDef = { offset: 0, name: 'cells', type: 'strip', pixelCount: 1, pixelLayout: 'mono' };
+    const a = bar('rgb', [cells]);
+    a.color(COLORS.red);
+    group(a).each(blink);
+    expect(steps(a)[0]).toEqual([255, 0, 0, 255, 0, 0, 0]);
+
+    clearFixtureActivity();
+    beginStaging();
+    const b = bar('rgb', [cells]);
+    b.color(COLORS.red);
+    (b.cells as { fill(v: number): void }).fill(0.5);
+    group(b).each(blink);
+    expect(steps(b)).toEqual([[255, 0, 0, 255, 0, 0, 128], new Array(7).fill(0)]);
+  });
+
+  it('takes white and amber down with the colour on the dark step', () => {
+    const p = patch(`${RGB} white:color amber:color`);
+    p.color(COLORS.red);
+    set(p, 'white', 0.5);
+    set(p, 'amber', 1);
+    group(p).each(blink);
+    expect(steps(p)).toEqual([[255, 0, 0, 128, 255], [0, 0, 0, 0, 0]]);
+  });
+
+  it("runs a warm and cold par whose lamps are typed 'color'", () => {
+    const p = patch('warm:color cold:color');
+    group(p).each(blink);
+    expect(steps(p)).toEqual([[255, 255], [0, 0]]);
+  });
+});

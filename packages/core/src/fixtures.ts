@@ -666,6 +666,29 @@ function channelsPerPixelOf(ch: ChannelDef): number {
   return ch.pixelLayout === 'rgbw' ? 4 : ch.pixelLayout === 'mono' ? 1 : 3;
 }
 
+/**
+ * Every light-making channel of a fixture as an absolute address: the red,
+ * green and blue that mix a colour, and the emitters beside them.
+ */
+function emitterChannels(def: FixtureDef, startChannel: number): { mix: number[]; others: number[] } {
+  const mix: number[] = [];
+  const others: number[] = [];
+  for (const ch of def.channels) {
+    if (!isEmitterChannel(ch)) continue;
+    const abs = startChannel + ch.offset;
+    if (ch.type === 'strip') {
+      const stride = channelsPerPixelOf(ch);
+      for (let k = 0; k < (ch.pixelCount ?? 0) * stride; k++) {
+        (stride > 1 && k % stride < 3 ? mix : others).push(abs + k);
+      }
+      continue;
+    }
+    const role = mixRole(ch);
+    (role !== null && role !== 'white' ? mix : others).push(abs);
+  }
+  return { mix, others };
+}
+
 /** Tell the grand master which of this fixture's channels make light. See dmx.ts. */
 function markLightChannels(def: FixtureDef, universe: number, startChannel: number): void {
   const dimmer = masterDimmerChannel(def, startChannel);
@@ -3505,15 +3528,19 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
         return;
       }
       // No dimmer: the level goes on the colour, scaling one already set, as
-      // a desk runs an intensity chase over a colour. See levelOnColour.
-      const colourChannels = inst.def.channels
-        .filter((c) => { const r = mixRole(c); return r === 'red' || r === 'green' || r === 'blue'; })
-        .map((c) => inst.startChannel + c.offset);
-      if (colourChannels.length > 0) {
-        levelOnColour(inst.universe, colourChannels, value);
+      // a desk runs an intensity chase over a colour. See levelOnColour. All of
+      // it in one call, scalars and pixels alike, because this is one light: a
+      // red set on the pixels alone is the colour of the whole fixture, and
+      // must not have the rest of it come up white beside it.
+      const { mix, others } = emitterChannels(inst.def, inst.startChannel);
+      if (mix.length === 0) {
+        levelOnColour(inst.universe, others, value);
         return;
       }
-      if (roles.has('white')) setOn('white', value);
+      // White, amber, uv and white cells join in only where the scene lit them,
+      // so a level never brings up a lamp the scene left off.
+      const lit = others.filter((c) => isChannelDriven(inst.universe, c));
+      levelOnColour(inst.universe, [...mix, ...lit], value, mix.length);
     },
   };
 }
