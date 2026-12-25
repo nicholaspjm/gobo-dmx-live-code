@@ -29,6 +29,7 @@ import {
   beginCapture,
   endCapture,
   abortCapture,
+  getActiveUniverses,
   getOverwrittenChannels,
   patchAt,
   commitStaging,
@@ -72,7 +73,9 @@ import {
   stripCommands,
   groupCommands,
 } from './fixtures.js';
-import { sendConfig, connectDirect, isBlockedAsMixedContent, isConnected } from './websocket.js';
+import {
+  sendConfig, releaseConnector, connectDirect, disconnectDirect, getOutputConfig, isBlockedAsMixedContent, isConnected,
+} from './websocket.js';
 import { isUsbConnected, isUsbDmxSupported, setUsbUniverse } from './usb-dmx.js';
 import { midiCC } from './midi-in.js';
 import {
@@ -756,8 +759,8 @@ interface SideEffectBuffer {
   config: BridgeConfig | null;
   bpm: number | null;
   direct: { host: string; port: number } | null;
-  /** From usb(): a universe, null to follow the scene, undefined when not called. */
-  usbUniverse: number | null | undefined;
+  /** The universe usb() asked for, null inside to follow the scene. */
+  usb: { universe: number | null } | null;
 }
 
 /**
@@ -892,12 +895,13 @@ function requireUsb(universe?: number): void {
       throw new Error(`usb(${String(universe)}): a universe is a whole number from 0 up. Leave it out to send whichever universe the scene drives.`);
     }
   }
-  // Every run re-states the output, so null is what lets a scene drop the
-  // argument again and go back to following itself. Held with the run: with an
-  // interface connected this decides which universe is on the wire.
-  if (_activeBuffer === null) setUsbUniverse(universe ?? null);
-  else _activeBuffer.usbUniverse = universe ?? null;
-  if (isUsbConnected()) return;
+  if (isUsbConnected()) {
+    // Every run states the output again, so leaving the argument out is what
+    // lets a scene go back to following itself.
+    if (_activeBuffer === null) applyUsb(universe ?? null);
+    else _activeBuffer.usb = { universe: universe ?? null };
+    return;
+  }
   if (!isUsbDmxSupported()) {
     throw new Error('usb() needs WebSerial, which Chrome and Edge have but Firefox and Safari do not.');
   }
@@ -924,12 +928,57 @@ function applyDirect(host: string, port: number): void {
   connectDirect(host, port);
 }
 
+function applyUsb(universe: number | null): void {
+  setUsbUniverse(universe);
+  _usbNamed = true;
+}
+
+let _usbNamed = false;
+
+/**
+ * Whether the scene's output is usb(), as opposed to a box that is only
+ * plugged in. Tells the status line whether an unplugged interface matters.
+ */
+export function isUsbNamed(): boolean {
+  return _usbNamed;
+}
+
 /** Apply a run's buffered calls. Call after the staged defs are committed. */
 function flushSideEffects(buffer: SideEffectBuffer): void {
-  if (buffer.usbUniverse !== undefined) setUsbUniverse(buffer.usbUniverse);
+  // Outputs the last scene used and this one does not are darkened and let go,
+  // so changing the output line moves the show instead of leaving the old rig
+  // on its last look. A run that names no output keeps the ones it has.
+  if (buffer.config !== null || buffer.direct !== null || buffer.usb !== null) {
+    if (buffer.config === null) releaseConnector();
+    if (buffer.direct === null) disconnectDirect();
+    if (buffer.usb === null) _usbNamed = false;
+  }
   if (buffer.config !== null) sendConfig(buffer.config);
   if (buffer.bpm !== null) setBPM(buffer.bpm);
   if (buffer.direct !== null) applyDirect(buffer.direct.host, buffer.direct.port);
+  if (buffer.usb !== null) applyUsb(buffer.usb.universe);
+}
+
+/**
+ * Two scene universes that sacn() puts on one wire universe, or null.
+ *
+ * sACN numbers universes from 1 and a scene from 0, so the connector sends
+ * scene universe 0 on the base sacn() names, 1 unless told otherwise. A second
+ * universe patched on that same number shares the wire with it, and the two
+ * overwrite each other every frame, which on a rig is a flicker.
+ */
+function sacnCollisionNote(): string | null {
+  const config = getOutputConfig()?.config as { mode?: string; sacn?: { universe?: number } } | undefined;
+  if (config?.mode !== 'sacn') return null;
+  // The connector reads a base it cannot use as 1.
+  const asked = config.sacn?.universe ?? 1;
+  const base = Number.isInteger(asked) && asked >= 1 && asked <= 63999 ? asked : 1;
+  const used = getActiveUniverses();
+  if (!used.includes(0) || !used.includes(base)) return null;
+  let free = base + 1;
+  while (used.includes(free)) free++;
+  return `universes 0 and ${base} both go out as sACN universe ${base} and overwrite each other. `
+    + `Move what is on universe ${base} to ${free}, as in uni(${free}, …) or fixture(1, '…', ${free}).`;
 }
 
 // ─── register: extend Pattern with a custom chain method ───────────────────
@@ -1964,7 +2013,7 @@ export function evalCode(code: string): EvalResult {
   _impliedColour = [];
   _soundNotes = new Set();
 
-  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usbUniverse: undefined };
+  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usb: null };
 
   const ctx: Record<string, unknown> = {
     // Colours, as identifiers. A colour is a value here rather than a quoted
@@ -2200,7 +2249,7 @@ export function evalCode(code: string): EvalResult {
         : `${[..._soundNotes].map((n) => `.${n}()`).join(', ')} ${_soundNotes.size === 1 ? 'shapes' : 'shape'} sound in Strudel and `
           + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`
           + ([..._soundNotes].some((n) => /^fade/.test(n)) ? ' A light fades with .fadeIn(beats) and .fadeOut(beats).' : '');
-      const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
+      const warning = [outputWarning, sacnCollisionNote(), impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
         .filter((w) => w !== null).join(' ') || null;
       if (warning !== null) {
         // The status line is the UI's to write, and it may be showing something

@@ -24,7 +24,9 @@ import {
   getOutputConfig,
   isConnected,
   isDirectConnected,
+  getConnectorProblems,
   isUsbConnected,
+  isUsbNamed,
   isUsbDmxSupported,
   type ConnectorNotice,
 } from '@gobo/core';
@@ -281,6 +283,18 @@ export function outputVerdict(id: OutputId): OutputVerdict {
         warn: true,
       };
     }
+    // What the connector says about the output it has been given, which is the
+    // scene's own and none of the others listed here.
+    const problems = id === currentOutputId() ? getConnectorProblems() : [];
+    if (problems.length > 0) {
+      const failing = problems.some((p) => p.level === 'error');
+      return {
+        ready: !failing,
+        badge: failing ? 'not getting out' : 'check this',
+        reason: problems.map((p) => p.text).join(' '),
+        warn: true,
+      };
+    }
     return {
       ready: true,
       badge: 'works here',
@@ -314,7 +328,7 @@ export function currentOutputId(): OutputId | null {
   const out = getOutputConfig();
   const mode = out ? String((out.config as { mode?: unknown }).mode ?? '') : '';
   if (mode === 'artnet' || mode === 'sacn' || mode === 'osc' || mode === 'mock') return mode;
-  if (isUsbConnected()) return 'usb';
+  if (isUsbConnected() || isUsbNamed()) return 'usb';
   return null;
 }
 
@@ -394,7 +408,7 @@ function resolveConnection(): ConnectionSummary {
   const config = getOutputConfig();
   const usb = isUsbConnected();
 
-  if (!direct && !config && !usb) {
+  if (!direct && !config && !usb && !isUsbNamed()) {
     if (isBridgeConnected()) {
       return {
         state: 'ready',

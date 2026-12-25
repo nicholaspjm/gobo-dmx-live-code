@@ -149,7 +149,7 @@ export const DOCS: DocSection[] = [
     category: 'output',
     title: 'output',
     blurb:
-      'Pick where DMX data goes. Call exactly one of these at the top of your code. Switching while running reconfigures on the fly. Two of the six work in a plain browser with nothing installed, usb() and td(); artnet(), sacn(), osc() and mock() need something on this machine to send them: gobo run locally, or the connector.',
+      'Pick where DMX data goes. Call exactly one of these at the top of your code. Switching while running reconfigures on the fly and leaves the old output dark; a run that names none keeps the one it had. Two of the six work in a plain browser with nothing installed, usb() and td(); artnet(), sacn(), osc() and mock() need something on this machine to send them: gobo run locally, or the connector.',
     entries: [
       {
         name: 'artnet',
@@ -183,7 +183,7 @@ export const DOCS: DocSection[] = [
         name: 'usb',
         signature: 'usb()  ·  usb(universe)',
         description:
-          'Drives a USB DMX box straight from the browser, with nothing installed, in Chrome or Edge. Open the outputs panel from the connection light and choose usb first to pick the device, because a browser needs a click for that and a scene cannot do it. Then call usb(). Speaks the Enttec DMX USB Pro protocol, which most interfaces use. Raw FTDI dongles that expect the host to time the DMX break are not supported. A DMX line carries one universe, and by default it is whichever universe the scene drives. Pass a number, as in usb(1), to fix it.',
+          'Drives a USB DMX box straight from the browser, with nothing installed, in Chrome or Edge. Open the outputs panel from the connection light and choose usb first to pick the device, because a browser needs a click for that and a scene cannot do it. Then call usb(). Speaks the Enttec DMX USB Pro protocol, which most interfaces use. Raw FTDI dongles that expect the host to time the DMX break are not supported. A DMX line carries one universe, and by default it is whichever universe the scene drives. Pass a number, as in usb(1), to fix it. If the box is unplugged mid-show, plugging it back in is enough.',
         example: "usb()      // the universe the scene drives\nusb(1)     // that one, whatever the scene does",
       },
       {

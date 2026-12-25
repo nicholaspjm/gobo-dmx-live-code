@@ -42,17 +42,25 @@ import {
   onStatusChange,
   getOutputConfig,
   getConnectorNetworks,
+  getConnectorProblems,
   getDirectUrl,
   isDirectConnected,
   onDirectStatusChange,
+  SendPacer,
   sendUniverseState,
+  sendBlackout,
   sendUsbDmx,
   getUsbUniverse,
   isUsbConnected,
+  isUsbLost,
+  isUsbNamed,
+  watchUsbPorts,
   connectUsbDmx,
   disconnectUsbDmx,
   isUsbDmxSupported,
   reconnectUsbDmx,
+  restoreMidi,
+  onMidiStatusChange,
   onUsbStatusChange,
   restoreLibraryFixtures,
   getSimFixtures,
@@ -122,7 +130,9 @@ import {
   currentOutputId,
   isDesktopBuild,
 } from './outputs.js';
-import { artnetTargetProblem, isLoopbackHost } from './artnet-target.js';
+import { describeLinks, runningStatus, type Links, type OutputState } from './output-status.js';
+import { readBpm, showBpm, tappedBpm } from './tempo.js';
+import { keepAwake } from './wake-lock.js';
 
 // First, so a failure during start-up is already in the log panel when
 // someone opens it.
@@ -261,18 +271,11 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // A DMX line carries one universe, so a USB box gets only one. A scene
     // that names a second universe would lose that half of its output without
     // a word, so undeliveredUniverseNote() reports it in the same mark.
-    const note = [result.warning ?? null, undeliveredUniverseNote()]
+    _runNote = [result.warning ?? null, undeliveredUniverseNote()]
       .filter((n) => n !== null).join(' ') || null;
-    const mark = note === null ? '' : ' · ⚠ see log';
-    if (out && !out.delivered) {
-      setStatus('error', `running, but ${out.short} was never reached. ${undeliveredHint()}`);
-      if (out.short !== 'td()') showConnectorBanner(out.short);
-    } else if (out) {
-      setConnectorBannerOpen(false);
-      setStatus('ok', `✓ running · ${out.text}${mark}`, note ?? undefined);
-    } else {
-      setStatus('ok', `✓ running${mark}`, note ?? undefined);
-    }
+    showRunning();
+    if (out && !out.delivered) showConnectorBanner(out.short);
+    else if (out) setConnectorBannerOpen(false);
     if (!isRunning()) start();
     flashRun();
     // Rebuild inline editor visualizations to reflect any .viz() calls
@@ -358,13 +361,14 @@ function runStop(): void {
   // The zeroing lives here rather than in clearDefs() so that an eval cannot
   // black the rig out as a side effect of clearing defs. clearDefs() stops
   // anything from being redriven, fill(0) darkens the buffers now (the
-  // scheduler tick that would rewrite them is stopped), and sendUniverseState
-  // pushes that frame to hardware.
+  // scheduler tick that would rewrite them is stopped), and sendBlackout()
+  // sends the zeros, every time, in case the last ones were lost.
   if (panic) {
     clearDefs();
     for (const buf of getAllUniverses().values()) buf.fill(0);
-    sendUniverseState(getAllUniverses());
-    if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
+    sendBlackout();
+    // Also while the box is unplugged, so that it comes back dark.
+    sendUsbDmx(getUniverseBuffer(usbUniverse()));
     updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
     drawDark();
   }
@@ -382,50 +386,30 @@ let _statusKind: '' | 'ok' | 'error' = '';
 let _statusMsg = '';
 let _statusAtMs = 0;
 
-/**
- * Where DMX is going, for the run status line.
- *
- * artnet() and friends only queue a message for the bridge. With no bridge
- * running the scene still evaluates and the visualizer still animates, so
- * nothing on screen says the rig is receiving nothing. The status line names
- * the target on every run, and says when it was never reached.
- */
-function describeOutput(): { text: string; short: string; delivered: boolean } | null {
-  // Direct output bypasses the bridge entirely: the page holds the socket, so
-  // its own connection state is what matters, not the bridge's.
-  const direct = getDirectUrl();
-  if (direct) return { text: `td() → ${direct}`, short: 'td()', delivered: isDirectConnected() };
-
-  const out = getOutputConfig();
-  if (!out) return null;
-  const c = out.config as {
-    mode?: string;
-    artnet?: { host?: string; port?: number };
-    osc?: { host?: string; port?: number };
-    sacn?: { universe?: number };
+/** The state of every output link, for the status line. */
+function outputLinks(): Links {
+  const url = getDirectUrl();
+  return {
+    td: url === null ? null : { url, connected: isDirectConnected() },
+    connector: getOutputConfig(),
+    networks: getConnectorNetworks(),
+    problems: getConnectorProblems(),
+    usb: { connected: isUsbConnected(), named: isUsbNamed(), lost: isUsbLost() },
   };
-  const mode = String(c.mode ?? 'unknown');
-  let text = mode;
-  // artnet() with no address sends to this machine, which is right for a
-  // visualiser or TouchDesigner here and silent for a node on the network. The
-  // bare address reads as a destination either way, so the line says which.
-  if (mode === 'artnet') {
-    const host = c.artnet?.host ?? '?';
-    const port = c.artnet?.port ?? 6454;
-    if (isLoopbackHost(host)) {
-      text = `art-net to this computer only (${host}:${port}), artnet('node ip') for the rig`;
-    } else if (artnetTargetProblem(host, getConnectorNetworks()) !== null) {
-      text = `art-net ${host}:${port}, which this computer cannot reach: see outputs`;
-    } else {
-      text = `art-net ${host}:${port}`;
-    }
-  }
-  else if (mode === 'osc') text = `osc ${c.osc?.host ?? '?'}:${c.osc?.port ?? 9000}`;
-  else if (mode === 'sacn') text = `sacn base universe ${c.sacn?.universe ?? 1}`;
-  else if (mode === 'mock') text = 'mock (console only)';
-  // `short` is the call that chose the output, for use inside a longer
-  // sentence ("artnet() is going nowhere"), where the full text reads badly.
-  return { text, short: `${mode}()`, delivered: out.delivered };
+}
+
+function describeOutput(): OutputState | null {
+  return describeLinks(outputLinks());
+}
+
+/** What the last run had to say, kept so that a connection changing later does
+ *  not take it off the bar. */
+let _runNote: string | null = null;
+
+/** Write the status line of a running scene. */
+function showRunning(): void {
+  const { kind, msg, full } = runningStatus(outputLinks(), _runNote, undeliveredHint());
+  setStatus(kind, msg, full);
 }
 
 function setStatus(kind: '' | 'ok' | 'error', msg: string, full?: string): void {
@@ -779,7 +763,7 @@ window.addEventListener('pagehide', () => {
 function blackoutOnTheWayOut(): void {
   if (!isUsbConnected() && !isDirectConnected()) return;
   for (const buf of getAllUniverses().values()) buf.fill(0);
-  sendUniverseState(getAllUniverses());
+  sendBlackout();
   if (isUsbConnected()) sendUsbDmx(getUniverseBuffer(usbUniverse()));
 }
 
@@ -854,7 +838,7 @@ initVisualizer(visualizerEl);
 // a WiFi link. Configurable via settings.sendRate: default 40 Hz, just under
 // what DMX itself carries, lower for wireless rigs. Read fresh each tick so it
 // can change live without re-evaluating.
-let _lastSendMs = 0;
+const _sendPacer = new SendPacer();
 
 // Patterns run user code on every query, so a scene can start throwing long
 // after evalCode() reported success. tick() contains that: the offending
@@ -930,11 +914,8 @@ onTick((cyclePos, _delta) => {
   // 3. Push to the level strip, following whichever universe the scene drives.
   updateVisualizer(getUniverseSnapshot(visualizedUniverse()));
 
-  // 4. Send to bridge (time-throttled to the configured send rate).
-  const sendIntervalMs = 1000 / getSettings().sendRate;
-  const now = performance.now();
-  if (now - _lastSendMs >= sendIntervalMs) {
-    _lastSendMs = now;
+  // 4. Send to the outputs, at the configured send rate.
+  if (_sendPacer.ready(performance.now(), getSettings().sendRate)) {
     sendUniverseState(getAllUniverses());
     // A USB DMX interface carries one universe, so it gets the primary one.
     // Anything on another universe is a network output's job. Sent on the same
@@ -982,13 +963,14 @@ function refreshTransport(): void {
 let _bpmEditing = false;
 
 setInterval(() => {
-  if (!_bpmEditing) bpmValEl.textContent = String(getBPM());
+  if (!_bpmEditing) bpmValEl.textContent = showBpm(getBPM());
   cycleFillEl.style.width = `${(getCycleFraction() * 100).toFixed(1)}%`;
   // Polled rather than pushed. A scene can stop itself, and the scheduler can
   // stop for reasons that never pass through runStop(), so reading the engine
   // on the same tick as the tempo keeps the buttons correct, where a callback
   // on each of our own entry points would miss some stops.
   refreshTransport();
+  keepAwake(isRunning());
 }, 100);
 
 // ─── BPM inline edit ─────────────────────────────────────────────────────────
@@ -996,19 +978,24 @@ setInterval(() => {
 // Enter or blur to commit. Escape cancels and restores the live value.
 // Clamped to the scheduler's 1..400 range; anything invalid reverts.
 
+/** What the field read when the cursor went in. */
+let _bpmBeforeEdit = '';
+
 function commitBpmEdit(): void {
-  const raw = (bpmValEl.textContent ?? '').trim();
-  const v = parseInt(raw, 10);
-  if (Number.isFinite(v) && v >= 1 && v <= 400) {
-    setBPM(v);
+  const text = bpmValEl.textContent ?? '';
+  // Clicking the number and leaving is not an edit. The field shows two
+  // decimals, so writing it back would move a tempo that has more.
+  if (text !== _bpmBeforeEdit) {
+    const bpm = readBpm(text);
+    if (bpm !== null) setBPM(bpm);
   }
-  // Snap the text to the authoritative value: the normalized int on a
-  // successful commit, the previous value on invalid input.
-  bpmValEl.textContent = String(getBPM());
+  // Back to the tempo in force, which is the old one if the text was no use.
+  bpmValEl.textContent = showBpm(getBPM());
 }
 
 bpmValEl.addEventListener('focus', () => {
   _bpmEditing = true;
+  _bpmBeforeEdit = bpmValEl.textContent ?? '';
   // Select all so typing replaces the current value (matches typical
   // "click a field, type a number" UX).
   const range = document.createRange();
@@ -1029,7 +1016,7 @@ bpmValEl.addEventListener('keydown', (e) => {
     bpmValEl.blur();      // triggers commit
   } else if (e.key === 'Escape') {
     e.preventDefault();
-    bpmValEl.textContent = String(getBPM());  // revert first
+    bpmValEl.textContent = _bpmBeforeEdit;  // put back, so nothing is committed
     bpmValEl.blur();
   }
 });
@@ -1044,16 +1031,16 @@ bpmValEl.addEventListener('keydown', (e) => {
  * inline editor commits through, so there is one clamp rather than two.
  *
  * The ends hold rather than wrap, because setBPM clamps to 1..400: 400 doubled
- * stays 400, and 1 halved stays 1 whichever way the rounding falls. The readout
- * is repainted from getBPM() rather than from the number computed here, so a
- * clamped value shows the tempo in force.
+ * stays 400, and 1 halved stays 1. The readout is repainted from getBPM()
+ * rather than from the number computed here, so a clamped value shows the tempo
+ * in force.
  */
 function scaleBpm(factor: number): void {
-  setBPM(Math.round(getBPM() * factor));
+  setBPM(getBPM() * factor);
   // Painted now rather than on the next 100ms status tick: a button that takes
   // a tenth of a second to show anything reads as a button that missed the
   // click.
-  bpmValEl.textContent = String(getBPM());
+  bpmValEl.textContent = showBpm(getBPM());
 }
 
 bpmHalveEl.addEventListener('click', () => scaleBpm(0.5));
@@ -1061,38 +1048,31 @@ bpmDoubleEl.addEventListener('click', () => scaleBpm(2));
 
 // ─── Tap tempo ───────────────────────────────────────────────────────────────
 // Click the `tap` button or press T (outside the editor and other inputs) to
-// tap along with the beat. From the second tap on, a rolling buffer of
-// timestamps is averaged and the resulting BPM pushed into the scheduler.
+// tap along with the beat. From the second tap on, the last few taps give a
+// tempo, which goes straight into the scheduler. See tappedBpm().
 // A 2-second gap without a tap resets the buffer so a new tempo starts clean.
 
 const TAP_GAP_RESET_MS = 2000;
 const TAP_BUFFER = 8;
 let _taps: number[] = [];
 
-function tap(): void {
-  const now = performance.now();
+/** `now` is the event's own time, so a busy page does not delay the tap. */
+function tap(now: number): void {
   if (_taps.length > 0 && now - _taps[_taps.length - 1] > TAP_GAP_RESET_MS) {
     _taps = [];
   }
   _taps.push(now);
   if (_taps.length > TAP_BUFFER) _taps.shift();
 
-  if (_taps.length >= 2) {
-    // Average of consecutive intervals: more forgiving of one miss-tap than
-    // comparing first to last.
-    let sum = 0;
-    for (let i = 1; i < _taps.length; i++) sum += _taps[i] - _taps[i - 1];
-    const avgMs = sum / (_taps.length - 1);
-    const bpm = Math.round(60000 / avgMs);
-    if (bpm >= 1 && bpm <= 400) setBPM(bpm);
-  }
+  const bpm = tappedBpm(_taps);
+  if (bpm !== null) setBPM(bpm);
 
   // 100ms flash on the button as feedback for the tap.
   bpmTapEl.classList.add('flash');
   setTimeout(() => bpmTapEl.classList.remove('flash'), 100);
 }
 
-bpmTapEl.addEventListener('click', tap);
+bpmTapEl.addEventListener('click', (e) => tap(e.timeStamp));
 
 // Global T hotkey, suppressed whenever focus is somewhere text is typed
 // (editor, BPM field, search input) so it doesn't collide with text entry.
@@ -1104,7 +1084,7 @@ document.addEventListener('keydown', (e) => {
     '.cm-editor, input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]',
   )) return;
   e.preventDefault();
-  tap();
+  tap(e.timeStamp);
 });
 
 // ─── Address bar copy ────────────────────────────────────────────────────────
@@ -1173,7 +1153,7 @@ function resync(): void {
   }
   resetPhase();
   // The message includes the tempo to show that resync left it alone.
-  setStatus('ok', `resynced · cycle back to 1 · ${getBPM()} bpm`);
+  setStatus('ok', `resynced · cycle back to 1 · ${showBpm(getBPM())} bpm`);
 }
 
 bpmResyncEl.addEventListener('click', resync);
@@ -1216,33 +1196,33 @@ function refreshOutputIndicator(): void {
  * after that: the connector can go away mid-show, and the interface can be
  * unplugged. Without this, the bar would go on reading "✓ running · art-net →
  * 2.0.0.100" in green with nothing on the wire and the rig frozen on its last
- * frame. Direct output gets the same correction just below.
+ * frame. td() opens its socket after the run that asked for it, so its first
+ * status always says "not reached" and is corrected here too.
  */
 function refreshOutputStatus(): void {
   refreshOutputIndicator();
-  if (!isRunning()) return;
-  const out = describeOutput();
-  if (!out) return;
-  if (out.delivered) setStatus('ok', `✓ running · ${out.text}`);
-  else setStatus('error', `running, but ${out.short} was never reached. ${undeliveredHint()}`);
+  if (isRunning() && describeOutput()) showRunning();
 }
 
+/** Problems already in the log, so each is written once while it lasts. */
+let _loggedProblems = new Set<string>();
+
+/** Keep the connector's side of the story in the log, where it can be read in
+ *  full and later. The connector often has no window to read it in. */
+function logConnectorProblems(): void {
+  const now = getConnectorProblems();
+  for (const p of now) {
+    if (_loggedProblems.has(p.text)) continue;
+    if (p.level === 'error') console.error(`[gobo] ${p.text}`);
+    else console.warn(`[gobo] ${p.text}`);
+  }
+  _loggedProblems = new Set(now.map((p) => p.text));
+}
+
+onStatusChange(logConnectorProblems);
 onStatusChange(refreshOutputStatus);
 onUsbStatusChange(refreshOutputStatus);
-
-/**
- * Direct output opens its socket asynchronously, so the status written the
- * instant an eval finishes always says "not reached". Correct it when the
- * socket settles, otherwise a working setup reads as broken.
- */
-onDirectStatusChange(() => {
-  refreshOutputIndicator();
-  if (!isRunning()) return;
-  const out = describeOutput();
-  if (!out) return;
-  if (out.delivered) setStatus('ok', `✓ running · ${out.text}`);
-  else setStatus('error', `running, but ${out.short} was never reached. Is the receiver listening?`);
-});
+onDirectStatusChange(refreshOutputStatus);
 
 connectBridge();
 
@@ -2484,9 +2464,15 @@ onUsbStatusChange(() => {
 // through the chooser a second time. Nothing is prompted here: getPorts() only ever
 // returns devices the user has already picked, so this is silent when there
 // are none, and silent when it fails.
+watchUsbPorts();
 void reconnectUsbDmx().then((reconnected) => {
   if (reconnected) setStatus('ok', 'usb interface reconnected');
 });
+
+// The same for MIDI in, when it was on last time and the browser still allows
+// it. Without this a scene using midi() refuses to run after a reload.
+onMidiStatusChange(() => _outputsPanel?.refresh());
+void restoreMidi();
 
 /** Connect or disconnect the interface. Called by the outputs panel's usb
  *  row, which is why it is a named function rather than an inline handler. */
@@ -2553,13 +2539,18 @@ function setConnectorBannerOpen(open: boolean): void {
   connectorBannerEl.setAttribute('aria-hidden', open ? 'false' : 'true');
 }
 
+/** Whether the output being reported is one the connector carries. */
+function needsConnector(out: OutputState): boolean {
+  return out.short !== 'td()' && out.short !== 'usb()';
+}
+
 function showConnectorBanner(target: string): void {
   // Wait out the grace period, and say nothing if the bridge turns up meanwhile.
   if (_connectorPromptTimer) clearTimeout(_connectorPromptTimer);
   _connectorPromptTimer = setTimeout(() => {
     _connectorPromptTimer = null;
     const out = describeOutput();
-    if (!out || out.delivered) return;
+    if (!out || out.delivered || !needsConnector(out)) return;
     renderConnectorBanner(target);
   }, CONNECT_GRACE_MS);
 }
@@ -2617,7 +2608,7 @@ if (!servedLocally()) {
     refreshOutputStatus();
     if (connectorBannerEl.classList.contains('open')) {
       const out = describeOutput();
-      if (out && !out.delivered) renderConnectorBanner(out.short);
+      if (out && !out.delivered && needsConnector(out)) renderConnectorBanner(out.short);
       else setConnectorBannerOpen(false);
     }
   });

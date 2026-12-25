@@ -5,12 +5,15 @@
  *
  * Wire format (JSON):
  *   { type: "dmx", universes: { "1": [0, 128, 255, ...], ... } }
+ * with `blackout: true` added on the frame stop sends.
  *
- * The bridge replies on the same socket only to announce its version. See
- * connector-version.ts for that message and what the page does with it.
+ * The bridge replies on the same socket with its version and with what is
+ * wrong with its output. See connector-version.ts and connector-status.ts.
  */
 
 import { parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
+import { parseConnectorStatus, type ConnectorProblem } from './connector-status.js';
+import { SCREEN_UNIVERSE } from './screen.js';
 
 // The UI reaches this package through its index, which re-exports this file, so
 // the version helpers are re-exported here. They are pure and hold no socket;
@@ -108,6 +111,7 @@ let _loggedOutage = false;
 let _connectorVersion: string | null = null;
 let _connectorUpdates = false;
 let _connectorNetworks: LocalNetwork[] = [];
+let _connectorProblems: ConnectorProblem[] = [];
 let _connectedAt = 0;
 let _helloTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -178,10 +182,16 @@ export function getConnectorNetworks(): LocalNetwork[] {
   return _connected ? _connectorNetworks : [];
 }
 
+/** What the connector says is wrong with its output. Empty when nothing is. */
+export function getConnectorProblems(): readonly ConnectorProblem[] {
+  return _connectorProblems;
+}
+
 function forgetConnector(): void {
   _connectorVersion = null;
   _connectorUpdates = false;
   _connectorNetworks = [];
+  _connectorProblems = [];
   if (_helloTimer) {
     clearTimeout(_helloTimer);
     _helloTimer = null;
@@ -228,6 +238,8 @@ export function connectBridge(url = BRIDGE_URL): void {
     // Re-apply the scene's output config. A fresh bridge starts on whatever
     // bridge.config.json says, which is not where the scene asked to send.
     flushConfig();
+    // After the config, so the dark frame goes to the scene's own target.
+    if (_bridgeLink.owesDark) blackoutLink(_bridgeLink);
     for (const fn of _onStatusChange) fn(true);
     console.log('[gobo] bridge connected');
   };
@@ -236,9 +248,14 @@ export function connectBridge(url = BRIDGE_URL): void {
   // whatever else the scene named, is never a connector, and has no message
   // handler.
   _ws.onmessage = (ev: MessageEvent) => {
-    // Unrecognised messages are dropped silently. This direction carries one
-    // message type and will carry more, and a page that rejected unknown ones
-    // would break against the first connector newer than itself.
+    const problems = parseConnectorStatus(ev.data);
+    if (problems) {
+      _connectorProblems = problems;
+      announceConnector();
+      return;
+    }
+    // Unrecognised messages are dropped silently. A page that rejected unknown
+    // ones would break against the first connector newer than itself.
     const msg = parseConnectorMessage(ev.data);
     if (!msg) return;
     _connectorVersion = msg.version;
@@ -309,6 +326,7 @@ export function sendConfig(config: Record<string, unknown>): void {
   // so the UI can tell the operator their output is not going anywhere yet.
   _lastConfig = config;
   _configDelivered = false;
+  _released = false;
   flushConfig();
   // The scene has just asked for an output the connector has to carry, so
   // retry now instead of waiting out the backoff.
@@ -337,51 +355,160 @@ export function getOutputConfig(): { config: Record<string, unknown>; delivered:
 }
 
 /**
- * Send universe state to the bridge. Called on each scheduler tick.
+ * What one socket has been sent.
  *
- * Skips idle universes (those that have never carried data) to cut traffic. A
- * universe that was non-zero and is now all-zero gets one final zero-frame so
- * downstream fixtures go dark. Without it, Art-Net / sACN / OSC receivers latch
- * their last value and a commented-out pattern leaves the rig on its last
- * colour.
- *
- * `_wasNonZero` tracks the per-universe "has been live" state across calls so
- * we can detect the dark transition. A universe is added when we send live data
- * and removed after the trailing zero-frame; from then on idle frames are
- * skipped again.
+ * Kept per socket, because the connector and a td() receiver come and go
+ * separately: a frame one of them missed is still owed to it after the other
+ * has had it.
  */
-const _wasNonZero = new Set<number>();
+interface Link {
+  socket: () => WebSocket | null;
+  /** Universes whose last frame carried light, so the receiver is holding it. */
+  lit: Set<number>;
+  /** Every universe that has carried light on this link. A blackout covers all
+   *  of them, whatever `lit` believes, since an earlier one can have been lost. */
+  used: Set<number>;
+  /** A blackout asked for while the socket was down, to send when it is back. */
+  owesDark: boolean;
+  /** Length of the last frame sent, to judge a backlog by. */
+  frameBytes: number;
+  /** Set while a frame is held back because the receiver is behind. */
+  held: ReturnType<typeof setTimeout> | null;
+}
 
+function createLink(socket: () => WebSocket | null): Link {
+  return { socket, lit: new Set(), used: new Set(), owesDark: false, frameBytes: 0, held: null };
+}
+
+const _bridgeLink = createLink(() => _ws);
+const _directLink = createLink(() => _direct);
+
+/** Set when a scene has moved off the connector's outputs. See releaseConnector(). */
+let _released = false;
+
+/**
+ * Frames allowed to wait in a socket before new ones are held back.
+ *
+ * A receiver that stops reading would otherwise be queued for without limit,
+ * then play every stale frame before it reached the blackout.
+ */
+const MAX_WAITING_FRAMES = 2;
+const HELD_RETRY_MS = 20;
+
+function openSocket(link: Link): WebSocket | null {
+  const socket = link.socket();
+  return socket?.readyState === WebSocket.OPEN ? socket : null;
+}
+
+function transmit(socket: WebSocket, message: string): boolean {
+  try {
+    socket.send(message);
+    return true;
+  } catch {
+    // The socket can close between the readyState check and the send.
+    return false;
+  }
+}
+
+function dropHeld(link: Link): void {
+  if (link.held !== null) clearTimeout(link.held);
+  link.held = null;
+}
+
+/**
+ * Send universe state to the outputs. Called at the send rate while a scene
+ * runs.
+ *
+ * Skips universes that have never carried light, to cut traffic. One that was
+ * lit and is now all zero gets one final zero frame so fixtures go dark:
+ * Art-Net, sACN and OSC receivers latch their last value, and without it a
+ * commented-out pattern leaves the rig on its last colour.
+ */
 export function sendUniverseState(universes: Map<number, Uint8Array>): void {
-  const bridgeOpen = _ws?.readyState === WebSocket.OPEN;
-  const directOpen = isDirectOpen();
-  if (!bridgeOpen && !directOpen) return;
+  if (!_released) sendToLink(_bridgeLink, universes);
+  sendToLink(_directLink, universes);
+}
+
+function sendToLink(link: Link, universes: Map<number, Uint8Array>): void {
+  // A scene is running again, so a blackout from before it is out of date.
+  // Anything it left lit goes dark through `lit` below.
+  link.owesDark = false;
+  dropHeld(link);
+  const socket = openSocket(link);
+  if (!socket) return;
+
+  if (link.frameBytes > 0 && socket.bufferedAmount > link.frameBytes * MAX_WAITING_FRAMES) {
+    // Checked before `lit` changes, so a universe that has just gone dark
+    // still gets its zero frame later. The buffers are read again when the
+    // retry runs, so what goes out is the newest frame, and it goes out even
+    // if the scene is stopped on it and no other frame follows.
+    link.held = setTimeout(() => {
+      link.held = null;
+      sendToLink(link, universes);
+    }, HELD_RETRY_MS);
+    return;
+  }
 
   const payload: Record<string, number[]> = {};
+  const lit: number[] = [];
+  const dark: number[] = [];
   for (const [universe, buffer] of universes) {
-    const hasData = buffer.some((v) => v > 0);
-    if (hasData) {
-      payload[String(universe)] = Array.from(buffer);
-      _wasNonZero.add(universe);
-    } else if (_wasNonZero.has(universe)) {
-      // Just went dark: emit one zero-frame to clear downstream fixtures,
-      // then drop out of the set so subsequent idle frames are skipped.
-      payload[String(universe)] = Array.from(buffer);
-      _wasNonZero.delete(universe);
-    }
+    // The lights screen() draws on the page live in a universe of their own,
+    // which no fixture is patched to.
+    if (universe === SCREEN_UNIVERSE) continue;
+    if (buffer.some((v) => v > 0)) lit.push(universe);
+    else if (link.lit.has(universe)) dark.push(universe);
+    else continue;
+    payload[String(universe)] = Array.from(buffer);
   }
+  if (lit.length === 0 && dark.length === 0) return;
 
-  if (Object.keys(payload).length === 0) return;
   const frame = JSON.stringify({ type: 'dmx', universes: payload });
+  if (!transmit(socket, frame)) return;
+  link.frameBytes = frame.length;
+  for (const u of lit) { link.lit.add(u); link.used.add(u); }
+  for (const u of dark) link.lit.delete(u);
+}
 
-  if (bridgeOpen) {
-    try {
-      _ws!.send(frame);
-    } catch {
-      // Socket might have closed between the check and the send
-    }
-  }
-  sendDirect(frame);
+/**
+ * Darken every universe that has carried light, on every output. This is stop.
+ *
+ * Sends zeros each time it is called, dark already or not: a packet can be
+ * lost on the way to the rig, and pressing stop again is what anyone does when
+ * the lights stay on. It never waits behind a backlog, and with the connection
+ * down it is sent as soon as the connection returns. The message is marked, so
+ * the connector repeats it even where it thinks the universe is dark already.
+ */
+export function sendBlackout(): void {
+  blackoutLink(_bridgeLink);
+  blackoutLink(_directLink);
+}
+
+function blackoutLink(link: Link): void {
+  dropHeld(link);
+  if (link.used.size === 0) return;
+  const zeros = new Array<number>(512).fill(0);
+  const universes = Object.fromEntries([...link.used].map((u) => [String(u), zeros]));
+  const socket = openSocket(link);
+  link.owesDark = !socket || !transmit(socket, JSON.stringify({ type: 'dmx', blackout: true, universes }));
+  if (!link.owesDark) link.lit.clear();
+}
+
+/**
+ * Leave the connector's output dark and stop feeding it, for a scene that has
+ * moved to usb() or td(). The next artnet(), sacn(), osc() or mock() takes it
+ * up again.
+ *
+ * Only for an output a scene chose. A connector set up by bridge.config.json
+ * is sent to whether or not the scene names an output, and stays that way.
+ */
+export function releaseConnector(): void {
+  if (!_lastConfig) return;
+  blackoutLink(_bridgeLink);
+  if (!_bridgeLink.owesDark) _bridgeLink.used.clear();
+  _lastConfig = null;
+  _configDelivered = false;
+  _released = true;
 }
 
 // ─── Direct output: browser straight to a WebSocket receiver ─────────────────
@@ -418,10 +545,6 @@ export function getDirectUrl(): string | null {
   return _directUrl;
 }
 
-function isDirectOpen(): boolean {
-  return _direct?.readyState === WebSocket.OPEN;
-}
-
 /**
  * True when the browser will refuse this connection as mixed content. The UI
  * reports this up front because the failure otherwise looks identical to "the
@@ -436,6 +559,11 @@ export function isBlockedAsMixedContent(host: string): boolean {
 /** Open a direct output socket to a WebSocket receiver such as TouchDesigner. */
 export function connectDirect(host = 'localhost', port = 9980): void {
   const url = `ws://${host}:${port}`;
+  // Every run of a td() scene calls this. Reopening a working socket would
+  // lose the frames sent meanwhile and show the receiver a new client each time.
+  if (url === _directUrl && _direct
+    && (_direct.readyState === WebSocket.OPEN || _direct.readyState === WebSocket.CONNECTING)) return;
+  if (_directUrl !== null && url !== _directUrl) disconnectDirect();
   _directUrl = url;
   // A scene calling td() is someone acting on the connection, often because
   // they just opened the receiver, so go back to retrying quickly.
@@ -457,6 +585,7 @@ export function connectDirect(host = 'localhost', port = 9980): void {
   _direct.onopen = () => {
     _directConnected = true;
     _directReconnectDelay = RECONNECT_MIN_MS;
+    if (_directLink.owesDark) blackoutLink(_directLink);
     for (const fn of _onDirectStatusChange) fn(true);
     console.log(`[gobo] direct output connected (${url})`);
   };
@@ -472,8 +601,17 @@ export function connectDirect(host = 'localhost', port = 9980): void {
   };
 }
 
-/** Stop direct output and close the socket. */
+/**
+ * Darken the receiver, close the socket and stop retrying. Called when a scene
+ * picks another output, which would otherwise leave the receiver on its last
+ * look. A close sends what is already queued first, so the zeros arrive.
+ */
 export function disconnectDirect(): void {
+  blackoutLink(_directLink);
+  _directLink.used.clear();
+  _directLink.lit.clear();
+  _directLink.owesDark = false;
+  _directLink.frameBytes = 0;
   _directUrl = null;
   if (_directReconnectTimer) {
     clearTimeout(_directReconnectTimer);
@@ -522,24 +660,11 @@ function scheduleDirectReconnect(): void {
   }, delay);
 }
 
-function sendDirect(frame: string): void {
-  if (!isDirectOpen()) return;
-  try {
-    _direct!.send(frame);
-  } catch {
-    // Socket might have closed between the check and the send.
-  }
-}
-
 /**
  * Push the editor's text to the receiver, for showing the running code inside
  * TouchDesigner. Ignored by receivers that only handle `dmx` messages.
  */
 export function sendDirectCode(text: string): void {
-  if (!isDirectOpen()) return;
-  try {
-    _direct!.send(JSON.stringify({ type: 'code', text }));
-  } catch {
-    // Socket might have closed between the check and the send.
-  }
+  const socket = openSocket(_directLink);
+  if (socket) transmit(socket, JSON.stringify({ type: 'code', text }));
 }

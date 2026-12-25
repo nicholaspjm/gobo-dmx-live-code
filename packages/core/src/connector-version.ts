@@ -6,13 +6,9 @@
  * blackout reaching the rig a bar late, for one). The connector announces its
  * version on connect; this decides what, if anything, the page says about it.
  *
- * Kept apart from websocket.ts so it can be tested: websocket.ts reads
- * window.location on import, so it cannot load without a DOM, and every other
- * route from @gobo/core into the UI goes through it or through Strudel, which
- * does not load under vitest either. Parsing, version comparison and the
- * notice text have no socket in them, so they live here where a test can
- * import them alone. osc.ts in the connector is split from index.ts for the
- * same reason.
+ * Kept apart from websocket.ts, which reads window.location on import. Parsing,
+ * version comparison and the notice text have no socket in them, so they live
+ * here where the UI and its tests can import them alone.
  */
 
 /**
@@ -52,7 +48,7 @@ const OPEN_TO_ANY_SITE =
   ' It is also old enough to accept connections from any website open in this browser, and from '
   + 'anything on the same network, so replace it now.';
 
-/** The only message the connector sends. */
+/** The first message a connector sends. connector-status.ts reads the other. */
 export interface ConnectorHello {
   type: 'hello';
   version: string;
@@ -105,7 +101,7 @@ export function onNetwork(host: string, net: LocalNetwork): boolean {
  * Read one frame off the bridge socket.
  *
  * Returns null, silently, for everything that is not a usable hello. The
- * channel has one message type and will gain more, so a page that rejected
+ * channel carries other messages and will gain more, so a page that rejected
  * unknown ones would break against the first connector newer than itself.
  * Binary frames, malformed JSON, a bare number, an array and a hello with no
  * usable version all return null.

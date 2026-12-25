@@ -16,14 +16,37 @@
  * wall-clock elapsed time, so BPM stays accurate without drift at any tick rate.
  */
 
+import { createClockWorker } from './clockWorker.js';
+
 const BEATS_PER_CYCLE = 4;
-const TICK_INTERVAL_MS = 16; // ~60 Hz, matching the main-thread send cap
+const TICK_INTERVAL_MS = 16; // ~60 Hz, faster than any send rate on offer
+
+/**
+ * The longest gap between ticks that still counts as the show running.
+ *
+ * A blocked page (a dialog, a long garbage collection) goes quiet for a moment
+ * while the music carries on, so the count has to cover the gap or the scene
+ * comes back off the beat. Past this the machine was asleep, and the count
+ * moves on by SLEEP_STEP_S instead of leaping.
+ */
+const LONGEST_STALL_S = 3;
+const SLEEP_STEP_S = 0.1;
+
+/**
+ * Ticks closer together than this are the ones that queued up during a stall.
+ * They would all evaluate the scene at the same moment, so they are skipped.
+ * No time is lost: the next tick measures from the last one that ran.
+ */
+const QUEUED_TICK_MS = 4;
 
 export type TickCallback = (cyclePos: number, delta: number) => void;
 
 let _bpm = 120;
 let _cyclePos = 0.0;
 let _worker: Worker | null = null;
+/** The clock when no worker could be had. See start(). */
+let _timer: ReturnType<typeof setInterval> | null = null;
+let _running = false;
 let _lastTickMs = 0;
 const _callbacks = new Set<TickCallback>();
 // One-shot latch for the callback error log below. Reset by start() so each
@@ -85,19 +108,18 @@ function handleTick(): void {
   // Self-heal: cyclePos is an accumulator, so a single non-finite value sticks
   // forever, because NaN absorbs every later addition. Fixing the BPM from the
   // UI does not recover it: cyclePos stays NaN, and start() early-returns
-  // while the worker is alive, so only stop() clears it. Resetting here as
+  // while the clock is running, so only stop() clears it. Resetting here as
   // well as guarding setBPM means no route can leave the clock stuck with the
   // rig half-lit.
   if (!Number.isFinite(_cyclePos)) _cyclePos = 0;
 
   const nowMs = performance.now();
+  if (nowMs - _lastTickMs < QUEUED_TICK_MS) return;
   // Seconds elapsed since the previous tick (real wall-clock time)
   const rawDt = Math.max(0, (nowMs - _lastTickMs) / 1000);
   _lastTickMs = nowMs;
 
-  // Clamp dt so an abnormally long pause (e.g. machine sleep) doesn't
-  // jump the pattern engine forward by many cycles in a single tick.
-  const dtSec = Math.min(rawDt, 0.1);
+  const dtSec = rawDt <= LONGEST_STALL_S ? rawDt : SLEEP_STEP_S;
 
   const inc = (_bpm / 60 / BEATS_PER_CYCLE) * dtSec;
 
@@ -129,24 +151,45 @@ function handleTick(): void {
 }
 
 export function start(): void {
-  if (_worker !== null) return;
+  if (_running) return;
+  _running = true;
   _cyclePos = 0;
   _lastTickMs = performance.now();
   _tickErrorLogged = false;
-  _worker = new Worker(new URL('./clockWorker.ts', import.meta.url), { type: 'module' });
-  _worker.onmessage = handleTick;
-  _worker.postMessage({ type: 'start', intervalMs: TICK_INTERVAL_MS });
+  try {
+    _worker = createClockWorker();
+    _worker.onmessage = handleTick;
+    _worker.onerror = tickWithoutWorker;
+    _worker.postMessage({ type: 'start', intervalMs: TICK_INTERVAL_MS });
+  } catch {
+    tickWithoutWorker();
+  }
+}
+
+/**
+ * Keep time on the page itself when the worker will not start.
+ *
+ * A scene that reads as running with no clock behind it holds one frame for
+ * ever. A timer here runs at full rate while the tab is in front, which is
+ * most of a show, and the console says what it cannot do.
+ */
+function tickWithoutWorker(): void {
+  _worker?.terminate();
+  _worker = null;
+  if (!_running || _timer !== null) return;
+  console.warn('[gobo] the background clock did not start, so output slows down while this tab is hidden. Keep it in front.');
+  _timer = setInterval(handleTick, TICK_INTERVAL_MS);
 }
 
 export function stop(): void {
-  if (_worker !== null) {
-    _worker.postMessage({ type: 'stop' });
-    _worker.terminate();
-    _worker = null;
-  }
+  _running = false;
+  _worker?.terminate();
+  _worker = null;
+  if (_timer !== null) clearInterval(_timer);
+  _timer = null;
   _cyclePos = 0;
 }
 
 export function isRunning(): boolean {
-  return _worker !== null;
+  return _running;
 }
