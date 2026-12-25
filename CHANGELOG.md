@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Added
 
+- **Settings chain.** `wash.color('red').dim('1 - 1 -')` works on one line, as in
+  Strudel, on fixtures, strips and groups. One setting to a line still works.
 - **Follow a MIDI clock.** The lights take their tempo and beat from a DJ mixer,
   Ableton, a drum machine or a Strudel tab. Turn it on under inputs in the
   outputs panel. If the clock stops, gobo carries on at the last tempo.
@@ -118,8 +120,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - Running the connector or building gobo from source needs Node 22.12 or later.
 - "add to rig" on the fixtures tab is **add to scene**, which is what it does. My
   rig is the box above it.
-- `wash.color('red').dim(1)` says that each setting goes on its own line, and a
-  scene whose output drops out says it is not getting through.
+- A scene whose output drops out says it is not getting through.
+- **Hex colours work inside a pattern**: `wash.color('<#ff6600 #0044ff>')`. A
+  misspelt colour that waits for a later bar, `'<red blue tomatto>'`, is an error
+  when you run it. It used to be a dark step when its turn came.
+- **Errors answer more of what people type**: `wash.gain()`, `wash.on()`,
+  `wash.hue()`, `color('black')`, `color('rgb(255, 0, 0)')` (which ran and went
+  dark), `rgb(1, 0, 0)`, `bpm()`, `cc()`, `import` and a fixture written
+  `dimrgb`.
+- **A colour in quotes works everywhere a bare one does**: `.pixel(0, 'red')`,
+  `.row()`, `.column()`, `.pixelXY()` and `.each('#ff0000')` ran and stayed dark.
+- `slider('mood', { start: 0.3 })` takes its options without a range, and
+  `strip.chase(red).viz('strip')` draws the chase.
 
 ### Removed
 

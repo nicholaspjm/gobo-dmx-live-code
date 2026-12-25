@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { defineFixture } from '@gobo/core/fixtures';
 import {
+  chainedLight,
   findLights,
   findLight,
   lightNames,
@@ -328,5 +329,22 @@ describe('lightNamesByAddress', () => {
       'const rig = group(b, c)',
     ].join('\n'));
     expect(names.size).toBe(0);
+  });
+});
+
+describe('chainedLight', () => {
+  const lights = new Set(['wash', 'bar']);
+
+  it('finds the light a chain of settings hands back', () => {
+    expect(chainedLight("wash.color('red').dim(sine.slow(2))", lights)).toBe('wash');
+    expect(chainedLight("wash\n  .color('a) b')\n  .dim(1)", lights)).toBe('wash');
+    expect(chainedLight('bar.pixels.fill(red)', lights)).toBe('bar.pixels');
+    expect(chainedLight("fixture(1, 'rgb').color(red)", lights)).toBe("fixture(1, 'rgb')");
+  });
+
+  it('leaves everything else as it is', () => {
+    for (const s of ['sine.slow(4)', "'1 0'.fast(2)", 'wash', "mini('1 0')", 'bar.chase(red)', 'wash.dim(sine.slow(2)', ')']) {
+      expect(chainedLight(s, lights)).toBe(s);
+    }
   });
 });

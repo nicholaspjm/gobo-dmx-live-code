@@ -344,7 +344,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'fixture',
     signature: 'fixture(startChannel, id, universe = 0)',
-    description: 'Create a fixture instance at a DMX start channel.',
+    description: 'Create a fixture instance at a DMX start channel. Its setters chain: wash.color(red).dim(1).',
     example: "const wash = fixture(1, 'rgbw').viz('color')",
     context: 'command',
     kind: 'function',
@@ -1145,7 +1145,7 @@ spot.white(mini('1 - - -').punch())`,
   },
   {
     label: 'slider',
-    signature: 'slider(value, min, max, step) · slider(name, min, max)',
+    signature: 'slider(value, min, max, step) · slider(name, min, max, { start, step })',
     description:
       "A fader written in the code, drawn as a draggable handle at that point in the source. Moving it changes the light immediately, with nothing re-evaluated, and letting go writes the number into the code. Written Strudel's way, slider(0.5), it starts at that value; given a name first, the name labels it. It is a pattern, so it chains and can be handed to a method: .range(), .mul(), .fast(slider(1, 1, 8)).",
     example: "wash.dim(sine.slow(2).mul(slider(0.8)))           // a master on the wave\nstrb.dim('1*4'.clip(0.5).fast(slider(1, 1, 4, 1)))   // flash rate on a fader\nconst level = slider('level')",
@@ -1247,7 +1247,7 @@ spot.white(mini('1 - - -').punch())`,
     signature: '.color(color) | .color(stop, stop, …) | .color(palette) | .color(r, g, b [, w])',
     description:
       'Set R / G / B (and optionally W) in one call, on a fixture, a group or a strip alike. Takes a colour by name '
-      + 'bare or in quotes as mini-notation (\'<red blue>\'), a pattern of colour tokens, or the components. Channels absent on the fixture are skipped '
+      + 'bare or in quotes as mini-notation (\'<red blue>\'), a hex colour (\'#ff6600\'), a pattern of colour tokens, or the components. Channels absent on the fixture are skipped '
       + 'silently, so the same line works on rgb / rgbw / dim-rgbw / moving heads. A channel counts as a colour when '
       + 'it is named red / green / blue / white in any case and with any trailing number, or spelled r / g / b / w '
       + "and declared type: 'color'. Several colours are a run: it spreads across whatever positions the light has, "

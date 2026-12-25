@@ -16,7 +16,7 @@ wash.dim(1)
 
 Press `Ctrl+Enter`. An amber light comes up at the bottom of the page.
 
-The first line says what the light is: a dimmer with red, green and blue, at address 1. `wash` is only a name, so call it what you like. The other two say what it does: amber, at full.
+The first line says what the light is: a dimmer with red, green and blue, at address 1. `wash` is only a name, so call it what you like. The other two say what it does: amber, at full. They fit on one line too: `wash.color(amber).dim(1)`.
 
 `Ctrl+.` stops everything.
 

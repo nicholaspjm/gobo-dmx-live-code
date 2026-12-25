@@ -74,6 +74,16 @@ describe('after a dot', () => {
     expect(list.indexOf('viz')).toBeLessThan(list.indexOf('euclid'));
   });
 
+  it('and first after a setter, which hands the light back', () => {
+    const scene = "const w = fixture(1, 'dim-rgb')\nw.color('red').";
+    const list = offered(`${scene}|`);
+    expect(list.indexOf('dim')).toBeLessThan(list.indexOf('euclid'));
+    expect(offered(`${scene}di|`)[0]).toBe('dim');
+    // Inside the setter it is still a pattern.
+    const inside = offered(`${scene}dim(sine.slow(4).|`);
+    expect(inside.indexOf('range')).toBeLessThan(inside.indexOf('pixelGrid'));
+  });
+
   it('says nothing inside a number, and still completes names after one', () => {
     expect(offered('w.dim(0.5|)')).toEqual([]);
     expect(offered('w.dim(1.|)')).toEqual([]);

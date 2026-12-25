@@ -33,7 +33,7 @@ import { Prec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { HELP_ENTRIES, type HelpEntry } from './help-data.js';
 import { findFunctions, functionSignature } from './declared-functions.js';
-import { describeLight, findLight, lightsInReach } from './declared-lights.js';
+import { chainedLight, describeLight, findLight, lightNames, lightsInReach } from './declared-lights.js';
 // The fixtures module on its own, as declared-lights.ts does: the package index
 // also carries the bridge client, which reads `window` at import time.
 import { findFixtureDef, listFixtures } from '@gobo/core/fixtures';
@@ -299,7 +299,7 @@ export function methodsAfter(doc: string, receiver: string, typed: string): Comp
  * is what nearly every chain is made of, unless the call patches a light.
  */
 function methodsOnValue(before: string, typed: string): Completion[] {
-  const light = /\b(fixture|rgbStrip|rgbwStrip|monoStrip|screen|group)\s*\([^()]*\)$/.test(before);
+  const light = /\b(fixture|rgbStrip|rgbwStrip|monoStrip|screen|group)\s*\([^()]*\)$/.test(chainedLight(before));
   const mine = new Set((light ? fixtureMethods : patternMethods).map((o) => o.label));
   const q = typed.toLowerCase();
   return allMethods.map((o) => (
@@ -359,7 +359,9 @@ export function goboCompletions(context: CompletionContext): CompletionResult | 
     const doc = context.state.doc.toString();
     // A chain can carry on from the line above, so space before the dot is
     // skipped. So is the ? of ?. which changes nothing here.
-    const before = doc.slice(0, dotMatch.from).trimEnd().replace(/\?$/, '');
+    const written = doc.slice(0, dotMatch.from).trimEnd().replace(/\?$/, '');
+    // wash.color('red'). is still wash.
+    const before = chainedLight(written, lightNames(doc));
     // 0.5 and 1. are numbers. wash2. is a name.
     if (/(^|[^\w$])\d[\w]*$/.test(before) || /(^|[^\w$)\]'"`.])$/.test(before)) return null;
     if (!before.endsWith('.')) {

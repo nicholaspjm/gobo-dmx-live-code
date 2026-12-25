@@ -20,7 +20,7 @@
  * guarantees a mistyped paren leaves the rig as it was.
  */
 
-import { lightNames } from './declared-lights.js';
+import { chainedLight, lightNames } from './declared-lights.js';
 import { stripNonCode } from './source-scan.js';
 // The module on its own: the package index reads `window` at import time.
 import { PATTERN_VIZ_METHOD_NAMES } from '@gobo/core/pattern-viz';
@@ -283,6 +283,7 @@ function takesPatternAdd(before: string): boolean {
 
 /** Whether what ends here is a strip or its pixels, and not a list. */
 function takesColourFill(before: string, lights: ReadonlySet<string>): boolean {
+  before = chainedLight(before);
   if (/\.pixels\s*$/.test(before) || /\b(rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\([^()]*\)\s*$/.test(before)) return true;
   const name = /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/.exec(before);
   return name !== null && lights.has(name[1]);
@@ -326,7 +327,7 @@ function patternStringEdits(source: string): Edit[] {
       // A quoted number is that raw value ('128' is 128 of 255), not a step of
       // a pattern, and a slash that is not a speed ('red/blue', a wheel slot)
       // would not parse: both are left for the engine to read as written.
-      if (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(body) || /\/(?!\s*[\d.<[])/.test(body) || /^\s*#/.test(body)) continue;
+      if (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(body) || /\/(?!\s*[\d.<[])/.test(body) || /^\s*(#[\da-f]+\s*$|(rgb|hsl)a?\s*\()/i.test(body)) continue;
       edits.push({ from: arg.quote, to: arg.close + 1, text: `m(${literal}, ${arg.quote})` });
     }
   }

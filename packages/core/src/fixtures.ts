@@ -1109,9 +1109,36 @@ function resolveFixture(id: string): FixtureDef {
       ...Object.keys(BUILT_IN_FIXTURES),
       ...Object.keys(_customFixtures),
     ].join(', ');
-    throw new Error(`Unknown fixture "${id}". Available: ${available}`);
+    const letters = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const meant = listFixtures().find((known) => letters(known) === letters(String(id)));
+    throw new Error(meant === undefined
+      ? `Unknown fixture "${id}". Available: ${available}`
+      : `Unknown fixture "${id}". Did you mean "${meant}"?`);
   }
   return def;
+}
+
+// ─── Chaining ─────────────────────────────────────────────────────────────────
+
+/**
+ * Make every setter on a light hand the light back, so settings chain the way
+ * Strudel's do: `wash.color('red').dim(0.5)`.
+ *
+ * Done once to the finished light rather than in each setter, so one added
+ * later cannot forget to. A method with an answer of its own, .slots() or
+ * .chase(), keeps it. Their types still say void, which is what the setters
+ * themselves return.
+ */
+function chained<T extends object>(light: T): T {
+  const methods = light as Record<string, unknown>;
+  for (const [name, method] of Object.entries(methods)) {
+    if (typeof method !== 'function') continue;
+    methods[name] = (...args: unknown[]) => {
+      const answer: unknown = method(...args);
+      return answer === undefined ? light : answer;
+    };
+  }
+  return light;
 }
 
 // ─── Fixture instance ─────────────────────────────────────────────────────────
@@ -1354,10 +1381,17 @@ function spreadIfColor(result: unknown): unknown {
   // Read by looking at what the pattern holds over its first cycle, the way
   // colorPattern checks its tokens; a pattern of numbers stays a level.
   if (isPatternLike(result) && carriesColour(result)) {
-    const c = colorPattern(result as Parameters<typeof colorPattern>[0], '.each()');
+    // Once per light, so it looks one bar ahead; eachFunction() has already
+    // looked further, once, at the pattern they all share.
+    const c = colorPattern(result as Parameters<typeof colorPattern>[0], '.each()', 1);
     return [c.r, c.g, c.b];
   }
   return result;
+}
+
+/** Refuse a misspelt colour in a pattern of them. */
+function checkColours(pattern: unknown, what: string): void {
+  if (isPatternLike(pattern) && carriesColour(pattern)) colorPattern(pattern as Parameters<typeof colorPattern>[0], what);
 }
 
 /** Whether a pattern's values over its first cycle are colours rather than levels. */
@@ -1371,7 +1405,7 @@ function carriesColour(pattern: unknown): boolean {
         ? (raw as { value: unknown }).value
         : raw;
       if (toColorValue(v) !== null) return true;
-      if (typeof v === 'string' && /^[a-z]+$/i.test(v)) {
+      if (typeof v === 'string' && /^(#[\da-f]+|[a-z]+)$/i.test(v)) {
         try {
           colorFromToken(v, '.each()');
           return true;
@@ -1397,6 +1431,21 @@ function unwrapSingleStop(args: readonly unknown[]): readonly unknown[] {
     return [toColorValue((args[0] as unknown[])[0])];
   }
   return args;
+}
+
+/**
+ * The arguments of a call that paints one position, with a colour spelled in
+ * quotes, or a pattern of colours, read into the colour it is.
+ *
+ * `strip.pixel(0, 'red')` would otherwise be taken as a level, and a word is no
+ * level: the pixel would stay dark. Anything with no colour in it is left as
+ * the level or the mix it was.
+ */
+function oneColour(given: readonly unknown[], what: string): readonly unknown[] {
+  const args = unwrapSingleStop(given);
+  if (args.length !== 1) return args;
+  const spelled = typeof args[0] === 'string' ? /[a-z#]/i.test(args[0]) : isPatternLike(args[0]) && carriesColour(args[0]);
+  return spelled ? [readColor(args, what)] : args;
 }
 
 /** Whether every argument spells a colour, which is what separates a run of
@@ -2093,7 +2142,7 @@ export function fixture(
     // channel to get an element to track.
   }
 
-  return inst;
+  return chained(inst);
 }
 
 /** List all available fixture ids (built-in + custom). */
@@ -2554,11 +2603,13 @@ export function rgbStrip(
     },
 
     row(y, ...args) {
-      for (let x = 0; x < geo.width; x++) inst.pixel(geo.pos(x, y), ...(args as []));
+      const paint = oneColour(args, `.row(${y})`);
+      for (let x = 0; x < geo.width; x++) inst.pixel(geo.pos(x, y), ...(paint as []));
     },
 
     column(x, ...args) {
-      for (let y = 0; y < geo.height; y++) inst.pixel(geo.pos(x, y), ...(args as []));
+      const paint = oneColour(args, `.column(${x})`);
+      for (let y = 0; y < geo.height; y++) inst.pixel(geo.pos(x, y), ...(paint as []));
     },
 
     eachXY(arg, spreadX, spreadY) {
@@ -2649,7 +2700,7 @@ export function rgbStrip(
           `rgbStrip: pixel index ${index} out of range [0, ${pixelCount - 1}]`,
         );
       }
-      args = unwrapSingleStop(args) as typeof args;
+      args = oneColour(args, `.pixel(${index})`) as typeof args;
       // One position, so a run of stops has nowhere to go. Refused rather than
       // quietly painted with the first one.
       if (isPalette(args[0])) {
@@ -2772,7 +2823,7 @@ export function rgbStrip(
   // One inside a fixture is reached through that fixture, which registers
   // itself, so it is not added twice.
   if (opts.simFixtureId === undefined) registerPatchedLight(inst, () => { inst.off(); });
-  return inst;
+  return chained(inst);
 }
 
 // ─── Mono pixel strip ────────────────────────────────────────────────────────
@@ -3021,7 +3072,7 @@ export function monoStrip(
   // One inside a fixture is reached through that fixture, which registers
   // itself, so it is not added twice.
   if (opts.simFixtureId === undefined) registerPatchedLight(inst, () => { inst.off(); });
-  return inst;
+  return chained(inst);
 }
 
 // ─── RGBW pixel strip ─────────────────────────────────────────────────────────
@@ -3282,11 +3333,13 @@ export function rgbwStrip(
     },
 
     row(y, ...args) {
-      for (let x = 0; x < geo.width; x++) inst.pixel(geo.pos(x, y), ...(args as []));
+      const paint = oneColour(args, `.row(${y})`);
+      for (let x = 0; x < geo.width; x++) inst.pixel(geo.pos(x, y), ...(paint as []));
     },
 
     column(x, ...args) {
-      for (let y = 0; y < geo.height; y++) inst.pixel(geo.pos(x, y), ...(args as []));
+      const paint = oneColour(args, `.column(${x})`);
+      for (let y = 0; y < geo.height; y++) inst.pixel(geo.pos(x, y), ...(paint as []));
     },
 
     eachXY(arg, spreadX, spreadY) {
@@ -3320,7 +3373,7 @@ export function rgbwStrip(
       // leaves w wherever the scene last put it. `.full()` is the call that
       // lights every emitter.
       // Several stops spread across the strip; one repeats by identity.
-      if (everyArgIsColour(args) || (args.length === 1 && (isPalette(args[0]) || isPatternLike(args[0])))) {
+      if (everyArgIsColour(args) || (args.length === 1 && (isPalette(args[0]) || isPatternLike(args[0]) || typeof args[0] === 'string'))) {
         const run = readColorRun(args, pixelCount, '.fill()');
         for (let i = 0; i < pixelCount; i++) {
           const base = startChannel + i * STRIDE;
@@ -3383,7 +3436,7 @@ export function rgbwStrip(
           `rgbwStrip: pixel index ${index} out of range [0, ${pixelCount - 1}]`,
         );
       }
-      args = unwrapSingleStop(args) as typeof args;
+      args = oneColour(args, `.pixel(${index})`) as typeof args;
       if (isPalette(args[0])) {
         throw oneColourOnly(`.pixel(${index})`, (args[0] as unknown[]).length);
       }
@@ -3496,7 +3549,7 @@ export function rgbwStrip(
   // One inside a fixture is reached through that fixture, which registers
   // itself, so it is not added twice.
   if (opts.simFixtureId === undefined) registerPatchedLight(inst, () => { inst.off(); });
-  return inst;
+  return chained(inst);
 }
 
 // ─── Groups ──────────────────────────────────────────────────────────────────
@@ -3880,6 +3933,7 @@ function eachFunction<R>(arg: EachArg<R>, spread: number | undefined): (phase: n
   if (typeof amount !== 'number' || !Number.isFinite(amount)) {
     throw new Error('.each(pattern, spread): spread is how many cycles the steps add up to across the lights, as in rig.each(sine, 0.5).');
   }
+  checkColours(arg, '.each()');
   return (phase) => shiftEarly<R>(pattern, phase * amount);
 }
 
@@ -3920,6 +3974,12 @@ function eachXYFunction<R>(
   // A bare signal (sine) is a function that is also a pattern: it takes the
   // pattern path, so rig.each(sine) spreads like rig.each(sine.slow(1)).
   if (typeof arg === 'function' && typeof (arg as { queryArc?: unknown }).queryArc !== 'function') return arg;
+  // The same forms .each() takes: a quoted pattern, and one level or colour.
+  if (typeof arg === 'string') {
+    const parsed = stringPattern(arg, '.eachXY()');
+    if (parsed !== null) arg = parsed as unknown as EachXYArg<R>;
+  }
+  if (typeof arg === 'number' || isColor(arg)) return () => arg as unknown as R;
   const pattern = arg as unknown as { early?: (t: number) => R };
   if (pattern === null || (typeof pattern !== 'object' && typeof pattern !== 'function') || typeof pattern.early !== 'function') {
     throw new Error(".eachXY() takes a pattern, which runs across the grid, as in grid.eachXY(sine) or grid.eachXY(sine, 0, 1) to run it down.");
@@ -3931,6 +3991,7 @@ function eachXYFunction<R>(
   if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
     throw new Error('.eachXY(pattern, across, down): across and down are how many cycles the steps add up to, as in grid.eachXY(sine, 1, 1).');
   }
+  checkColours(arg, '.eachXY()');
   return (x, y, w, h) => shiftEarly<R>(pattern, (x / w) * sx + (y / h) * sy);
 }
 
@@ -4206,7 +4267,7 @@ export function group(...members: GroupMember[]): GroupInstance {
     }
   }
 
-  return inst;
+  return chained(inst);
 }
 
 // ─── Effect helpers (strip methods) ──────────────────────────────────────────
@@ -4339,6 +4400,8 @@ export interface ChaseHandle {
   width(n: number): ChaseHandle;
   /** Crests on the strip at once. */
   waves(n: number): ChaseHandle;
+  /** The strip's own .viz(), so a picture can end the chain. */
+  viz(...what: VizKind[]): unknown;
 }
 
 /** Apply a chase and hand back the handle that can restate it. */
@@ -4364,6 +4427,7 @@ function chaseWithHandle(
     down: () => next({ down: true }),
     width: (n) => next({ width: n }),
     waves: (n) => next({ waves: n }),
+    viz: (...what) => strip.viz(...what),
   };
 }
 

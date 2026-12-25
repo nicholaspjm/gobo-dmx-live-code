@@ -1690,6 +1690,16 @@ const METHOD_HINTS: Record<string, string> = {
   scale: "a light has no notes to put in a key. .palette([amber, orange, red]) is the lighting form: the numbers in a pattern pick colours from it, as in '0 1 2'.palette(warm).",
   fade: 'there is no .fade(): .fadeIn(beats) brings each step up, .fadeOut(beats) lets it glow after it ends, and a slow swell is a pattern, as in .dim(sine.slow(4)).',
   reverse: "a pattern runs backwards with .rev(), as in '1 0 0'.rev().",
+  on: '.full() turns a light on at full, and .dim(1) sets its dimmer.',
+  blackout: '.off() turns one light off, and hush() stops every light.',
+  gain: 'on a light the level is .dim(), or .mono(v) on a colour strip. On a pattern it is .gain() or .mul().',
+  velocity: 'on a light the level is .dim(), or .mono(v) on a colour strip. On a pattern it is .velocity() or .mul().',
+  hue: "a light takes a colour: LIGHT.color('<red amber blue>') changes each bar, and LIGHT.color(mix(red, blue, sine.slow(4))) glides from one to the other.",
+  rainbow: 'on a strip it is .rainbowChase().',
+  rgb: 'the three numbers go straight in .color(), as in LIGHT.color(1, 0, 0.5).',
+  move: 'a moving head is aimed with .pan() and .tilt(), each from 0 to 1.',
+  position: 'a moving head is aimed with .pan() and .tilt(), each from 0 to 1.',
+  aim: 'a moving head is aimed with .pan() and .tilt(), each from 0 to 1.',
   play: 'a scene has no .play(). Ctrl+Enter runs it and Ctrl+. stops it.',
   // Strudel names that describe music. The lighting word is offered instead
   // of an alias, so the code a scene keeps says what it does to light.
@@ -1714,6 +1724,12 @@ const MUSIC_NAMES: Record<string, string> = {
   note: 'note() is a pitch, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\', or .range(0, 1) on any pattern.',
   n: 'n() picks notes from a scale, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\'.',
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
+  cc: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
+  bpm: 'setBPM(120) sets the tempo, and so does setcpm(30): 30 bars a minute.',
+  hue: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
+  hsl: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
+  hsv: "a colour is a name, a hex colour or a mix: wash.color('#ff6600'), or wash.color(mix(red, blue, sine.slow(4))) to glide between two.",
+  rainbow: 'a rainbow along a strip is strip.rainbowChase().',
   midin: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
   midikeys: 'gobo reads MIDI faders and program changes, not keys. A fader is midi(number), as in wash.dim(midi(1)).',
   gamepad: 'gobo does not read a gamepad. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
@@ -1775,22 +1791,21 @@ export function methodHint(
     return near ? `${message}. Did you mean ${near}?` : message;
   }
 
-  // A setter changes a light and gives nothing back, so a change chained on
-  // the end of one, wash.dim('1 0').fast(2), reaches undefined.
+  // A setter on a light hands the light back. ch(), cue() and setcpm() hand
+  // back nothing, and neither does a name that is not there.
   const chainedOff = /^Cannot read properties of undefined \(reading '([\w$]+)'\)$/.exec(message);
   if (chainedOff) {
     const name = chainedOff[1];
-    // wash.color('red').dim(1): two settings on one line.
     if (lightMethodNames().has(name)) {
-      return `.${name}() has no light in front of it. A light takes one setting to a line, since .color() and the rest hand nothing back: `
-        + `write .${name}(…) on its own line, after the light's name. If there is only one here, check that name is spelt the way it was declared.`;
+      return `.${name}() has no light in front of it. Check that name is spelt the way it was declared. `
+        + 'One pixel of a strip is strip.pixel(0, red), and a light in a group answers to its own name.';
     }
     if (!patternHas(name)) {
       return `${message}. What comes before .${name} is nothing: check that name is spelt the way it was declared, and that this light has it.`;
     }
     return (
-      `${message}. A setter like .dim() or .color() changes the light and hands nothing back to `
-      + `chain onto, so .${name}() goes inside it, on the pattern: wash.dim('1 0'.${name}(…)).`
+      `${message}. What comes before .${name}() hands nothing back to chain onto. A change to a pattern `
+      + `goes inside the call, on the pattern: ch(1, '1 0'.${name}(…)).`
     );
   }
 
@@ -1804,8 +1819,11 @@ export function methodHint(
   }
 
   // A hint with the scene's own name for the light, or `par` for an expression.
-  const light = (hint: string, name: string): string =>
-    hint.replaceAll('LIGHT', /^[\w$]+$/.test(name) ? name : 'par');
+  // wash.color(...) is still wash.
+  const light = (hint: string, name: string): string => {
+    const base = /^[\w$]+/.exec(name)?.[0] ?? '';
+    return hint.replaceAll('LIGHT', base === name || new Set(scene.lights).has(base) ? base : 'par');
+  };
 
   // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
   // the engine's message quotes that rewrite. The scene said '…'.method(),
@@ -1836,11 +1854,23 @@ export function methodHint(
   const specific = METHOD_HINTS[method];
   if (specific) return `${message}. ${light(specific, receiver)}`;
 
+  // A light by its name, by the call that makes one, or by the setter just
+  // before, which handed it back: wash.dim(...).
+  const base = /^[\p{ID_Continue}$]+/u.exec(receiver)?.[0] ?? '';
+  const setter = /\.([\p{ID_Continue}$]+)\(\.\.\.\)$/u.exec(receiver)?.[1];
+  const onLight = new Set(scene.lights).has(base) || FACTORY_NAMES.has(base)
+    || (setter !== undefined && lightMethodNames().has(setter));
+
+  // A picture of a pattern, in either of Strudel's spellings.
+  const picture = method.replace(/^_/, '');
+  if (onLight && PATTERN_VIZ_METHOD_NAMES.includes(picture) && !new Set(globals).has(picture)) {
+    return `${message}. .${picture}() draws a pattern, so it goes on one: wash.dim('1 0'.${picture}()). The picture of a whole light is .viz().`;
+  }
+
   // A pattern's method on something that is not one. The pictures are left to
-  // the answer below: flash and glow are values as well as methods.
+  // the answers either side: flash and glow are values as well as methods.
   if (patternHas(method) && !PATTERN_VIZ_METHOD_NAMES.includes(method)) {
-    const base = /^[\p{ID_Continue}$]+/u.exec(receiver)?.[0] ?? '';
-    if (!new Set(scene.lights).has(base)) {
+    if (!onLight) {
       return `${message}. ${receiver} is not a pattern here. If it holds text, write mini(${receiver}).${method}(…).`;
     }
     return lightMethodNames().has(method)
@@ -2111,6 +2141,11 @@ export function locatedError(
 function syntaxMessage(message: string, code: string, reserved: string[]): string {
   const awaited = awaitHint(message, code);
   if (awaited !== null) return awaited;
+  if (/import statement outside a module/.test(message)) {
+    const at = code.split('\n').findIndex((l) => /^\s*import\b/.test(l));
+    const hint = 'a scene imports nothing: everything in the docs is already here, so take this line out.';
+    return at === -1 ? hint : `line ${at + 1}: ${hint}`;
+  }
   const known = explainSyntaxError(code, message);
   if (known === null) return reservedNameHint(message, reserved);
   return `line ${known.line}: ${reservedNameHint(known.message, reserved)}`;

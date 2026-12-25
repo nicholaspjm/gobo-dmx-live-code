@@ -146,10 +146,15 @@ export function resetControls(): void {
  */
 export function slider(
   name: string | number,
-  min: number = 0,
+  min: number | { start?: number; step?: number } = 0,
   max: number = 1,
   opts: { start?: number; step?: number } | number = {},
 ): PatternLike {
+  // slider('mood', { start: 0.3 }): the options with the range left out.
+  if (typeof min === 'object' && min !== null) {
+    opts = min;
+    min = 0;
+  }
   // Strudel's form: slider(value, min, max, step), with no name. It is named
   // by its place among the scene's unnamed sliders, "slider 1", "slider 2",
   // which is also how the editor finds the line to put its handle on.

@@ -589,3 +589,114 @@ describe("Strudel's inputs", () => {
     expect(errorOf("await initHydra()\nch(1, 1)")).toContain('Hydra');
   });
 });
+
+describe('settings chain', () => {
+  const LIGHTS: Array<[string, string, string]> = [
+    ['a fixture', "fixture(1, 'dim-rgb')", ".color('red').dim('1 0')"],
+    ['an rgb strip', 'rgbStrip(1, 4)', ".color('red').each('1 0')"],
+    ['an rgbw strip', 'rgbwStrip(1, 4)', ".color('red').white(0.5)"],
+    ['a mono strip', 'monoStrip(1, 4)', '.fill(0.5).pixel(0, 1)'],
+    ['a group', "group(fixture(1, 'dim-rgb'), fixture(5, 'rgb'))", ".color('red').each('1 0')"],
+    ['the pixels of a fixture', 'group(rgbStrip(1, 2), rgbStrip(7, 2))', '.color(red).red(0.5)'],
+  ];
+  const frame = (): number[] => {
+    core.tick(0.1);
+    return [...core.getUniverseBuffer(0).slice(0, 24)];
+  };
+
+  it.each(LIGHTS)('on %s, the same as one to a line', (_what, make, chain) => {
+    run(`const w = ${make}\nw${chain.replace(/\)\./g, ')\nw.')}`);
+    const apart = frame();
+    expect(Math.max(...apart)).toBeGreaterThan(0);
+    run(`const w = ${make}\nw${chain}`);
+    expect(frame()).toEqual(apart);
+    run(`const w = ${make}${chain}`);
+    expect(frame()).toEqual(apart);
+  });
+
+  it('through off, full, solo and viz, and across lines', () => {
+    run("const w = fixture(1, 'dim-rgb')\nw.viz('meter')\n  .full()\n  .color(red)\n  .solo()\n  .dim(0.5)");
+    expect(at(0.1)).toBe(128);
+    expect(at(0.1, 2)).toBe(255);
+    expect(at(0.1, 3)).toBe(0);
+  });
+
+  it('keeps the light when it is named after a chain', () => {
+    run("const w = fixture(1, 'dim-rgb').color('red')\nconst rig = group(w)\nrig.dim(1)");
+    expect(at(0.1)).toBe(255);
+    expect(at(0.1, 2)).toBe(255);
+  });
+
+  it('leaves a method with an answer of its own alone', () => {
+    run("const s = rgbStrip(1, 4)\ns.chase(red).fast(2).viz('strip')");
+    expect(core.getVizEntries().length).toBe(1);
+    run("const w = fixture(1, 'dim-rgb')\nif (!Array.isArray(w.channels())) throw new Error('channels')");
+  });
+});
+
+describe('what people type for a colour', () => {
+  const W = "const w = fixture(1, 'dim-rgb')\n";
+
+  it('takes hex colours as the steps of a pattern', () => {
+    run(`${W}w.color('<#f00 #00ff00>').dim(1)`);
+    expect([at(0.1, 2), at(0.1, 3), at(1.1, 2), at(1.1, 3)]).toEqual([255, 0, 0, 255]);
+  });
+
+  it('finds a misspelt colour that waits for a later bar', () => {
+    expect(errorOf(`${W}w.color(mini('<red blue tomatto>'))`)).toContain('"tomatto" is not a colour');
+    expect(errorOf("const s = rgbStrip(1, 4)\ns.each('<red blue tomatto>')")).toContain('"tomatto" is not a colour');
+  });
+
+  it('answers the words that are not colours here', () => {
+    expect(errorOf(`${W}w.color('red black')`)).toContain('A rest is dark');
+    expect(errorOf(`${W}w.color('warm')`)).toContain('.temp(2700)');
+    expect(errorOf(`${W}w.color('rgb(255, 0, 0)')`)).toContain('.color(1, 0.4, 0)');
+    expect(errorOf(`${W}w.color(rgb(1, 0, 0))`)).toContain('the address comes first');
+    expect(errorOf(`${W}w.color('red').hue(0.5)`)).toContain('w.color(mix(red, blue');
+  });
+});
+
+describe('a colour in quotes', () => {
+  const frame = (code: string): number[] => {
+    run(code);
+    core.tick(0.1);
+    return [...core.getUniverseBuffer(0).slice(0, 32)];
+  };
+
+  // The editor marks most quoted patterns before a run, and not all of them,
+  // so the engine has to read every one as written.
+  it.each(['rgbStrip(1, 8, 0, { columns: 4 })', 'rgbwStrip(1, 8, 0, { columns: 4 })'])('paints on %s what the bare name does', (make) => {
+    for (const call of ['color(C)', 'fill(C)', 'pixel(1, C)', 'pixelXY(1, 1, C)', 'row(1, C)', 'column(1, C)', 'each(C)', 'eachXY(C)', 'chase(C)']) {
+      const bare = frame(`const s = ${make}\ns.${call.replace('C', 'red')}`);
+      expect(Math.max(...bare), call).toBeGreaterThan(0);
+      for (const spelt of ["'red'", "'#ff0000'", "mini('red')"]) {
+        expect(frame(`const s = ${make}\ns.${call.replace('C', spelt)}`), `${call} ${spelt}`).toEqual(bare);
+      }
+    }
+  });
+
+  it('leaves a level in quotes a level, and names a word that is neither', () => {
+    expect(frame("const s = rgbStrip(1, 2)\ns.pixel(0, '1 0')").slice(0, 6)).toEqual([255, 255, 255, 0, 0, 0]);
+    expect(errorOf("const s = rgbStrip(1, 2)\ns.pixel(0, 'redd')")).toContain('"redd" is not a colour');
+  });
+});
+
+describe('what people type for everything else', () => {
+  const W = "const w = fixture(1, 'dim-rgb')\n";
+
+  it('is answered with what gobo has', () => {
+    expect(errorOf(`${W}w.gain(0.5)`)).toContain('.dim()');
+    expect(errorOf(`${W}w.on()`)).toContain('.full()');
+    expect(errorOf(`${W}w.dim('1 0')._scope()`)).toContain("wash.dim('1 0'.scope())");
+    expect(errorOf('bpm(120)')).toContain('setBPM(120)');
+    expect(errorOf("import x from 'y'")).toBe('line 1: a scene imports nothing: everything in the docs is already here, so take this line out.');
+    expect(errorOf("fixture(1, 'dimrgb')")).toContain('Did you mean "dim-rgb"?');
+    expect(errorOf("ch(1, '1 0').slow(2)")).toContain("ch(1, '1 0'.slow(…))");
+    expect(errorOf('const s = rgbStrip(1, 4)\ns[0].color(red)')).toContain('strip.pixel(0, red)');
+  });
+
+  it('a named slider takes its options without a range', () => {
+    run(`${W}w.color(red).dim(slider('mood', { start: 0.4 }))`);
+    expect(at(0.1)).toBe(102);
+  });
+});

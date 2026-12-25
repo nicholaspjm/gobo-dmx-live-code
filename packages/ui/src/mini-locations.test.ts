@@ -189,3 +189,22 @@ describe('names JavaScript or the scene already has a use for', () => {
     ]) expect(tagLocations(src).tagged, src).toBeGreaterThan(0);
   });
 });
+
+describe('strings after a chained setter', () => {
+  it('are tagged like the first', () => {
+    const src = "wash.color('red').dim('1 0')";
+    expect(tagLocations(src).code).toBe("wash.color(m('red', 11)).dim(m('1 0', 22))");
+  });
+
+  it('are a colour for .fill() at the end of a strip', () => {
+    const src = "const bar = rgbStrip(1, 8)\nbar.viz('strip').fill('red blue')";
+    expect(tagLocations(src).code).toContain(".fill(m('red blue',");
+    const list = "names.map(String).fill('red blue')";
+    expect(tagLocations(list).code).toBe(list);
+  });
+
+  it('leave one hex colour and a CSS mix for the engine, and take a pattern of them', () => {
+    for (const s of ["wash.color('#ff6600')", "wash.color('rgb(255, 0, 0)')"]) expect(tagLocations(s).code).toBe(s);
+    expect(tagLocations("wash.color('#f00 #0f0')").code).toBe("wash.color(m('#f00 #0f0', 11))");
+  });
+});

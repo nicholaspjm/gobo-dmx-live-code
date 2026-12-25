@@ -129,6 +129,51 @@ export function lightNames(doc: string): Set<string> {
   return new Set(lightsInReach(doc).map((d) => d.name));
 }
 
+/**
+ * The light at the front of a chain of settings: `wash` for
+ * `wash.color('red').dim('1 0')`, which hands wash back.
+ *
+ * Anything that is not such a chain comes back unchanged, and so does one that
+ * starts from a name outside `lights`, where a caller gives them. A chase and a
+ * pixel grid answer with a handle of their own, so a chain stops there.
+ */
+export function chainedLight(before: string, lights?: ReadonlySet<string>): string {
+  let at = before.length;
+  for (;;) {
+    const text = before.slice(0, at).trimEnd();
+    const open = text.endsWith(')') ? openingParen(text) : -1;
+    const call = open === -1 ? null : /\??\.\s*([A-Za-z_$][\w$]*)\s*$/.exec(text.slice(0, open));
+    if (call === null || /^(chase|pixelGrid|slots|channels)$/.test(call[1])) break;
+    at = call.index;
+  }
+  if (at === before.length) return before;
+  const front = before.slice(0, at).trimEnd();
+  const name = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)(?:\.pixels)?$/.exec(front)?.[1];
+  if (name !== undefined && (lights === undefined || lights.has(name))) return front;
+  return CALL_RE.test(front) ? front : before;
+}
+
+/** A light made on the spot, at the end of the text: fixture(1, 'rgb'). */
+const CALL_RE = new RegExp(String.raw`(?:^|[^\w$.])(?:${CONSTRUCTORS.join('|')})\s*\([^()]*\)$`);
+
+/**
+ * Where the bracket that closes `text` was opened, or -1. A bracket inside
+ * quotes is text, and quotes are met here from their far end.
+ */
+function openingParen(text: string): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i];
+    if (quote !== '') {
+      if (c === quote && text[i - 1] !== '\\') quote = '';
+    } else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === ')') depth++;
+    else if (c === '(' && --depth === 0) return i;
+  }
+  return -1;
+}
+
 /** Find the declaration that bound a name, or undefined. A name bound twice
  *  resolves to the last one, matching what the running scene would hold. */
 export function findLight(doc: string, name: string): LightDecl | undefined {

@@ -376,9 +376,9 @@ export const DOCS: DocSection[] = [
         name: 'fixture',
         signature: "fixture(startChannel, id, universe = 0)",
         description:
-          "Create a fixture instance. Returns an object with one setter per named channel (e.g. .red(), .dim(), .pan()) plus generic helpers .color(r,g,b[,w]), .off(), .full(). Built-in ids: dim, rgb, rgbw, rgba, dim-rgb, dim-rgbw, moving-head-basic, moving-head-spot, strobe. The `generic-*` ids resolve to these as aliases. Universe defaults to 0 (matches Art-Net / TouchDesigner's first-universe convention).",
+          "Create a fixture instance. Returns an object with one setter per named channel (e.g. .red(), .dim(), .pan()) plus generic helpers .color(r,g,b[,w]), .off(), .full(). Built-in ids: dim, rgb, rgbw, rgba, dim-rgb, dim-rgbw, moving-head-basic, moving-head-spot, strobe. The `generic-*` ids resolve to these as aliases. Universe defaults to 0 (matches Art-Net / TouchDesigner's first-universe convention). A setter hands the light back, so settings can share a line, as in Strudel, or take one each.",
         example:
-          "const wash = fixture(1, 'rgbw')\nwash.color(1, 0, 0, 0.3)        // red + a touch of white\nwash.red(sine.slow(4))         // or pick channels directly\n\n// Second universe\nconst par2 = fixture(1, 'rgbw', 1)",
+          "const wash = fixture(1, 'rgbw')\nwash.color(1, 0, 0, 0.3)        // red + a touch of white\nwash.red(sine.slow(4))         // or pick channels directly\n\n// Several settings on one line\nconst spot = fixture(5, 'dim-rgb')\nspot.color(amber).dim('1 - 1 -')\n\n// Second universe\nconst par2 = fixture(1, 'rgbw', 1)",
       },
       {
         name: 'listFixtures',
@@ -877,7 +877,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'ranges and steps',
-        signature: "slider(name, min, max, { step, start })",
+        signature: "slider(name, min, max, { step, start })  ·  slider(name, { step, start })",
         description:
           "min and max set the range, step quantises it (omit for continuous), and start is the opening position. A slider is a pattern, so it chains (.range(), .mul()) and can be handed to a method: .fast(slider(1, 1, 8)) puts a rate on a fader. Two named sliders sharing a name throw, because they would share one position and fight over it.",
         example:

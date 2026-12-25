@@ -279,6 +279,21 @@ function componentLevel(c: ColorComponent | number, begin: number, end: number):
 
 // ─── Reading a colour from a call ─────────────────────────────────────────────
 
+/** A hex colour, as a web page writes one: '#ff8800' or '#f80'. */
+function hexColor(token: string): Color | undefined {
+  const digits = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(token)?.[1];
+  if (digits === undefined) return undefined;
+  const h = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits;
+  return makeColor(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255);
+}
+
+/** Words scenes reach for as a colour, and what says the same thing. */
+const DARK = "A rest is dark, as in 'red - blue -', and .off() turns a light off.";
+const WARMTH = "The warmth of a white is .temp(), in kelvin: .temp(2700) is warm and .temp(6500) is cool.";
+const NOT_COLOURS: Readonly<Record<string, string | undefined>> = Object.freeze(Object.assign(Object.create(null), {
+  black: DARK, off: DARK, dark: DARK, none: DARK, warm: WARMTH, cool: WARMTH, cold: WARMTH,
+}));
+
 /**
  * The colour a single token names, by full name or by any prefix that names
  * only one colour.
@@ -288,8 +303,10 @@ function componentLevel(c: ColorComponent | number, begin: number, end: number):
  */
 export function colorFromToken(token: string, what: string): Color {
   const key = token.trim().toLowerCase();
-  const exact = namedColor(key);
+  const exact = namedColor(key) ?? hexColor(key);
   if (exact !== undefined) return exact;
+  const other = NOT_COLOURS[key];
+  if (other !== undefined) throw new Error(`${what}: "${token}" is not a colour here. ${other}`);
 
   const hits = key === '' ? [] : COLOR_NAMES.filter((n) => n.startsWith(key));
   if (hits.length === 1) return COLORS[hits[0]];
@@ -319,6 +336,9 @@ function listOr(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
 }
 
+/** How far ahead a pattern of colour names is read for a misspelt one. */
+const CHECKED_CYCLES = 8;
+
 /**
  * Turn a pattern whose haps name colours into one colour that changes with it.
  *
@@ -330,7 +350,7 @@ function listOr(items: readonly string[]): string {
  * A number token is a grey, so `mini('1 - 1 -')` means the same shape in a
  * colour position as it already does in a level position.
  */
-export function colorPattern(pat: ColorPatternLike, what: string): Color {
+export function colorPattern(pat: ColorPatternLike, what: string, checked = CHECKED_CYCLES): Color {
   const reported = new Set<string>();
 
   // One reading of the source per arc, shared by the three components.
@@ -371,10 +391,10 @@ export function colorPattern(pat: ColorPatternLike, what: string): Color {
   // Checked here, so a typo throws while the scene is being evaluated and
   // the whole run rolls back. At query time it would report sixty times a
   // second into a console nobody has open, and the light would stay dark.
-  // A token hidden behind an alternation is not visible in the first cycle and
-  // still reports late; checking without running cannot catch it.
+  // Several cycles are read, because '<red tomatto>' holds its second colour
+  // back for a bar. One held back longer still reports late.
   try {
-    for (const hap of pat.queryArc(0, 1)) {
+    for (const hap of pat.queryArc(0, checked)) {
       if (typeof hap.value === 'string') colorFromToken(hap.value, what);
     }
   } catch (err) {
@@ -525,22 +545,20 @@ function levelsOf(c: Color, begin: number, end: number): readonly [number, numbe
 export function readColorStops(args: readonly unknown[], what: string): Color[] {
   const first = args[0];
 
-  // A hex colour, as a web page writes one: '#ff8800' or '#f80'.
-  const hex = typeof first === 'string' && args.length === 1
-    ? /^\s*#([0-9a-f]{6}|[0-9a-f]{3})\s*$/i.exec(first)
-    : null;
-  if (hex) {
-    const h = hex[1].length === 3 ? hex[1].replace(/./g, '$&$&') : hex[1];
-    return [makeColor(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255)];
-  }
-
   if (typeof first === 'string' && args.length === 1) {
+    const hex = hexColor(first.trim());
+    if (hex !== undefined) return [hex];
+    // CSS's own spelling. As mini-notation the brackets are a rhythm, which
+    // would run and leave the light dark.
+    if (/^\s*(rgb|hsl)a?\s*\(/i.test(first)) {
+      throw new Error(`${what}: a mix is three numbers without quotes, as in .color(1, 0.4, 0), or a hex colour: '#ff6600'.`);
+    }
     // Any other single string is mini-notation, as in Strudel: '<red blue>' is
     // a colour that changes each bar, and 'red' is red. Every word in it is
     // checked now, so a misspelt colour is an error on the run instead of a
     // dark step later. colorFromToken throws the specific message for a word
     // it cannot read, including a short form that could be two colours.
-    for (const word of first.match(/[A-Za-z]+/g) ?? []) colorFromToken(word, what);
+    for (const word of first.match(/#[0-9a-z]+|[A-Za-z]+/gi) ?? []) colorFromToken(word, what);
     const parsed = stringPattern(first, what);
     if (parsed !== null) return [colorPattern(parsed, what)];
   }

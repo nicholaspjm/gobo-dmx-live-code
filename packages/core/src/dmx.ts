@@ -500,6 +500,13 @@ export function dim(channel: number, ...args: [PatternOrValue?]): void {
  * Omit all three for full white.
  */
 export function rgb(startChannel: number, ...args: [PatternOrValue?, PatternOrValue?, PatternOrValue?]): void {
+  // rgb(1, 0, 0), meant as a colour.
+  if (args.length === 2) {
+    throw new Error(
+      'rgb() writes three channels from an address, so the address comes first: rgb(1, 1, 0, 0). '
+      + 'To colour a light, put the three numbers in .color(1, 0, 0).',
+    );
+  }
   const [r, g, b] = channelValues(args, ['r', 'g', 'b'], 'rgb');
   assertChannel(startChannel, `rgb(${startChannel})`);
   // The whole span must fit. Writing what fits and dropping the rest would
