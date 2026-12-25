@@ -198,7 +198,7 @@
            does not use cue() shows nothing extra. -->
       <!-- Share dialog. Shows the link, so it can be read, partly selected,
            and checked for length before it is sent. -->
-      <dialog class="share-dialog" id="share-dialog">
+      <dialog class="share-dialog" id="share-dialog" aria-label="share this scene">
         <form method="dialog">
           <h2 class="share-title">share this scene</h2>
           <!-- Filled by main.ts, which has already put the link on the
@@ -214,6 +214,17 @@
             <button type="submit" class="scene-action" id="share-close">close</button>
           </div>
         </form>
+      </dialog>
+
+      <!-- A yes or no question. In the page rather than window.confirm(),
+           which stops the clock and freezes the lights. See ask.ts. -->
+      <dialog class="share-dialog" id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-body">
+        <h2 class="share-title" id="ask-title"></h2>
+        <p class="share-note" id="ask-body"></p>
+        <div class="share-actions">
+          <button type="button" class="scene-action" id="ask-yes"></button>
+          <button type="button" class="scene-action" id="ask-no"></button>
+        </div>
       </dialog>
 
       <div class="cue-bar" id="cue-bar" hidden>

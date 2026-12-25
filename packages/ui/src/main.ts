@@ -75,10 +75,14 @@ import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
 import type { ChangeSet } from '@codemirror/state';
 import {
-  loadBuffer, saveBuffer,
+  BUFFER_KEY,
+  loadBuffer, saveBuffer, saveExample,
   isUnsavedSinceFileSave,
   listLegacyScenes, legacyNoticeDismissed, dismissLegacyNotice,
 } from './buffer.js';
+import { BufferSaver } from './buffer-saver.js';
+import { placeScene, readArrival } from './scene-arrival.js';
+import { ask } from './ask.js';
 // Only the legacy-scene notice writes files: it offers scenes saved under the
 // pre-0.3 model as downloads, the only way to recover them.
 import { downloadScene, sceneFilename } from './scene-file.js';
@@ -92,7 +96,10 @@ import {
   watchLocalAccess,
 } from './browser-access.js';
 import { browserName, reportUrl, routeName, systemName, type Environment } from './report.js';
-import { encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload } from './share.js';
+import {
+  encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload,
+  isOwnHash, writeOwnHash,
+} from './share.js';
 import { getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
 import { OPEN_PANEL_EVENT, renderDocs } from './docs.js';
@@ -289,6 +296,10 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     // Refresh the library panel: a new defineFixture call may have added or
     // replaced a custom fixture that the user can now save.
     _refreshLibraryAfterEval();
+    // Whatever the autosave setting, so the saved buffer is never older than
+    // the scene in the address bar. Last, so that if the browser refuses, the
+    // status line saying so is the one left up.
+    saver.saveEdits();
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
@@ -546,10 +557,16 @@ const boot = loadBuffer();
  */
 let _dirtySinceFileSave = isUnsavedSinceFileSave();
 
+/** When the buffer is written to the browser, and by which tab. */
+const saver = new BufferSaver({
+  write: saveBuffer,
+  read: () => editorView.state.doc.toString(),
+  onFailing: () => {
+    console.error('[gobo] this browser refused to store the scene: its storage is full or switched off for this site');
+    setStatus('error', 'this browser is not saving your scene · use share to keep a copy');
+  },
+});
 
-// Debounced autosave: every edit rewrites the working buffer. localStorage
-// writes take microseconds, and 500ms avoids one per keystroke of a long paste.
-let _saveTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * The source on the rig and the edits made since, which is what
  * Ctrl+Shift+Enter splices. See run-session.ts, and splice.ts for why the unit
@@ -567,23 +584,16 @@ function refreshPendingMarks(): void {
   showPending(editorView, session.hunks().map((h) => [h.fromB, h.toB] as [number, number]));
 }
 
-function onEditorChange(code: string, changes: ChangeSet): void {
+function onEditorChange(_code: string, changes: ChangeSet): void {
   session.edited(changes);
   refreshPendingMarks();
   // Any edit differs from the last file, so the flag flips immediately
   // rather than waiting out the debounce.
-  if (!_dirtySinceFileSave) {
-    _dirtySinceFileSave = true;
-  }
-  if (_saveTimer) clearTimeout(_saveTimer);
-  // Autosave can be disabled in settings; the browser copy is then left as it
-  // stands. The setting is read per edit, so switching it back on takes effect
-  // from the next keystroke.
-  if (!getSettings().autosave) return;
-  _saveTimer = setTimeout(() => {
-    _saveTimer = null;
-    saveBuffer(code);
-  }, 500);
+  _dirtySinceFileSave = true;
+  // Autosave can be disabled in settings; the browser copy then waits for the
+  // next run or for the page to close. Read per edit, so switching it back on
+  // takes effect from the next keystroke.
+  saver.edited(getSettings().autosave);
 }
 
 /**
@@ -738,23 +748,22 @@ document.addEventListener('keydown', (e) => {
   runStop();
 }, true);
 
-/** Write the buffer now rather than at the end of the debounce. Used before
- *  anything that could end the session or that reads the persisted copy. */
-function flushBuffer(): void {
-  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
-  saveBuffer(editorView.state.doc.toString());
-}
-
 // A tab closed or hidden inside the debounce window would lose the last
 // half-second of typing. pagehide fires on close, navigation and mobile
 // app-switching, where beforeunload is unreliable and blocks the
 // back/forward cache.
 window.addEventListener('pagehide', () => {
-  // Unconditionally, including with autosave off. Autosave off means "do not
-  // write on every keystroke". Closing the page is the last chance to keep the
-  // work, and one write here costs nothing.
-  flushBuffer();
+  // With autosave off too. Off means "do not write on every keystroke", and
+  // closing the page is the last chance to keep the work.
+  saver.saveEdits();
   blackoutOnTheWayOut();
+});
+
+// Fires only in the other tabs of this browser, never in the one that wrote.
+window.addEventListener('storage', (e) => {
+  if (e.key !== BUFFER_KEY || e.newValue === null || !saver.otherTabSaved(e.newValue)) return;
+  if (_statusKind === 'error') return;
+  setStatus('', 'another tab has saved a different scene · a refresh here would load that one');
 });
 
 /**
@@ -1146,7 +1155,7 @@ function rememberSceneInAddressBar(code: string): void {
       // scene that looks like a link is worse than no link.
       if (hash.length > MAX_LIVE_HASH_CHARS) return;
       if (globalThis.location.hash === hash) return;
-      globalThis.history.replaceState(null, '', hash);
+      writeOwnHash(hash);
     })
     .catch(() => {
       // Losing the address-bar copy is not worth a word on the status bar,
@@ -1870,9 +1879,6 @@ function insertPatch(code: string, summary: string): void {
 
 /** Replace the editor's document, cursor back at the top. */
 function loadCodeIntoEditor(code: string): void {
-  // Drop any pending autosave for the outgoing text; it would write the old
-  // contents over the new ones a few hundred milliseconds from now.
-  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
   const current = editorView.state.doc;
   editorView.dispatch({
     changes: { from: 0, to: current.length, insert: code },
@@ -1884,33 +1890,41 @@ function loadCodeIntoEditor(code: string): void {
 /**
  * Ask before throwing away work that exists nowhere else.
  *
- * Returns true when it is safe to proceed. Called by every path that replaces
+ * Resolves true when it is safe to proceed. Called by every path that replaces
  * the whole buffer: a share link or an example.
  */
-function confirmReplace(headline: string): boolean {
+async function confirmReplace(title: string): Promise<boolean> {
   if (!_dirtySinceFileSave) return true;
-  return confirm(
-    `${headline}\n\n` +
-    'The scene in the editor has changes that exist nowhere else. ' +
-    'Replacing it will lose them.\n\n' +
-    'OK to replace · Cancel to keep it, then copy it or make a share link.',
-  );
+  return ask({
+    title,
+    body: 'It replaces the scene in the editor, which has changes saved nowhere else. '
+      + 'Undo brings them back until you reload the page.'
+      + (isRunning() ? ' What is running now stops.' : ''),
+    yes: 'replace my scene',
+    no: 'keep my scene',
+  });
 }
 
 /**
  * Swap the whole buffer for something else: an example or a shared scene.
  * Always lands stopped, so new code runs only when the operator asks for it.
  *
- * `dirty` says whether the incoming text exists anywhere outside this browser.
+ * `message` goes on the status bar. `example` is the id of a bundled scene;
+ * any other text exists nowhere outside this browser, so whatever would
+ * replace it next has to ask.
  */
-function replaceBuffer(code: string, opts: { dirty: boolean }): void {
+function replaceBuffer(code: string, message: string, example?: string): void {
   loadCodeIntoEditor(code);
-  // Persist immediately, and regardless of the autosave setting: the editor
-  // is showing the new scene, so the browser copy has to be it too.
-  saveBuffer(code);
   // After the dispatch above, whose change event set the flag true.
-  _dirtySinceFileSave = opts.dirty;
+  _dirtySinceFileSave = example === undefined;
   runStop();
+  setStatus('', message);
+  // Persist immediately, and regardless of the autosave setting: the editor
+  // is showing the new scene, so the browser copy has to be it too. An example
+  // records first that it was opened on purpose, so a refresh keeps it. Last,
+  // so a browser that refuses gets the final word on the status bar.
+  if (example !== undefined) saveExample(example, code);
+  saver.save();
 }
 
 // ─── Share link ──────────────────────────────────────────────────────────────
@@ -2045,19 +2059,24 @@ sceneShareEl.addEventListener('click', () => { void handleShare(); });
 // panel announces a click; deciding what that does to the buffer is here.
 
 /** Load a bundled scene into the working buffer, warning about unsaved work. */
-function loadExample(ex: Example): void {
-  if (!confirmReplace(`Load the "${ex.label}" example?`)) {
+async function loadExample(ex: Example): Promise<void> {
+  // Opening the link again, or a refresh that still carries it, finds the
+  // scene already there and possibly running.
+  if (ex.code === editorView.state.doc.toString()) {
+    saveExample(ex.id, ex.code);
+    _dirtySinceFileSave = false;
+    setStatus('', `example: ${ex.label} is already in the editor · ctrl+enter to run`);
+    return;
+  }
+  if (!await confirmReplace(`Load the "${ex.label}" example?`)) {
     setStatus('', 'example not loaded · nothing replaced');
     return;
   }
-  // Not dirty: untouched example text is ours, not the user's work, so the
-  // next replace has nothing to warn about. buffer.ts seeds a brand-new
-  // browser from EXAMPLES[0] on the same reasoning.
-  replaceBuffer(ex.code, { dirty: false });
-  setStatus('', `example: ${ex.label} · ctrl+enter to run`);
+  // Untouched example text is ours, not the user's work, so the next replace
+  // has nothing to warn about. buffer.ts seeds a brand-new browser from
+  // EXAMPLES[0] on the same reasoning.
+  replaceBuffer(ex.code, `example: ${ex.label} · ctrl+enter to run`, ex.id);
 }
-
-
 
 // ─── Shared scenes ───────────────────────────────────────────────────────────
 // Scene code is evaluated with full page privileges (SECURITY.md,
@@ -2074,38 +2093,54 @@ function loadExample(ex: Example): void {
 let _openedFromLink = false;
 
 /**
- * Load a scene out of the URL hash, if there is one. Runs once at boot.
+ * Act on the URL hash, if there is one: at boot, and whenever a link is pasted
+ * into the open tab.
  *
  * Never auto-runs the code, and never replaces unsaved work without asking.
  */
-async function handleSharedScene(): Promise<void> {
+async function handleArrival(loading: boolean): Promise<void> {
+  const arrival = readArrival(globalThis.location?.hash ?? '');
+  if (arrival === null) return;
+
   // A short link to a bundled scene, gobolive.cc/#example=showcase: the same
   // as picking it in the docs panel's examples tab.
-  const exampleId = /^#example=([\w-]+)$/.exec(globalThis.location?.hash ?? '')?.[1];
-  if (exampleId !== undefined) {
+  if (arrival.kind === 'example') {
     clearShareFromLocation();
-    const ex = getExample(exampleId);
+    const ex = getExample(arrival.id);
+    _openedFromLink = true;
     if (!ex) {
-      setStatus('error', `no bundled example called "${exampleId}"`);
+      setStatus('error', `no bundled example called "${arrival.id}"`);
       return;
     }
-    _openedFromLink = true;
-    loadExample(ex);
+    await loadExample(ex);
     return;
   }
 
+  // Read before the decode, which takes a moment.
+  const own = isOwnHash();
   const shared = await decodeShareFromLocation();
   if (shared === null) {
     // A link that is there but does not read is said out loud; otherwise the
     // scene already in the editor stays up and looks like the one linked.
     if (hasSharePayload()) {
       clearShareFromLocation();
+      _openedFromLink = true;
       setStatus('error', 'this share link could not be read: it was probably cut short or changed when it was copied. Your scene is untouched.');
     }
     return;
   }
 
-  if (!confirmReplace('Open the shared scene?')) {
+  const buffer = editorView.state.doc.toString();
+  const place = placeScene({ incoming: shared.code, buffer, own, loading });
+  // Already here, or this tab's own last run with newer edits on top. Marked
+  // as this tab's from now on, so the next refresh does not ask about it.
+  if (place !== 'open') {
+    writeOwnHash(globalThis.location.hash);
+    return;
+  }
+
+  _openedFromLink = true;
+  if (!await confirmReplace('Open the shared scene?')) {
     // The link stays in the address bar. It is the only copy of somebody
     // else's scene the page has, and keeping it lets the user secure their own
     // work first and open the link afterwards. A refresh asks again, which is
@@ -2116,11 +2151,7 @@ async function handleSharedScene(): Promise<void> {
   // Stripped only once it has been taken, so a refresh does not offer to
   // replace the scene with itself.
   clearShareFromLocation();
-  // Dirty: a scene from a link exists in no file of the user's, so whatever
-  // would replace it next still has to ask.
-  replaceBuffer(shared.code, { dirty: true });
-  _openedFromLink = true;
-  setStatus('', 'shared scene loaded · read it, then ctrl+enter to run');
+  replaceBuffer(shared.code, 'shared scene loaded · read it, then ctrl+enter to run');
 }
 
 // ─── Legacy scenes notice ────────────────────────────────────────────────────
@@ -2238,7 +2269,7 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
     setStatus('error', `no bundled example called "${id}"`);
     return;
   }
-  loadExample(ex);
+  void loadExample(ex);
 });
 
 const libraryPanel = mountLibraryPanel({
@@ -2443,7 +2474,7 @@ mountLegacyNotice();
 // A scene may have arrived in the URL hash. Handled after the editor and the
 // stop above exist, so the incoming code lands in a halted app. It is loaded
 // for the user to read, never started for them.
-void handleSharedScene();
+void handleArrival(true);
 
 // A link pasted into a tab that already has gobo open changes only the hash,
 // which is a same-document navigation: nothing reloads, so the boot handler
@@ -2454,7 +2485,7 @@ void handleSharedScene();
 // replaceState does not fire this event, so the permalink the app writes after
 // every successful run cannot trigger it; only a navigation the user made can.
 window.addEventListener('hashchange', () => {
-  void handleSharedScene();
+  void handleArrival(false);
 });
 
 initStrudel().then(() => {
