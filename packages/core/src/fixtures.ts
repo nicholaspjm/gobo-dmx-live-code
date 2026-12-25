@@ -27,6 +27,7 @@ import {
   claimChannels,
   markMasterTarget,
   levelOnColour,
+  withoutOverwriteNotice,
   clearPatchClaims,
   type PatternLike,
 } from './dmx.js';
@@ -567,7 +568,7 @@ function registerPatchedLight(token: object, off: () => void): void {
 function soloExcept(token: object): void {
   for (const light of _patchedLights) {
     if (light.token === token) continue;
-    light.off();
+    withoutOverwriteNotice(() => { light.off(); });
   }
 }
 
@@ -1620,7 +1621,7 @@ export function fixture(
     },
 
     off() {
-      driveEmitters(inst, def, 0, '.off()');
+      withoutOverwriteNotice(() => { driveEmitters(inst, def, 0, '.off()'); });
     },
 
     full() {
@@ -1708,6 +1709,10 @@ export function fixture(
           : ch.pixelLayout === 'mono'
             ? monoStrip(stripStart, pixelCount, universe, stripOpts)
             : rgbStrip(stripStart, pixelCount, universe, stripOpts);
+      // The pixels are part of this light, so soloing them soloes the light.
+      // The strip is not registered as a light of its own, so its own solo()
+      // would darken this fixture along with the rest of the rig.
+      (inst[ch.name] as { solo(): void }).solo = () => { inst.solo(); };
     } else {
       // A channel must not take a generic method's name away from it. A def
       // with a channel called `color`, which is what the docs recommend for a
@@ -2335,7 +2340,7 @@ export function rgbStrip(
       // Every fixture and every group answers .off(), so a strip does too.
       // fill(0) throws on a colour strip and there is no black to name, which
       // would leave three zeros as the only way to darken one.
-      inst.fill(0, 0, 0);
+      withoutOverwriteNotice(() => { inst.fill(0, 0, 0); });
     },
 
     full() {
@@ -2618,7 +2623,7 @@ export function monoStrip(
 
     off() {
       // Every fixture and every group answers .off(), so a strip does too.
-      inst.fill(0);
+      withoutOverwriteNotice(() => { inst.fill(0); });
     },
 
     full() {
@@ -3076,7 +3081,7 @@ export function rgbwStrip(
       // Every fixture and every group answers .off(), so a strip does too.
       // fill(0) throws on a colour strip and there is no black to name, which
       // would leave explicit zeros as the only way to darken one.
-      inst.fill(0, 0, 0, 0);
+      withoutOverwriteNotice(() => { inst.fill(0, 0, 0, 0); });
     },
 
     full() {
@@ -3839,7 +3844,7 @@ export function group(...members: GroupMember[]): GroupInstance {
     },
 
     off() {
-      for (const cell of cells) cell.all(0);
+      withoutOverwriteNotice(() => { for (const cell of cells) cell.all(0); });
     },
 
     mono(...v) {

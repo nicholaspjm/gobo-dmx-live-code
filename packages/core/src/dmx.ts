@@ -256,7 +256,7 @@ export function uni(universe: number, channel: number, ...args: [PatternOrValue?
   // Last write wins. The overwrite is noted so the run can report it
   // afterwards: see noteOverwrite.
   const held = target.get(k);
-  if (held !== undefined && !Object.is(held.value, value)) noteOverwrite(universe, channel);
+  if (!_quietWrites && held !== undefined && !Object.is(held.value, value)) noteOverwrite(universe, channel);
   target.set(k, { universe, channel, value });
   // A direct write is a colour (or a level) in its own right: whatever a level
   // was scaling here before is gone. See levelOnColour.
@@ -376,6 +376,24 @@ export function levelOnColour(
 // Only a write that changes the value counts.
 
 const _overwritten = new Map<string, { universe: number; channel: number; times: number }>();
+
+let _quietWrites = false;
+
+/**
+ * Run writes that replace what a scene set on purpose, without counting them.
+ *
+ * .off() and .solo() after a look exist to replace it, so the notice, which is
+ * about two looks colliding by accident, has nothing to tell anyone there.
+ */
+export function withoutOverwriteNotice(write: () => void): void {
+  const was = _quietWrites;
+  _quietWrites = true;
+  try {
+    write();
+  } finally {
+    _quietWrites = was;
+  }
+}
 
 function noteOverwrite(universe: number, channel: number): void {
   const k = key(universe, channel);
