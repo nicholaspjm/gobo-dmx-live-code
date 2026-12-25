@@ -185,7 +185,9 @@ Vite dev server to the network as well; without it that is loopback-only too.
   (`packages/bridge/src/networks.ts`), so the outputs panel can offer the `artnet()` line that
   reaches the rig and say when a scene sends somewhere this computer cannot reach. It goes
   only to a page that passed the checks above, and gobo keeps it in the page: it is not
-  stored, and not included in a problem report.
+  stored, and not included in a problem report. The connector also tells every such page
+  where its output is going and what is wrong with it (`packages/bridge/src/status.ts`),
+  which can include an address another page's scene chose.
 - Browsers add their own gate for the hosted page. Chrome asks before a public website
   may reach programs on your computer. Allowing it for gobo applies to gobo's whole origin,
   every page there.
@@ -194,9 +196,10 @@ Vite dev server to the network as well; without it that is loopback-only too.
 
 The downloaded connector (0.5.2 and later) replaces itself when a new release comes
 out (`packages/bridge/src/updater.ts`). It asks the GitHub API for this
-repository's latest release when it starts and once a day, downloads the file
-for its own system over HTTPS, and refuses it unless its size and SHA-256 match
-what GitHub published for that file. It then runs the new file once with
+repository's latest release when it starts and once a day, or once the last page
+has gone if one is connected then. It downloads the file for its own system over
+HTTPS, and refuses it unless its size and SHA-256 match what GitHub published
+for that file. It then runs the new file once with
 `--version` and refuses it unless it starts and names the expected version, and
 only then renames it over itself. It swaps and restarts only once nothing has
 been connected for 90 seconds, so it never restarts under a show.

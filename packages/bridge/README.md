@@ -57,12 +57,25 @@ nothing arrives.
 --uninstall           remove the login item the first run added
 ```
 
-The downloaded connector keeps itself up to date. When a release comes out it
-downloads the file for your system, checks its size and checksum against what
-GitHub published, runs it once to see it starts, and swaps it in the next time
-nothing has been connected for a minute and a half, so never during a show.
+The downloaded connector keeps itself up to date. While no page is connected it
+looks for a new release, downloads the file for your system, checks its size and
+checksum against what GitHub published, and runs it once to see it starts. It
+swaps it in once nothing has been connected for a minute and a half, so never
+during a show.
 `--no-update` turns that off; copies from Homebrew or npm are updated by those
 instead.
+
+## Stopping
+
+Stop it with ctrl+C, or `pkill -f gobo-connector` for one that started at login.
+It darkens everything it was lighting on the way out. On Windows, ending it from
+Task Manager gives it no chance to, so stop the scene first.
+
+It also darkens what a page was lighting when that page closes or stops
+answering, and the old target when a scene changes its output. A look that is
+held is sent again about once a second on Art-Net and sACN.
+
+## Access
 
 It listens on `localhost:3001` and answers only gobo's own pages: the hosted
 app, and pages served from this computer. `--lan` (or `GOBO_LAN=1`) lets other
