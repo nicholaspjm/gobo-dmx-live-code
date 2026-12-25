@@ -48,7 +48,7 @@ import { COLORS, colorFromToken, mix, toColorValue, type Color } from './colors.
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
 import { danglingPatternLines, quotedReceivers, rewriteLooks } from './looks.js';
-import { setStringPatternParser, stringPattern } from './string-patterns.js';
+import { setStringPatternParser, stringPattern, withoutOffsets } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -441,7 +441,8 @@ export async function initStrudel(): Promise<void> {
     // repeats or alternation.
     try {
       const miniMod = await import('@strudel/mini');
-      _strudelCtx.mini = miniMod.mini;
+      const mini = withoutOffsets(miniMod.mini as (...strings: unknown[]) => unknown);
+      _strudelCtx.mini = mini;
       // m() is what the editor turns a quoted setter argument into, for its
       // outlines. The source rides along on the pattern, so a wheel slot whose
       // name has a space in it ('light blue') still finds its slot rather than
@@ -457,7 +458,7 @@ export async function initStrudel(): Promise<void> {
       // they do in strudel. Only with the real parser; the shim below is not
       // one Strudel should hand every string to.
       try {
-        (core.setStringParser as ((p: unknown) => void) | undefined)?.(miniMod.mini);
+        (core.setStringParser as ((p: unknown) => void) | undefined)?.(mini);
       } catch {
         // An older Strudel without the hook: strings stay plain values there.
       }
@@ -465,7 +466,7 @@ export async function initStrudel(): Promise<void> {
       // calls .fast on each section, and polymeter counts steps, which a
       // plain string has none of. Strings are parsed first, as they would be
       // anywhere else.
-      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? miniMod.mini(x) : x);
+      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? mini(x) : x);
       for (const name of ['polymeter', 'pm', 'polyrhythm', 'pr'] as const) {
         const fn = _strudelCtx[name];
         if (typeof fn === 'function') {

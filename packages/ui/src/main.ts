@@ -222,8 +222,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   let result = evalCode(tagged.code);
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
-  // untouched source, and only when tagging rewrote something, so a scene with
-  // its own error still reports that error and is not run twice.
+  // untouched source, and only when tagging rewrote something.
   if (!result.success && tagged.tagged > 0) {
     const plain = evalCode(toRun);
     if (plain.success) {
@@ -232,8 +231,10 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
         + `viz calls produced code that would not run (${result.error ?? 'unknown error'}). `
         + 'The scene itself ran.',
       );
-      result = plain;
     }
+    // Either way the untagged run is the one to report: its error quotes the
+    // scene as it was typed.
+    result = plain;
   }
   if (result.success) {
     showErrorLine(editorView, null);

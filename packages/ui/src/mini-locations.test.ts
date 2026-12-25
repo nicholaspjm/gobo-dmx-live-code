@@ -111,6 +111,30 @@ describe('a bare string handed to a setter', () => {
   });
 });
 
+describe('strings among the arguments of a pattern function', () => {
+  it('are each tagged with where they are, in lists and objects too', () => {
+    const src = "arrange([2, '1 0'], [1, \"0 1\"])\n'<a b>'.pick({ a: '1 0', b: `0 1` })";
+    const { code } = tagLocations(src);
+    for (const s of ["'1 0'", '"0 1"', "'<a b>'", '`0 1`']) {
+      expect(code).toContain(`m(${s}, ${src.indexOf(s)})`);
+    }
+  });
+
+  it('are left alone inside another call, a comment or a longer expression', () => {
+    for (const src of [
+      "stack(load('1 0'))",
+      "stack(1 /* '1 0' */, 2)",
+      "ch(1, '1 0' + x)",
+      "ch(1, on ? '1 0' : '0 1')",
+      'ch(1, `${a} 0`)',
+      "ch(1, '1 0'",
+      "rig.stack('1 0')",
+    ]) {
+      expect(tagLocations(src).code).toBe(src);
+    }
+  });
+});
+
 describe("Strudel's unnamed slider", () => {
   it('is stamped with where it is written, so its handle lands on that call', () => {
     const src = 'wash.dim(slider(0.5))\nstrb.dim(slider(0.2, 0, 1))';
@@ -134,7 +158,7 @@ describe('a chain that starts on a quoted pattern', () => {
 
 describe('strings the editor leaves for the engine', () => {
   it('a quoted number, a slash that is not a speed, a hex colour, and Array fill', () => {
-    for (const src of ["w.dim('128')", "h.color('red/blue')", "p.color('#ff8800')", "Array(4).fill('1')"]) {
+    for (const src of ["Array(4).fill('1 0')", "Array.from([1, 2]).map(f).concat([3]).fill('red', 1)", "w.dim('128')", "h.color('red/blue')", "p.color('#ff8800')", "Array(4).fill('1')"]) {
       expect(tagLocations(src).code).toBe(src);
     }
   });
