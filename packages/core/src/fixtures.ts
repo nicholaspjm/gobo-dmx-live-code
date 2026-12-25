@@ -27,13 +27,15 @@ import {
   claimChannels,
   markMasterTarget,
   levelOnColour,
+  withoutOverwriteNotice,
+  spreadToFine,
   clearPatchClaims,
   type PatternLike,
 } from './dmx.js';
 import { validateFixture } from './fixture-validator.js';
 import { stringPattern } from './string-patterns.js';
 import {
-  kelvinToColor,
+  readTemperature,
   readColor,
   readColorStops,
   readColorRun,
@@ -153,7 +155,7 @@ export interface FixtureDef {
  */
 const EMITTER_NAMES = new Set([
   'red', 'green', 'blue', 'white', 'amber', 'dim', 'dimmer', 'intensity',
-  'uv', 'lime', 'cyan', 'magenta', 'yellow', 'indigo', 'mint',
+  'uv', 'ultraviolet', 'blacklight', 'violet', 'lime', 'cyan', 'magenta', 'yellow', 'indigo', 'mint',
   'warm', 'cold', 'cool', 'warmwhite', 'coldwhite', 'coolwhite', 'ww', 'cw',
 ]);
 
@@ -164,7 +166,7 @@ const EMITTER_NAMES = new Set([
  * (warm1, cold1, warm2, cold2) match the same roles as a single-cell fixture.
  */
 export function isEmitterChannel(ch: ChannelDef): boolean {
-  if (ch.slots !== undefined && ch.slots.length > 0) return false;
+  if (isSelector(ch)) return false;
   if (ch.type === 'strip') return true;
   if (ch.type === 'intensity') return true;
   if (EMITTER_NAMES.has(bareName(ch.name))) return true;
@@ -211,8 +213,7 @@ const MIX_ROLE_INITIALS: Readonly<Record<string, MixRole>> = Object.freeze({
  * strip object, not through a scalar write.
  */
 function mixRole(ch: ChannelDef): MixRole | null {
-  if (ch.type === 'strip') return null;
-  if (ch.slots !== undefined && ch.slots.length > 0) return null;
+  if (ch.type === 'strip' || isSelector(ch)) return null;
   const bare = bareName(ch.name);
   if (bare === 'red' || bare === 'green' || bare === 'blue' || bare === 'white') return bare;
   // An initial only counts when the definition declared the channel a colour,
@@ -223,6 +224,137 @@ function mixRole(ch: ChannelDef): MixRole | null {
     return MIX_ROLE_INITIALS[bare];
   }
   return null;
+}
+
+// ─── Colour made by taking light away ────────────────────────────────────────
+
+/** Each flag of a CMY head, and the component of the beam it takes out. */
+const FLAG_ROLES: Readonly<Record<string, 'red' | 'green' | 'blue'>> = Object.freeze({
+  cyan: 'red', magenta: 'green', yellow: 'blue',
+});
+
+/**
+ * The flags of a CMY head by channel name, empty for every other fixture.
+ *
+ * A discharge head has one white lamp and slides cyan, magenta and yellow
+ * glass into the beam, so full on all three is black and 0 is white. Only a
+ * fixture with all three and no red, green or blue is read this way: an LED
+ * fixture can have a cyan or a yellow emitter, and that one adds light.
+ */
+function flagsOf(def: FixtureDef): Map<string, 'red' | 'green' | 'blue'> {
+  const flags = new Map<string, 'red' | 'green' | 'blue'>();
+  for (const c of def.channels) {
+    if (c.type === 'strip' || isSelector(c)) continue;
+    const role = mixRole(c);
+    if (role !== null && role !== 'white') return new Map();
+    const bare = bareName(c.name);
+    if (Object.hasOwn(FLAG_ROLES, bare)) flags.set(c.name, FLAG_ROLES[bare]);
+  }
+  return new Set(flags.values()).size === 3 ? flags : new Map();
+}
+
+/** How far in a flag goes for one component of a colour: all the way for none
+ *  of it, and out of the beam for all of it. */
+function flagFor(component: PatternOrValue): PatternOrValue {
+  if (typeof component === 'number') {
+    return 1 - Math.min(1, Math.max(0, component > 1 ? component / 255 : component));
+  }
+  return {
+    queryArc(begin: number, end: number) {
+      const haps = component.queryArc(begin, end);
+      let level = 0;
+      for (const h of haps) level = Math.max(level, levelOf(h.value) ?? 0);
+      const value = 1 - Math.min(1, level);
+      // Nothing in the pattern is none of this component, so the flag is in.
+      // A word is passed on for the tick to report.
+      return haps.length === 0
+        ? [{ value }]
+        : haps.map((h) => (typeof h.value === 'string' ? h : { ...h, value }));
+    },
+  };
+}
+
+// ─── Which channel is the brightness ─────────────────────────────────────────
+
+/**
+ * Names that mean brightness, read through bareName().
+ *
+ * A fixture whose master is called `intensity` or `dimmer` has to answer
+ * group.dim() and group.off() the way one called `dim` does.
+ */
+const DIM_NAMES = new Set(['dim', 'dimmer', 'intensity']);
+
+/** Names that mean one dimmer over everything, zone dimmers included. */
+const MASTER_NAMES = new Set(['master', 'masterdim', 'masterdimmer', 'masterintensity']);
+
+/** Whether a channel is a wheel or a mode list rather than a level. */
+function isSelector(ch: ChannelDef): boolean {
+  return ch.slots !== undefined && ch.slots.length > 0;
+}
+
+/** Whether a channel's name says which lamp or LED it drives: red, uv, warm. */
+function isColourNamed(ch: ChannelDef): boolean {
+  const bare = bareName(ch.name);
+  return (EMITTER_NAMES.has(bare) && !DIM_NAMES.has(bare)) || mixRole(ch) !== null;
+}
+
+/** Whether a fixture mixes red, green and blue, in channels or in pixels. */
+function mixesColour(def: FixtureDef): boolean {
+  return def.channels.some((c) => {
+    if (c.type === 'strip') return c.pixelLayout !== 'mono';
+    const role = mixRole(c);
+    return role !== null && role !== 'white';
+  });
+}
+
+/**
+ * The dimmer over a whole fixture, or undefined when it has none.
+ *
+ * By name first: `dim`, then a master, then the only channel spelled dimmer or
+ * intensity. Failing a name, a lone channel typed 'intensity' is taken as the
+ * master, unless its name says it is one of several lamps: 'intensity' is also
+ * how a definition marks an emitter, so the uv of an rgb + uv par is a fourth
+ * colour and not a dimmer. Several unnamed ones are the bulbs of a blinder or
+ * the outputs of a dimmer pack, and none of them is over the others.
+ */
+function masterChannelOf(def: FixtureDef): ChannelDef | undefined {
+  const scalars = def.channels.filter((c) => c.type !== 'strip');
+  const literal = scalars.find((c) => c.name === 'dim');
+  if (literal !== undefined) return literal;
+
+  const levels = scalars.filter((c) => c.type === 'intensity');
+  const masters = levels.filter((c) => MASTER_NAMES.has(bareName(c.name)));
+  if (masters.length === 1) return masters[0];
+
+  const named = scalars.filter((c) =>
+    DIM_NAMES.has(bareName(c.name)) && (c.type === 'intensity' || !isSelector(c)));
+  if (named.length === 1) return named[0];
+
+  if (levels.length !== 1) return undefined;
+  const lone = levels[0];
+  if (!isColourNamed(lone)) return lone;
+  return def.channels.some((c) => c !== lone && isEmitterChannel(c)) ? undefined : lone;
+}
+
+/**
+ * The scalar channels a level goes to when a fixture is run on brightness.
+ *
+ * The master where there is one. Without one, the lamps of a fixture that has
+ * nothing but lamps, and none at all on a fixture that mixes colour, whose
+ * brightness is in the mix.
+ */
+function dimChannelsOf(def: FixtureDef): string[] {
+  const levels = def.channels.filter((c) => c.type !== 'strip' && !isSelector(c)
+    && (c.type === 'intensity' || DIM_NAMES.has(bareName(c.name))));
+  const master = masterChannelOf(def);
+  const names = (list: ChannelDef[]): string[] => list.map((c) => c.name);
+  if (master !== undefined) {
+    // Zones that each have a dimmer of their own move together.
+    const named = levels.filter((c) => DIM_NAMES.has(bareName(c.name)));
+    return names(named.includes(master) ? named : levels.filter((c) => c === master));
+  }
+  const flags = flagsOf(def);
+  return names(mixesColour(def) ? levels.filter((c) => !isColourNamed(c)) : levels.filter((c) => !flags.has(c.name)));
 }
 
 /** A strip as the colour paths use it: something that fills every pixel. */
@@ -382,7 +514,7 @@ export const BUILT_IN_FIXTURES: Record<string, FixtureDef> = {
  * against `generic-rgbw` etc. keep working. New code writes
  * `fixture(1, 'rgbw')`.
  */
-const FIXTURE_ALIASES: Record<string, string> = {
+export const FIXTURE_ALIASES: Readonly<Record<string, string>> = {
   'generic-dimmer':   'dim',
   'generic-rgb':      'rgb',
   'generic-rgbw':     'rgbw',
@@ -438,6 +570,59 @@ export interface SimGrid {
   order: readonly number[];
 }
 
+/** A lamp beside red, green, blue and white: amber, uv, one half of a blinder. */
+export interface ExtraEmitter {
+  offset: number;
+  name: string;
+  /** What it looks like on a screen at full, as r, g, b from 0 to 1. */
+  tint: readonly [number, number, number];
+}
+
+/**
+ * Where a fixture's colour is, as offsets from its start channel, so the panel
+ * can draw what the lamps add up to. See mixedLight().
+ */
+export interface ColourLayout {
+  r?: number;
+  g?: number;
+  b?: number;
+  w?: number;
+  extras?: ExtraEmitter[];
+  /** The flags of a CMY head, by the component each one takes out. */
+  flags?: { red: number; green: number; blue: number };
+}
+
+/**
+ * The colour a fixture is putting out, as r, g, b from 0 to 255, read from a
+ * universe's channels.
+ *
+ * @param base  0-based index of the fixture's first channel
+ * @param dim   offset of a master dimmer over it, if it has one
+ */
+export function mixedLight(
+  channels: ArrayLike<number>,
+  base: number,
+  layout: ColourLayout,
+  dim?: number,
+): [number, number, number] {
+  const at = (offset: number | undefined): number =>
+    (offset === undefined ? 0 : channels[base + offset] ?? 0);
+  const white = at(layout.w);
+  const sum: [number, number, number] = [at(layout.r) + white, at(layout.g) + white, at(layout.b) + white];
+  if (layout.flags !== undefined) {
+    sum[0] += 255 - at(layout.flags.red);
+    sum[1] += 255 - at(layout.flags.green);
+    sum[2] += 255 - at(layout.flags.blue);
+  }
+  for (const extra of layout.extras ?? []) {
+    const level = at(extra.offset);
+    for (let i = 0; i < 3; i++) sum[i] += level * extra.tint[i];
+  }
+  const scale = dim === undefined ? 1 : at(dim) / 255;
+  for (let i = 0; i < 3; i++) sum[i] = Math.min(255, Math.round(sum[i] * scale));
+  return sum;
+}
+
 export interface SimFixture {
   /** Short label shown under the element in the sim panel (falls back to
    *  `id` when no better name is available). */
@@ -477,7 +662,7 @@ export interface SimFixture {
   /** Live movement channel hints; absent = element doesn't move. */
   movement?: SimMovement;
   render:
-    | { kind: 'globe-rgbw'; r?: number; g?: number; b?: number; w?: number; dim?: number }
+    | ({ kind: 'globe-rgbw'; dim?: number } & ColourLayout)
     | { kind: 'globe-dim';  dim: number }
     | { kind: 'strip-rgb';  pixelCount: number; grid?: SimGrid }
     | { kind: 'strip-rgbw'; pixelCount: number; grid?: SimGrid }
@@ -528,8 +713,12 @@ interface FixtureActivity {
   universe: number;
   /** The master dimmer, as an absolute channel. */
   dimmer: number;
-  /** Every other light-emitting channel, absolute, with strips expanded. */
+  /** Every other light-emitting channel, absolute, with strips expanded.
+   *  Driving any of them says the light was meant to be on. */
   emitters: number[];
+  /** The ones to bring up when only the dimmer was driven: all of them but the
+   *  flags of a CMY head, which are clear of a white beam at 0. */
+  raise: number[];
   /** For the note the UI shows. */
   name: string;
 }
@@ -554,8 +743,12 @@ function registerPatchedLight(token: object, off: () => void): void {
   _patchedLights.push({ token, off });
 }
 
+/** The fixture a built-in strip belongs to, so soloing the pixels, or a group
+ *  that holds them, finds the light that was patched. */
+const _stripOwner = new WeakMap<object, object>();
+
 /**
- * Darken every patched light except this one.
+ * Darken every patched light except these.
  *
  * A scene builds a look, then one line isolates a single light without
  * unpicking the rest of it. The others are only darkened, so running the scene
@@ -564,15 +757,43 @@ function registerPatchedLight(token: object, off: () => void): void {
  * Only lights patched in this run are known, which is the same window
  * everything else here works in: a run re-patches what it uses.
  */
-function soloExcept(token: object): void {
+function soloExcept(...lights: readonly object[]): void {
+  const keep = new Set(lights.map((l) => _stripOwner.get(l) ?? l));
   for (const light of _patchedLights) {
-    if (light.token === token) continue;
-    light.off();
+    if (keep.has(light.token)) continue;
+    withoutOverwriteNotice(() => { light.off(); });
   }
+}
+
+/** Position channels patched with a fine partner, as absolute channels. */
+const _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
+
+/** Note every position channel of a fixture that has a fine one: pan with
+ *  panFine, tilt with tilt_fine. */
+function registerFinePairs(def: FixtureDef, universe: number, startChannel: number): void {
+  for (const c of def.channels) {
+    if (c.type !== 'position') continue;
+    const name = bareName(c.name);
+    const fine = def.channels.find((f) => f.type !== 'strip' && bareName(f.name) === `${name}fine`);
+    if (fine === undefined) continue;
+    _finePairs.push({ universe, coarse: startChannel + c.offset, fine: startChannel + fine.offset });
+  }
+}
+
+/**
+ * Give every fine position channel the low byte of what its coarse one was set
+ * to, so pan() and tilt() move a 16-bit head in 16-bit steps.
+ *
+ * Called once at the end of a run, like raiseImpliedDimmers(), so a scene that
+ * drives the fine channel itself keeps it wherever that line comes.
+ */
+export function spreadFinePositions(): void {
+  for (const { universe, coarse, fine } of _finePairs) spreadToFine(universe, coarse, fine);
 }
 
 export function clearFixtureActivity(): void {
   _fixtureActivity.length = 0;
+  _finePairs.length = 0;
   _patchedLights.length = 0;
   // A run re-patches everything it patches, so the claims from the last one go
   // with it. eval.ts calls this reset between runs.
@@ -584,6 +805,29 @@ function channelsPerPixelOf(ch: ChannelDef): number {
   return ch.pixelLayout === 'rgbw' ? 4 : ch.pixelLayout === 'mono' ? 1 : 3;
 }
 
+/**
+ * Every light-making channel of a fixture as an absolute address: the red,
+ * green and blue that mix a colour, and the emitters beside them.
+ */
+function emitterChannels(def: FixtureDef, startChannel: number): { mix: number[]; others: number[] } {
+  const mix: number[] = [];
+  const others: number[] = [];
+  for (const ch of def.channels) {
+    if (!isEmitterChannel(ch)) continue;
+    const abs = startChannel + ch.offset;
+    if (ch.type === 'strip') {
+      const stride = channelsPerPixelOf(ch);
+      for (let k = 0; k < (ch.pixelCount ?? 0) * stride; k++) {
+        (stride > 1 && k % stride < 3 ? mix : others).push(abs + k);
+      }
+      continue;
+    }
+    const role = mixRole(ch);
+    (role !== null && role !== 'white' ? mix : others).push(abs);
+  }
+  return { mix, others };
+}
+
 /** Tell the grand master which of this fixture's channels make light. See dmx.ts. */
 function markLightChannels(def: FixtureDef, universe: number, startChannel: number): void {
   const dimmer = masterDimmerChannel(def, startChannel);
@@ -591,8 +835,10 @@ function markLightChannels(def: FixtureDef, universe: number, startChannel: numb
     markMasterTarget(universe, dimmer);
     return;
   }
+  const flags = flagsOf(def);
   for (const ch of def.channels) {
-    if (!isEmitterChannel(ch)) continue;
+    // Scaling a flag down would let more light through, not less.
+    if (!isEmitterChannel(ch) || flags.has(ch.name)) continue;
     const abs = startChannel + ch.offset;
     const span = ch.type === 'strip' ? (ch.pixelCount ?? 0) * channelsPerPixelOf(ch) : 1;
     for (let k = 0; k < span; k++) markMasterTarget(universe, abs + k);
@@ -605,6 +851,8 @@ function registerFixtureActivity(def: FixtureDef, universe: number, startChannel
   if (dimmer === undefined) return;
 
   const emitters: number[] = [];
+  const raise: number[] = [];
+  const flags = flagsOf(def);
   for (const ch of def.channels) {
     if (!isEmitterChannel(ch)) continue;
     const abs = startChannel + ch.offset;
@@ -612,10 +860,13 @@ function registerFixtureActivity(def: FixtureDef, universe: number, startChannel
     // cannot also be the evidence for inferring it.
     if (abs === dimmer) continue;
     const span = ch.type === 'strip' ? (ch.pixelCount ?? 0) * channelsPerPixelOf(ch) : 1;
-    for (let k = 0; k < span; k++) emitters.push(abs + k);
+    for (let k = 0; k < span; k++) {
+      emitters.push(abs + k);
+      if (!flags.has(ch.name)) raise.push(abs + k);
+    }
   }
   if (emitters.length === 0) return;
-  _fixtureActivity.push({ universe, dimmer, emitters, name: def.name });
+  _fixtureActivity.push({ universe, dimmer, emitters, raise, name: def.name });
 }
 
 /**
@@ -655,7 +906,8 @@ export function raiseImpliedEmitters(): string[] {
     // Only when the master was driven and nothing under it was.
     if (!isChannelDriven(a.universe, a.dimmer)) continue;
     if (a.emitters.some((c) => isChannelDriven(a.universe, c))) continue;
-    for (const channel of a.emitters) uni(a.universe, channel, 1);
+    if (a.raise.length === 0) continue;
+    for (const channel of a.raise) uni(a.universe, channel, 1);
     raised.push(`${a.name} at ${a.universe}:${a.dimmer}`);
   }
   return raised;
@@ -921,14 +1173,17 @@ export type FixtureInstance = {
    * White at a colour temperature, in Kelvin.
    *
    * 2000 is candlelight, 3200 tungsten, 5600 daylight, 6500 neutral; above
-   * that it goes blue. Sets the colour of the white only; pair it with .mono()
-   * or a dimmer for brightness.
+   * that it goes blue. Sets the colour of the white only: brightness is the
+   * dimmer, or a level over the colour on a light without one. .mono() is not
+   * that level: it sets every emitter alike, which is a plain white again.
    *
    * @example
-   *   wash.temp(3200)              // tungsten
-   *   wash.temp(5600); wash.mono(0.4)
+   *   wash.temp(3200)                        // tungsten
+   *   wash.temp(2700); wash.dim(0.4)         // a warm lamp, low
+   *   par.temp(2700); group(par).each(0.4)   // the same on a par with no dimmer
+   *   wash.temp('<2700 6500>')               // warm, then cold
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /**
    * Darken every other light this scene patched, and leave this one alone.
@@ -998,7 +1253,7 @@ function resolveSlots(
 
   if (typeof value === 'string') {
     const hit = map.get(slotKey(value));
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) return hit / 255;
     // Not one name: a pattern of them, '<red open>', read as mini-notation
     // like any other quoted string.
     const pattern = /[\s<>[\]*!?@,~]/.test(value) ? stringPattern(value, what) : null;
@@ -1016,18 +1271,18 @@ function resolveSlots(
   const source = (value as { _goboSource?: unknown })._goboSource;
   if (typeof source === 'string') {
     const whole = map.get(slotKey(source));
-    if (whole !== undefined) return whole;
+    if (whole !== undefined) return whole / 255;
   }
 
   // A pattern that may carry slot names. Unknown names would otherwise reach
   // the buffer as a non-number and read as 0, which is a dark light and no
   // error, so they are reported the first time one appears.
   //
-  // The mapped value is divided by 255 because the two value domains differ:
-  // a bare number written to a channel is rescaled from 0-255 by the tick,
-  // but a value arriving from a pattern is taken as an already-normalised
-  // 0-1 level. Passing the raw slot number through would put every slot above
-  // 1, which clamps, so every named colour would come out as full.
+  // The mapped value is divided by 255 because a value arriving from a pattern
+  // is taken as an already-normalised 0-1 level. Passing the raw slot number
+  // through would put every slot above 1, which clamps, so every named colour
+  // would come out as full. The single names above divide as well: as a bare
+  // number, a slot at DMX 1 would read as full.
   const reported = new Set<string>();
   return {
     queryArc(begin: number, end: number) {
@@ -1153,8 +1408,20 @@ function isPatternLike(v: unknown): v is PatternLike {
  */
 function driveEveryEmitter(inst: FixtureInstance, def: FixtureDef, level: PatternOrValue): number {
   let driven = 0;
+  const flags = flagsOf(def);
+  const dimmed = flags.size > 0 && masterChannelOf(def) !== undefined;
   for (const ch of def.channels) {
     if (!isEmitterChannel(ch)) continue;
+    if (flags.has(ch.name)) {
+      // One level on everything is white, which on a CMY head is the flags out
+      // and the level on the dimmer. Going dark leaves them where they are, so
+      // the beam does not flash white while the dimmer closes. With no dimmer
+      // the flags are all there is to darken it with.
+      if (!dimmed) inst.set(ch.name, flagFor(level));
+      else if (level !== 0) inst.set(ch.name, 0);
+      driven++;
+      continue;
+    }
     if (ch.type === 'strip') {
       // A strip channel is a nested strip instance; fill() covers every pixel
       // in one call, with as many values as that layout takes.
@@ -1270,19 +1537,10 @@ const RESERVED_METHODS = new Set([
   'channels', 'def', 'universe', 'startChannel', 'channelCount',
 ]);
 
-/**
- * The absolute channel of a fixture-wide dimmer, if it has one.
- *
- * Named `dim`, or the only intensity channel: both spellings appear in real
- * definitions. Returns undefined when the fixture has several intensity
- * channels, because then none of them is "the" master and guessing would dim
- * the panel by something that does not dim the light.
- */
+/** The master dimmer as an absolute channel. See masterChannelOf(). */
 function masterDimmerChannel(def: FixtureDef, startChannel: number): number | undefined {
-  const named = def.channels.find((c) => c.name === 'dim');
-  if (named) return startChannel + named.offset;
-  const intensities = def.channels.filter((c) => c.type === 'intensity');
-  return intensities.length === 1 ? startChannel + intensities[0].offset : undefined;
+  const master = masterChannelOf(def);
+  return master === undefined ? undefined : startChannel + master.offset;
 }
 
 export function stripCommands(layout: 'rgb' | 'rgbw' | 'mono'): string[] {
@@ -1413,12 +1671,29 @@ export function fixture(
   // Note what could imply its own brightness, once at patch time, so the check
   // at the end of the run is a lookup rather than a walk of every definition.
   registerFixtureActivity(def, universe, startChannel);
+  registerFinePairs(def, universe, startChannel);
 
   // A channel named `color` that has slots is a colour wheel, and .color()
   // dispatches a slot name to it. Resolved once, here, rather than per call.
   const slotChannel = def.channels.find(
     (c) => c.name === 'color' && c.slots !== undefined && c.slots.length > 0,
   )?.name;
+
+  const flags = flagsOf(def);
+  /** Put one component of a mix on every scalar channel that carries it. */
+  const paintScalars = (role: MixRole, v: PatternOrValue): number => {
+    let painted = 0;
+    for (const c of def.channels) {
+      // Resolved by role rather than by literal channel name, so a definition
+      // spelling its channels Red_1, or r with type: 'color', reaches the
+      // same mix as one spelling them red. mixRole() carries that rule.
+      if (mixRole(c) === role) inst.set(c.name, v);
+      else if (flags.get(c.name) === role) inst.set(c.name, flagFor(v));
+      else continue;
+      painted++;
+    }
+    return painted;
+  };
 
   const inst: FixtureInstance = {
     def,
@@ -1465,7 +1740,7 @@ export function fixture(
 
     viz(...kinds: VizKind[]): FixtureInstance {
       const list: VizKind[] = kinds.length > 0 ? kinds : ['color'];
-      const { rgbw, dim } = extractChannelLayout(def);
+      const { rgbw, dim } = lightLayout(def);
       _vizRegistry.push({
         kinds: list,
         universe,
@@ -1515,14 +1790,11 @@ export function fixture(
         // run sampled at a single position, which is the first stop, read
         // through the same ladder rather than by reaching into args again.
         const single = readColorRun(args, 1, `Fixture "${def.name}".color()`)[0];
-        for (const c of def.channels) {
-          const role = mixRole(c);
-          // White stays opt-in here exactly as it is in the mixer below: a run
-          // of colours is a mix, and a dedicated white would wash it out.
-          if (role === 'red') inst.set(c.name, single.r as PatternOrValue);
-          else if (role === 'green') inst.set(c.name, single.g as PatternOrValue);
-          else if (role === 'blue') inst.set(c.name, single.b as PatternOrValue);
-        }
+        // White stays opt-in here exactly as it is in the mixer below: a run
+        // of colours is a mix, and a dedicated white would wash it out.
+        paintScalars('red', single.r as PatternOrValue);
+        paintScalars('green', single.g as PatternOrValue);
+        paintScalars('blue', single.b as PatternOrValue);
         return;
       }
       // A colour, whether branded or spelled as three numbers in an array. The
@@ -1571,24 +1843,14 @@ export function fixture(
       // through inst.set() the same way as a named-channel setter would.
       const [r, g, b] = channelValues(args.slice(0, 3), ['r', 'g', 'b'], '.color()');
       let painted = 0;
-      const paint = (role: MixRole, v: PatternOrValue): void => {
-        // Resolved by role rather than by literal channel name, so a definition
-        // spelling its channels Red_1, or r with type: 'color', reaches the
-        // same mix as one spelling them red. mixRole() carries that rule.
-        for (const c of def.channels) {
-          if (mixRole(c) !== role) continue;
-          inst.set(c.name, v);
-          painted++;
-        }
-      };
       // White stays opt-in: a three-argument call is a colour mix that the
       // fixture's own white channel would wash out. Read once, because the
       // pixels below take the same value.
       const w = args.length > 3 ? channelValue([args[3]], '.color() w') : undefined;
-      paint('red', r);
-      paint('green', g);
-      paint('blue', b);
-      if (w !== undefined) paint('white', w);
+      painted += paintScalars('red', r);
+      painted += paintScalars('green', g);
+      painted += paintScalars('blue', b);
+      if (w !== undefined) painted += paintScalars('white', w);
       // A fixture whose colour lives in its pixels still has colour. An emitter
       // name means that emitter everywhere the fixture has one, so a mix means
       // every pixel of every colour strip, which is what .fill() on that strip
@@ -1620,7 +1882,7 @@ export function fixture(
     },
 
     off() {
-      driveEmitters(inst, def, 0, '.off()');
+      withoutOverwriteNotice(() => { driveEmitters(inst, def, 0, '.off()'); });
     },
 
     full() {
@@ -1648,13 +1910,7 @@ export function fixture(
       // Lighting talks in Kelvin: 3200 is tungsten, 5600 daylight, 2000
       // candlelight, and "warmer" means a smaller number. This saves mixing
       // that out of r, g and b by eye.
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          `Fixture "${def.name}".temp(): a colour temperature is a number in Kelvin, as in temp(3200). ` +
-          `Tungsten is about 3200, daylight about 5600.`,
-        );
-      }
-      inst.color(kelvinToColor(kelvin));
+      inst.color(readTemperature(kelvin, `Fixture "${def.name}".temp()`));
     },
 
     solo() {
@@ -1708,6 +1964,8 @@ export function fixture(
           : ch.pixelLayout === 'mono'
             ? monoStrip(stripStart, pixelCount, universe, stripOpts)
             : rgbStrip(stripStart, pixelCount, universe, stripOpts);
+      // The pixels are part of this light, so soloing them soloes the light.
+      _stripOwner.set(inst[ch.name] as object, inst);
     } else {
       // A channel must not take a generic method's name away from it. A def
       // with a channel called `color`, which is what the docs recommend for a
@@ -1766,24 +2024,10 @@ export function fixture(
   const hasStrip = def.channels.some((c) => c.type === 'strip');
   if (!hasStrip) {
     // Resolved by role, not by literal name, so the panel draws whatever
-    // .color() can paint. Matching the exact words 'red', 'green', 'blue',
-    // 'white' and 'dim' would miss a fixture spelled Red_1 or r/g/b: it would
-    // drive correctly on the rig and draw nothing on screen, and with no
-    // channel named 'dim' either, it would register no sim element at all.
-    const byRole = (role: MixRole): number | undefined =>
-      def.channels.find((c) => mixRole(c) === role)?.offset;
-    const r = byRole('red');
-    const g = byRole('green');
-    const b = byRole('blue');
-    const w = byRole('white');
-    const dimNames = dimChannelsOf(def);
-    const dimOffset = dimNames.length > 0
-      ? def.channels.find((c) => c.name === dimNames[0])?.offset
-      : undefined;
-    const hasColor =
-      r !== undefined || g !== undefined || b !== undefined || w !== undefined;
+    // .color() can paint, and every lamp .off() can darken.
+    const { rgbw, dim: dimOffset } = lightLayout(def);
 
-    if (hasColor) {
+    if (rgbw !== undefined) {
       registerSimFixture({
         label: fixtureId,
         type: def.name,
@@ -1793,7 +2037,7 @@ export function fixture(
         fixtureId,
         commands: fixtureCommands(def),
         movement,
-        render: { kind: 'globe-rgbw', r, g, b, w, dim: dimOffset },
+        render: { kind: 'globe-rgbw', ...rgbw, dim: dimOffset },
       });
     } else if (dimOffset !== undefined) {
       registerSimFixture({
@@ -2116,7 +2360,7 @@ export interface StripInstance {
    * Every pixel white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /** Darken every other light this scene patched, and leave this one alone. */
   solo(): void;
@@ -2335,7 +2579,7 @@ export function rgbStrip(
       // Every fixture and every group answers .off(), so a strip does too.
       // fill(0) throws on a colour strip and there is no black to name, which
       // would leave three zeros as the only way to darken one.
-      inst.fill(0, 0, 0);
+      withoutOverwriteNotice(() => { inst.fill(0, 0, 0); });
     },
 
     full() {
@@ -2352,13 +2596,7 @@ export function rgbStrip(
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          '.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
-      }
-      inst.fill(kelvinToColor(kelvin));
+      inst.fill(readTemperature(kelvin, '.temp()'));
     },
 
     solo() {
@@ -2618,7 +2856,7 @@ export function monoStrip(
 
     off() {
       // Every fixture and every group answers .off(), so a strip does too.
-      inst.fill(0);
+      withoutOverwriteNotice(() => { inst.fill(0); });
     },
 
     full() {
@@ -2847,7 +3085,7 @@ export interface RgbwStripInstance {
    * Every pixel white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
 
   /** Darken every other light this scene patched, and leave this one alone. */
   solo(): void;
@@ -3076,7 +3314,7 @@ export function rgbwStrip(
       // Every fixture and every group answers .off(), so a strip does too.
       // fill(0) throws on a colour strip and there is no black to name, which
       // would leave explicit zeros as the only way to darken one.
-      inst.fill(0, 0, 0, 0);
+      withoutOverwriteNotice(() => { inst.fill(0, 0, 0, 0); });
     },
 
     full() {
@@ -3093,13 +3331,7 @@ export function rgbwStrip(
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          '.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
-      }
-      inst.fill(kelvinToColor(kelvin));
+      inst.fill(readTemperature(kelvin, '.temp()'));
     },
 
     solo() {
@@ -3269,6 +3501,14 @@ interface GroupCell {
   roles: ReadonlySet<string>;
   set(role: string, value: PatternOrValue): void;
   /**
+   * Components of a colour this element can take, and the call that sets one.
+   *
+   * Apart from roles and set() for the sake of a CMY head, which can be mixed
+   * to a colour and still has no red to turn up on its own.
+   */
+  mixes: ReadonlySet<string>;
+  paint(role: string, value: PatternOrValue): void;
+  /**
    * Overall brightness, however this element expresses one: a dimmer if it has
    * one, otherwise its colour channels together. What a single-value `each()`
    * callback drives.
@@ -3286,26 +3526,6 @@ interface GroupCell {
 
 /** Colour roles, in the order the array form of `each()` uses. */
 const COLOUR_ROLES = ['red', 'green', 'blue', 'white'] as const;
-
-/**
- * Names that mean brightness, for a group reading a member's channels.
- *
- * Zeroing only a channel spelled exactly 'dim' would leave a fixture whose
- * master is called `intensity` or `dimmer` lit under group.off() while
- * fixture.off() darkens it, and group.off() is the call a group is built for.
- * The fixture side reads this through isEmitterChannel(), which takes the type
- * as well as the name.
- */
-const DIM_NAMES = new Set(['dim', 'dimmer', 'intensity']);
-
-/** The scalar channels of a fixture that mean brightness, under any name. */
-function dimChannelsOf(def: FixtureDef): string[] {
-  return def.channels
-    .filter((c) => c.type !== 'strip'
-      && (c.slots === undefined || c.slots.length === 0)
-      && (c.type === 'intensity' || DIM_NAMES.has(bareName(c.name))))
-    .map((c) => c.name);
-}
 
 function isStrip(v: unknown): v is StripInstance | RgbwStripInstance {
   const s = v as StripInstance;
@@ -3334,11 +3554,15 @@ function pixelCell(
   // role that fits it is white, so a group asking for red skips it instead of
   // lighting it a colour it cannot produce.
   if (stride === 1) {
+    const roles = new Set(['white']);
+    const set = (role: string, value: PatternOrValue): void => {
+      if (role === 'white') uni(universe, base, value);
+    };
     return {
-      roles: new Set(['white']),
-      set(role, value) {
-        if (role === 'white') uni(universe, base, value);
-      },
+      roles,
+      set,
+      mixes: roles,
+      paint: set,
       level(value) {
         uni(universe, base, value);
       },
@@ -3348,13 +3572,16 @@ function pixelCell(
     };
   }
   const roles = new Set(COLOUR_ROLES.slice(0, stride === 4 ? 4 : 3));
+  const set = (role: string, value: PatternOrValue): void => {
+    const offset = COLOUR_ROLES.indexOf(role as (typeof COLOUR_ROLES)[number]);
+    if (offset < 0 || offset >= stride) return;
+    uni(universe, base + offset, value);
+  };
   return {
     roles,
-    set(role, value) {
-      const offset = COLOUR_ROLES.indexOf(role as (typeof COLOUR_ROLES)[number]);
-      if (offset < 0 || offset >= stride) return;
-      uni(universe, base + offset, value);
-    },
+    set,
+    mixes: roles,
+    paint: set,
     all(level) {
       // Every channel in the stride, the dedicated white included: this is
       // blackout or a flat level, not a colour mix, so nothing is held back.
@@ -3398,6 +3625,7 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
   }
 
   const dims = dimChannelsOf(inst.def);
+  const flags = flagsOf(inst.def);
 
   const roles = new Set(scalars);
   for (const role of byRole.keys()) roles.add(role);
@@ -3431,6 +3659,13 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
   return {
     roles,
     set: setOn,
+    mixes: new Set([...roles, ...flags.values()]),
+    paint(role, value) {
+      if (roles.has(role)) setOn(role, value);
+      for (const [name, carries] of flags) {
+        if (carries === role) inst.set(name, flagFor(value));
+      }
+    },
     all(level) {
       // The fixture's own rule, so a group blackout and a fixture blackout
       // cannot disagree. A member with nothing that emits contributes nothing
@@ -3448,15 +3683,23 @@ function fixtureCell(inst: FixtureInstance): GroupCell {
         return;
       }
       // No dimmer: the level goes on the colour, scaling one already set, as
-      // a desk runs an intensity chase over a colour. See levelOnColour.
-      const colourChannels = inst.def.channels
-        .filter((c) => { const r = mixRole(c); return r === 'red' || r === 'green' || r === 'blue'; })
-        .map((c) => inst.startChannel + c.offset);
-      if (colourChannels.length > 0) {
-        levelOnColour(inst.universe, colourChannels, value);
+      // a desk runs an intensity chase over a colour. See levelOnColour. All of
+      // it in one call, scalars and pixels alike, because this is one light: a
+      // red set on the pixels alone is the colour of the whole fixture, and
+      // must not have the rest of it come up white beside it.
+      if (flags.size > 0) {
+        driveEveryEmitter(inst, inst.def, value);
         return;
       }
-      if (roles.has('white')) setOn('white', value);
+      const { mix, others } = emitterChannels(inst.def, inst.startChannel);
+      if (mix.length === 0) {
+        levelOnColour(inst.universe, others, value);
+        return;
+      }
+      // White, amber, uv and white cells join in only where the scene lit them,
+      // so a level never brings up a lamp the scene left off.
+      const lit = others.filter((c) => isChannelDriven(inst.universe, c));
+      levelOnColour(inst.universe, [...mix, ...lit], value, mix.length);
     },
   };
 }
@@ -3485,6 +3728,8 @@ export interface GroupInstance {
   pan(...v: [PatternOrValue?]): void;
   /** Tilt every head that has it. */
   tilt(...v: [PatternOrValue?]): void;
+  // Every other channel a member has is a setter here too, attached when the
+  // group is built: rig.strobe(v), rig.zoom(v), rig.amber(v).
 
   /**
    * Set r/g/b (and optionally w) across the group, skipping roles a given
@@ -3506,7 +3751,10 @@ export interface GroupInstance {
    * Every member white at a colour temperature, in Kelvin. 3200 is tungsten,
    * 5600 daylight. Sets the colour of the white; brightness is separate.
    */
-  temp(kelvin: number): void;
+  temp(kelvin: PatternOrValue): void;
+
+  /** Darken every light this scene patched that is not in the group. */
+  solo(): void;
 
   /** Zero every light-emitting role across the group. */
   off(): void;
@@ -3528,15 +3776,30 @@ export interface GroupInstance {
   each(fn: EachArg<PatternOrValue | PatternOrValue[]>, spread?: number): void;
 }
 
+/** Method and property names on every group. A channel that shares one is
+ *  reached through .set(name, v), as on a fixture. */
+const GROUP_METHODS = new Set([
+  'set', 'color', 'mono', 'temp', 'each', 'full', 'off', 'solo', 'size', 'members',
+]);
+
 /**
- * What can be called on a group. Fixed, unlike a fixture's: a group answers to
- * roles rather than channels, and skips members that do not have the one asked
- * for.
+ * What can be called on a group: the roles every group answers to, and a setter
+ * for each other channel its members have. Members that do not have the one
+ * asked for are skipped.
+ *
+ * @param members  the definitions of the fixtures in it, where they are known
  */
-export function groupCommands(): string[] {
+export function groupCommands(members: readonly FixtureDef[] = []): string[] {
+  const roles = ['red(v)', 'green(v)', 'blue(v)', 'white(v)', 'dim(v)', 'pan(v)', 'tilt(v)'];
+  for (const def of members) {
+    for (const c of def.channels) {
+      if (c.type === 'strip' || GROUP_METHODS.has(c.name)) continue;
+      if (!roles.includes(`${c.name}(v)`)) roles.push(`${c.name}(v)`);
+    }
+  }
   return [
-    'red(v)', 'green(v)', 'blue(v)', 'white(v)', 'dim(v)', 'pan(v)', 'tilt(v)',
-    'color(r,g,b)', 'mono(v)', 'temp(k)', 'set(role, v)', 'each(pattern)', 'full()', 'off()', 'size',
+    ...roles,
+    'color(r,g,b)', 'mono(v)', 'temp(k)', 'set(role, v)', 'each(pattern)', 'full()', 'off()', 'solo()', 'size',
   ];
 }
 
@@ -3721,11 +3984,13 @@ export function group(...members: GroupMember[]): GroupInstance {
   }
 
   const cells: GroupCell[] = [];
+  const lights: object[] = [];
   const collect = (m: GroupMember, path: string): void => {
     if (isGroup(m)) {
       for (const inner of m.members) collect(inner, path);
       return;
     }
+    lights.push(m);
     if (isStrip(m)) {
       const stride = m.channelCount / m.pixelCount;
       for (let i = 0; i < m.pixelCount; i++) {
@@ -3764,6 +4029,20 @@ export function group(...members: GroupMember[]): GroupInstance {
         `${what}: no member of this group has a "${role}" channel. Available across the group: ${available || 'none'}.`,
       );
     }
+  };
+
+  /** Put one colour on each element, in order. */
+  const paintRun = (run: readonly Color[], what: string): void => {
+    let painted = 0;
+    cells.forEach((cell, i) => {
+      const c = run[i];
+      for (const [role, value] of [['red', c.r], ['green', c.g], ['blue', c.b]] as const) {
+        if (!cell.mixes.has(role)) continue;
+        cell.paint(role, channelValue([value], `${what} ${role}`));
+        painted++;
+      }
+    });
+    if (painted === 0) throw new Error(`${what}: no member of this group has a colour channel.`);
   };
 
   const roleSetter = (role: string) => (...v: [PatternOrValue?]) => {
@@ -3808,18 +4087,7 @@ export function group(...members: GroupMember[]): GroupInstance {
         const run = placed
           ? cells.map((_, i) => readColorRun([placeAcross(given[0] as PatternOrValue, i, cells.length)], 1, 'group.color()')[0])
           : readColorRun(given, cells.length, 'group.color()');
-        let painted = 0;
-        cells.forEach((cell, i) => {
-          const c = run[i];
-          for (const [role, value] of [['red', c.r], ['green', c.g], ['blue', c.b]] as const) {
-            if (!cell.roles.has(role)) continue;
-            cell.set(role, channelValue([value], `group.color() ${role}`));
-            painted++;
-          }
-        });
-        if (painted === 0) {
-          throw new Error('group.color(): no member of this group has a colour channel.');
-        }
+        paintRun(run, 'group.color()');
         return;
       }
       const [r, g, b] = channelValues(args.slice(0, 3), ['r', 'g', 'b'], 'group.color()');
@@ -3828,12 +4096,11 @@ export function group(...members: GroupMember[]): GroupInstance {
       // counted together.
       let applied = 0;
       const paint = (role: string, value: PatternOrValue): void => {
-        for (const cell of cells) {
-          if (cell.roles.has(role)) {
-            cell.set(role, value);
-            applied++;
-          }
-        }
+        cells.forEach((cell, i) => {
+          if (!cell.mixes.has(role)) return;
+          cell.paint(role, placeAcross(value, i, cells.length));
+          applied++;
+        });
       };
       paint('red', r);
       paint('green', g);
@@ -3845,7 +4112,7 @@ export function group(...members: GroupMember[]): GroupInstance {
     },
 
     off() {
-      for (const cell of cells) cell.all(0);
+      withoutOverwriteNotice(() => { for (const cell of cells) cell.all(0); });
     },
 
     mono(...v) {
@@ -3856,17 +4123,22 @@ export function group(...members: GroupMember[]): GroupInstance {
     },
 
     temp(kelvin) {
-      if (typeof kelvin !== 'number' || !Number.isFinite(kelvin)) {
-        throw new Error(
-          'group.temp(): a colour temperature is a number in Kelvin, as in temp(3200). '
-          + 'Tungsten is about 3200, daylight about 5600.',
-        );
+      // Placed along the group with .fan() or .across(), it is read once per
+      // light, before the number becomes a colour that has no scale to fan.
+      if (isPatternLike(kelvin) && carriesPlacement(kelvin)) {
+        paintRun(cells.map((_, i) =>
+          readTemperature(placeAcross(kelvin, i, cells.length), 'group.temp()')), 'group.temp()');
+        return;
       }
-      inst.color(kelvinToColor(kelvin));
+      inst.color(readTemperature(kelvin, 'group.temp()'));
     },
 
     full() {
       for (const cell of cells) cell.all(1);
+    },
+
+    solo() {
+      soloExcept(...lights);
     },
 
     each(arg, spread) {
@@ -3879,8 +4151,8 @@ export function group(...members: GroupMember[]): GroupInstance {
           // stops: [1, 0, 0] leaves white alone rather than zeroing it.
           for (let c = 0; c < result.length && c < COLOUR_ROLES.length; c++) {
             const role = COLOUR_ROLES[c];
-            if (cells[i].roles.has(role)) {
-              cells[i].set(role, channelValue([result[c]], `group.each() element ${i} ${role}`));
+            if (cells[i].mixes.has(role)) {
+              cells[i].paint(role, channelValue([result[c]], `group.each() element ${i} ${role}`));
             }
           }
         } else {
@@ -3889,6 +4161,16 @@ export function group(...members: GroupMember[]): GroupInstance {
       }
     },
   };
+
+  // A setter for every other channel a member has, so rig.strobe('1 0') works
+  // where head.strobe('1 0') does. A name the group already uses keeps its
+  // meaning there: a channel called `size` or `color` stays behind .set().
+  const setters = inst as unknown as Record<string, unknown>;
+  for (const cell of cells) {
+    for (const role of cell.roles) {
+      if (!(role in inst)) setters[role] = roleSetter(role);
+    }
+  }
 
   return inst;
 }
@@ -4205,8 +4487,8 @@ export interface VizEntry {
   universe: number;
   startChannel: number;     // 1-based DMX address
   channelCount: number;
-  /** Relative offsets of RGB/W channels if the fixture has them. */
-  rgbw?: { r?: number; g?: number; b?: number; w?: number };
+  /** Relative offsets of the channels that make its colour, if it has any. */
+  rgbw?: ColourLayout;
   /** Relative offset of a dimmer/intensity channel, if present. */
   dim?: number;
   /** Present for pixel strips: number of pixels laid out contiguously. */
@@ -4230,30 +4512,72 @@ export function getVizEntries(): readonly VizEntry[] {
   return _vizRegistry;
 }
 
+/** What the lamps that are not red, green, blue or white look like on screen. */
+const EXTRA_TINTS: Readonly<Record<string, readonly [number, number, number]>> = Object.freeze({
+  amber: [1, 0.55, 0.1],
+  lime: [0.75, 1, 0.25],
+  mint: [0.6, 1, 0.75],
+  cyan: [0, 1, 1],
+  magenta: [1, 0, 1],
+  yellow: [1, 1, 0],
+  indigo: [0.3, 0, 1],
+  // Barely visible in the room, and drawn as the violet glow it has.
+  uv: [0.45, 0.1, 1],
+  ultraviolet: [0.45, 0.1, 1],
+  blacklight: [0.45, 0.1, 1],
+  violet: [0.55, 0.15, 1],
+  warm: [1, 0.7, 0.4],
+  warmwhite: [1, 0.7, 0.4],
+  ww: [1, 0.7, 0.4],
+  cold: [0.8, 0.9, 1],
+  cool: [0.8, 0.9, 1],
+  coldwhite: [0.8, 0.9, 1],
+  coolwhite: [0.8, 0.9, 1],
+  cw: [0.8, 0.9, 1],
+});
+
 /**
- * Walk a FixtureDef and pick out the channel offsets the visualizations
- * care about. Handles plain RGB/RGBW/RGBA PARs, dim-RGB(W), and
- * moving heads with an embedded color engine.
+ * Where a fixture's light comes from, for the sim globe and the inline
+ * visualizations. One reading for both, by the same roles .color() and .off()
+ * use, so a fixture spelled Red_1 or r/g/b is drawn like any other.
+ *
+ * `rgbw` is undefined for a fixture that is a dimmer and nothing else.
  */
-function extractChannelLayout(def: FixtureDef): {
-  rgbw?: { r?: number; g?: number; b?: number; w?: number };
-  dim?: number;
-} {
-  const rgbw: { r?: number; g?: number; b?: number; w?: number } = {};
-  let dim: number | undefined;
+function lightLayout(def: FixtureDef): { rgbw?: ColourLayout; dim?: number } {
+  const master = masterChannelOf(def);
+  const isDimmer = master !== undefined && !isColourNamed(master);
+  const flags = flagsOf(def);
+  const rgbw: ColourLayout = {};
+  const extras: ExtraEmitter[] = [];
+  const taken: Partial<Record<'red' | 'green' | 'blue', number>> = {};
   for (const c of def.channels) {
-    if      (c.name === 'red')   rgbw.r = c.offset;
-    else if (c.name === 'green') rgbw.g = c.offset;
-    else if (c.name === 'blue')  rgbw.b = c.offset;
-    else if (c.name === 'white') rgbw.w = c.offset;
-    // 'amber' falls through: treated as red-ish, not faked as a colour channel
-    else if (c.name === 'dim')   dim = c.offset;
+    if (c.type === 'strip' || !isEmitterChannel(c)) continue;
+    // The master scales the rest, and so do the zone dimmers beside one.
+    if (isDimmer && (c === master || DIM_NAMES.has(bareName(c.name)))) continue;
+    const flag = flags.get(c.name);
+    if (flag !== undefined) {
+      taken[flag] ??= c.offset;
+      continue;
+    }
+    const role = mixRole(c);
+    if (role !== null) {
+      // The first of each: several cells of one colour are one globe.
+      const key = role[0] as 'r' | 'g' | 'b' | 'w';
+      rgbw[key] ??= c.offset;
+      continue;
+    }
+    const bare = bareName(c.name);
+    extras.push({
+      offset: c.offset,
+      name: c.name,
+      tint: Object.hasOwn(EXTRA_TINTS, bare) ? EXTRA_TINTS[bare] : [1, 1, 1],
+    });
   }
-  const hasAnyColor =
-    rgbw.r !== undefined || rgbw.g !== undefined ||
-    rgbw.b !== undefined || rgbw.w !== undefined;
+  if (extras.length > 0) rgbw.extras = extras;
+  const { red, green, blue } = taken;
+  if (red !== undefined && green !== undefined && blue !== undefined) rgbw.flags = { red, green, blue };
   return {
-    rgbw: hasAnyColor ? rgbw : undefined,
-    dim,
+    rgbw: Object.keys(rgbw).length > 0 ? rgbw : undefined,
+    dim: isDimmer ? master.offset : undefined,
   };
 }

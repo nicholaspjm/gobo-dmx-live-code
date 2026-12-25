@@ -8,8 +8,8 @@
  * asserted verbatim where they are stable: contributors read them in CI
  * output, so a reworded message is a change worth noticing.
  *
- * Two tests are marked `it.fails`. They assert behaviour the docs promise
- * but the validator does not implement. See the comments on each.
+ * One test is marked `it.fails`. It asserts behaviour the docs promise but the
+ * validator does not implement. See the comment on it.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -336,27 +336,11 @@ describe('fixture id', () => {
     }
   });
 
-  /**
-   * KNOWN GAP, expected to fail.
-   *
-   * fixtures/README.md says built-in fixture ids (`generic-dimmer`,
-   * `generic-rgbw`, `moving-head-basic`, etc.) cannot be reused and that
-   * the validator will reject a PR that tries.
-   *
-   * `moving-head-basic` is a real key of BUILT_IN_FIXTURES and is rejected.
-   * `generic-dimmer` / `generic-rgbw` / `strobe-basic` and the rest of
-   * FIXTURE_ALIASES are NOT: the validator only consults
-   * BUILT_IN_FIXTURES, and FIXTURE_ALIASES is module-private to
-   * fixtures.ts. A contributed fixture using one of those ids passes CI
-   * but is unreachable at runtime, because resolveFixture() maps the
-   * alias to the built-in before ever consulting the custom registry.
-   *
-   * Fix belongs in fixture-validator.ts (export the alias map from
-   * fixtures.ts and check it too). Delete `.fails` once it lands.
-   */
-  it.fails('rejects collision with a legacy fixture alias', () => {
+  // An old id resolves to its built-in before the custom registry is asked, so
+  // a definition stored under one would never be reached.
+  it('rejects collision with a legacy fixture alias', () => {
     for (const id of ['generic-dimmer', 'generic-rgb', 'generic-rgbw', 'strobe-basic']) {
-      expectErr(validateFixture(id, validDef()));
+      expect(expectErr(validateFixture(id, validDef()))).toContain(`"${id}" is an older name for the built-in`);
     }
   });
 });
@@ -884,7 +868,7 @@ describe('strip channels', () => {
   it('accepts a combined strip total of exactly 512 channels (upper bound)', () => {
     // 4 rgbw strips x 32 px x 4 chs = 128 each -> 512 total.
     const channels = [0, 1, 2, 3].map((i) => ({
-      offset: i,
+      offset: i * 128,
       name: `strip${i}`,
       type: 'strip',
       pixelCount: 32,
@@ -1155,24 +1139,6 @@ describe('documented non-goals', () => {
    * surprise to contributors whose fixtures suddenly stop validating.
    */
 
-  it('does not detect a scalar channel sitting inside a strip span', () => {
-    // The strip claims offsets 0-8; 'dim' at 4 overlaps it. Only the
-    // strip's *starting* offset participates in the duplicate check.
-    expectOk(
-      validateFixture(
-        'overlap',
-        validDef({
-          type: 'generic',
-          channelCount: 10,
-          channels: [
-            { offset: 0, name: 'pixels', type: 'strip', pixelCount: 3 },
-            { offset: 4, name: 'dim', type: 'intensity' },
-          ],
-        }),
-      ),
-    );
-  });
-
   it('does not require channels to cover every channel in channelCount', () => {
     expectOk(
       validateFixture(
@@ -1195,5 +1161,31 @@ describe('documented non-goals', () => {
         }),
       ),
     );
+  });
+});
+
+describe('strips and the channels around them', () => {
+  const bar = { offset: 0, name: 'pixels', type: 'strip', pixelCount: 2 };
+  const dim = { offset: 1, name: 'dim', type: 'intensity' };
+  const check = (...channels: Json[]) =>
+    validateFixture('bar', validDef({ type: 'generic', channelCount: 12, channels }));
+
+  it('refuses a channel inside a strip, listed in either order', () => {
+    const message = 'Channels "pixels" and "dim" overlap: "pixels" covers offsets 0 to 5, '
+      + 'and "dim" starts at 1. Move one of them.';
+    expect(expectErr(check(bar, dim))).toBe(message);
+    expect(expectErr(check(dim, bar))).toBe(message);
+  });
+
+  it('refuses two strips that share pixels', () => {
+    expect(expectErr(check(bar, { offset: 3, name: 'ring', type: 'strip', pixelCount: 1 })))
+      .toContain('overlap');
+  });
+
+  it('accepts a channel straight after the last pixel, per layout', () => {
+    for (const [pixelLayout, next] of [['rgb', 6], ['rgbw', 8], ['mono', 2]] as const) {
+      expectOk(check({ ...bar, pixelLayout }, { ...dim, offset: next }));
+      expectErr(check({ ...bar, pixelLayout }, { ...dim, offset: next - 1 }));
+    }
   });
 });

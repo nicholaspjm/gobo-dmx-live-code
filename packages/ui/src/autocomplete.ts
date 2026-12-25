@@ -183,7 +183,7 @@ function verbsOn(doc: string, receiver: string): ReadonlyMap<string, string> {
   const decl = findLight(doc, dot === -1 ? receiver : receiver.slice(0, dot));
   if (decl === undefined) return NO_VERBS;
 
-  const { commands } = describeLight(decl);
+  const { commands } = describeLight(decl, findLights(doc));
   // A fixture whose id is not loaded, or is not written as a literal, lists no
   // commands at all. It is still a light, so the whole fixture pool goes above
   // the pattern methods: which channels it has is unknown, but it has some.
@@ -340,7 +340,7 @@ function goboCompletions(context: CompletionContext): CompletionResult | null {
   // which is the one the running scene holds.
   const byName = new Map(findLights(doc).map((d) => [d.name, d]));
   const lightOptions: Completion[] = [...byName.values()].map((decl) => {
-    const info = describeLight(decl);
+    const info = describeLight(decl, [...byName.values()]);
     return {
       label: decl.name,
       type: 'variable',

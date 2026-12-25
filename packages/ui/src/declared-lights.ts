@@ -367,7 +367,26 @@ function describeScreen(decl: LightDecl): LightInfo {
   };
 }
 
-function describeGroup(decl: LightDecl): LightInfo {
+/**
+ * The definitions of the fixtures in a group, as far as the text says: members
+ * named by a declaration in `lights`, groups inside groups, and a fixture()
+ * written straight into the call.
+ */
+function memberDefs(decl: LightDecl, lights: readonly LightDecl[], seen = new Set<LightDecl>()): FixtureDef[] {
+  if (seen.has(decl)) return [];
+  seen.add(decl);
+  return decl.args.flatMap((arg) => {
+    const inline = /^fixture\(\s*\d+\s*,\s*(['"])([\w-]+)\1/.exec(arg);
+    // The last binding of a name is the one the running scene holds.
+    const member = lights.filter((d) => d.name === arg).pop();
+    if (member?.kind === 'group') return memberDefs(member, lights, seen);
+    const id = inline?.[2] ?? (member?.kind === 'fixture' ? unquote(member.args[1]) : null);
+    const def = id === null ? undefined : findFixtureDef(id);
+    return def === undefined ? [] : [def];
+  });
+}
+
+function describeGroup(decl: LightDecl, lights: readonly LightDecl[]): LightInfo {
   const n = decl.args.length;
   return {
     signature: `group(${decl.args.join(', ')})`,
@@ -377,20 +396,25 @@ function describeGroup(decl: LightDecl): LightInfo {
     // A group's channels are its members', each with a map of its own, and the
     // members are names here rather than declarations.
     channels: [],
-    commands: groupCommands(),
+    commands: groupCommands(memberDefs(decl, lights)),
   };
 }
 
-/** Describe a declared light: the call that made it, what it holds, and what
- *  it responds to. */
-export function describeLight(decl: LightDecl): LightInfo {
+/**
+ * Describe a declared light: the call that made it, what it holds, and what
+ * it responds to.
+ *
+ * @param lights  the document's other lights, which is where a group's members
+ *                are declared
+ */
+export function describeLight(decl: LightDecl, lights: readonly LightDecl[] = []): LightInfo {
   switch (decl.kind) {
     case 'fixture':   return describeFixture(decl);
     case 'rgbStrip':  return describeStrip(decl, 'rgb');
     case 'rgbwStrip': return describeStrip(decl, 'rgbw');
     case 'monoStrip': return describeStrip(decl, 'mono');
     case 'screen':    return describeScreen(decl);
-    case 'group':     return describeGroup(decl);
+    case 'group':     return describeGroup(decl, lights);
   }
 }
 

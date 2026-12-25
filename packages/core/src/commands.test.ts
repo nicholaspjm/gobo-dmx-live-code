@@ -95,7 +95,7 @@ describe('.temp()', () => {
     expect(b).toBeGreaterThan(r);
   });
 
-  it('is a colour, not a brightness, so it pairs with .mono()', () => {
+  it('is a colour, not a brightness, so it pairs with a dimmer or a level', () => {
     const warm = kelvinToColor(3200);
     expect(Math.max(warm.r as number, warm.g as number, warm.b as number)).toBe(1);
   });

@@ -256,7 +256,7 @@ export function uni(universe: number, channel: number, ...args: [PatternOrValue?
   // Last write wins. The overwrite is noted so the run can report it
   // afterwards: see noteOverwrite.
   const held = target.get(k);
-  if (held !== undefined && !Object.is(held.value, value)) noteOverwrite(universe, channel);
+  if (!_quietWrites && held !== undefined && !Object.is(held.value, value)) noteOverwrite(universe, channel);
   target.set(k, { universe, channel, value });
   // A direct write is a colour (or a level) in its own right: whatever a level
   // was scaling here before is gone. See levelOnColour.
@@ -314,6 +314,55 @@ export function scaledBy(held: PatternOrValue, level: PatternOrValue): PatternOr
       });
     },
   };
+}
+
+/**
+ * Spread a value already set on a coarse channel over its fine partner too.
+ *
+ * One channel is 256 steps, about two degrees each on a 540-degree head, and
+ * a slow move shows them. The pair is one 16-bit number: the coarse channel
+ * takes the high byte and the fine one the low byte. A fine channel the scene
+ * drives itself is left to it, and so is a coarse one it never set.
+ */
+export function spreadToFine(universe: number, coarse: number, fine: number): void {
+  const target = _capture ?? _staging ?? _defs;
+  const held = target.get(key(universe, coarse));
+  if (held === undefined || target.has(key(universe, fine))) return;
+  const { value } = held;
+  const word = (level: number): number => Math.round(Math.max(0, Math.min(1, level)) * 65535);
+  const high = (level: number): number => (word(level) >> 8) / 255;
+  const low = (level: number): number => (word(level) & 255) / 255;
+
+  let coarseValue: PatternOrValue;
+  let fineValue: PatternOrValue;
+  if (typeof value === 'number') {
+    const level = levelAt(value, 0, 0);
+    coarseValue = high(level);
+    fineValue = low(level);
+  } else {
+    coarseValue = {
+      // Every hap is kept, a word among them, so the tokens still light up and
+      // a mistake is still reported. They all carry the byte of the highest,
+      // since the highest byte of two values is not a byte of either.
+      queryArc(begin, end) {
+        const byte = high(levelAt(value, begin, end));
+        return queryOnce(value, begin, end).map((h) =>
+          (levelOf(h.value) === null ? h : { ...h, value: byte }));
+      },
+    };
+    fineValue = {
+      queryArc(begin, end) {
+        try {
+          return [{ value: low(levelAt(value, begin, end)) }];
+        } catch {
+          // The coarse channel asks the same pattern and reports it.
+          return [];
+        }
+      },
+    };
+  }
+  target.set(key(universe, coarse), { universe, channel: coarse, value: coarseValue });
+  target.set(key(universe, fine), { universe, channel: fine, value: fineValue });
 }
 
 /**
@@ -376,6 +425,24 @@ export function levelOnColour(
 // Only a write that changes the value counts.
 
 const _overwritten = new Map<string, { universe: number; channel: number; times: number }>();
+
+let _quietWrites = false;
+
+/**
+ * Run writes that replace what a scene set on purpose, without counting them.
+ *
+ * .off() and .solo() after a look exist to replace it, so the notice, which is
+ * about two looks colliding by accident, has nothing to tell anyone there.
+ */
+export function withoutOverwriteNotice(write: () => void): void {
+  const was = _quietWrites;
+  _quietWrites = true;
+  try {
+    write();
+  } finally {
+    _quietWrites = was;
+  }
+}
 
 function noteOverwrite(universe: number, channel: number): void {
   const k = key(universe, channel);

@@ -56,6 +56,7 @@ import {
   onUsbStatusChange,
   restoreLibraryFixtures,
   getSimFixtures,
+  mixedLight,
   getScreens,
   readScreen,
   type ScreenPanel,
@@ -1455,16 +1456,8 @@ function updateGlobeDim(el: HTMLElement, dimmer: number): void {
   el.style.boxShadow = `0 0 ${Math.round(d * 24)}px ${Math.round(d * 12)}px rgba(${glow},${glow},${glow},${(d * 0.7).toFixed(2)})`;
 }
 
-/** RGBW globe: W mixes additively into R/G/B, and an optional master dim
- *  scales the whole output (moving-head-style fixtures with a dim channel). */
-function updateGlobeRGBW(
-  el: HTMLElement,
-  r: number, g: number, b: number, w: number,
-  dimScale = 1,
-): void {
-  const rr = Math.min(255, Math.round((r + w) * dimScale));
-  const gg = Math.min(255, Math.round((g + w) * dimScale));
-  const bb = Math.min(255, Math.round((b + w) * dimScale));
+/** Colour globe, given what the lamps add up to under their dimmer. */
+function updateGlobeRGB(el: HTMLElement, rr: number, gg: number, bb: number): void {
   const brightness = Math.max(rr, gg, bb) / 255;
   if (brightness < 0.02) {
     el.style.background = '';
@@ -1603,17 +1596,7 @@ setInterval(() => {
     const render = r.core.render;
 
     if (render.kind === 'globe-rgbw') {
-      const dimScale = render.dim !== undefined
-        ? (buf[base + render.dim] ?? 0) / 255
-        : 1;
-      updateGlobeRGBW(
-        r.mainEl,
-        render.r !== undefined ? (buf[base + render.r] ?? 0) : 0,
-        render.g !== undefined ? (buf[base + render.g] ?? 0) : 0,
-        render.b !== undefined ? (buf[base + render.b] ?? 0) : 0,
-        render.w !== undefined ? (buf[base + render.w] ?? 0) : 0,
-        dimScale,
-      );
+      updateGlobeRGB(r.mainEl, ...mixedLight(buf, base, render, render.dim));
     } else if (render.kind === 'globe-dim') {
       updateGlobeDim(r.mainEl, buf[base + render.dim] ?? 0);
     } else if (render.kind === 'strip-rgb' || render.kind === 'strip-rgbw' || render.kind === 'strip-mono') {
@@ -1689,6 +1672,10 @@ function renderTooltip(r: RenderedSimFixture): void {
     push('green', render.g);
     push('blue',  render.b);
     push('white', render.w);
+    for (const extra of render.extras ?? []) push(escapeHtml(extra.name), extra.offset);
+    push('cyan',    render.flags?.red);
+    push('magenta', render.flags?.green);
+    push('yellow',  render.flags?.blue);
     push('dim',   render.dim);
   } else if (render.kind === 'globe-dim') {
     const v = buf[base + render.dim] ?? 0;

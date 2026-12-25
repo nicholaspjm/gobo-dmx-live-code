@@ -26,6 +26,7 @@
 
 import {
   BUILT_IN_FIXTURES,
+  FIXTURE_ALIASES,
   type FixtureDef,
   type ChannelDef,
   type ChannelSlot,
@@ -110,6 +111,13 @@ function rejectUnknownKeys(
   return null;
 }
 
+/** How many DMX channels one validated entry covers. */
+function channelSpan(ch: ChannelDef): number {
+  if (ch.type !== 'strip') return 1;
+  const perPixel = ch.pixelLayout === 'rgbw' ? 4 : ch.pixelLayout === 'mono' ? 1 : 3;
+  return (ch.pixelCount ?? 0) * perPixel;
+}
+
 // ─── Main validator ──────────────────────────────────────────────────────────
 
 /**
@@ -136,6 +144,15 @@ export function validateFixture(id: unknown, rawDef: unknown): ValidationResult 
     return {
       ok: false,
       error: `Fixture id "${id}" collides with a built-in. Pick a different name.`,
+    };
+  }
+
+  // An old id still resolves to its built-in before any custom definition is
+  // looked at, so a fixture under one would be accepted and then never used.
+  if (Object.hasOwn(FIXTURE_ALIASES, id)) {
+    return {
+      ok: false,
+      error: `Fixture id "${id}" is an older name for the built-in "${FIXTURE_ALIASES[id]}". Pick a different name.`,
     };
   }
 
@@ -425,6 +442,24 @@ export function validateFixture(id: unknown, rawDef: unknown): ValidationResult 
       ok: false,
       error: `Strip channels total ${stripChannelsTotal} exceeds max ${FIXTURE_LIMITS.MAX_STRIP_TOTAL_CHANNELS}.`,
     };
+  }
+
+  // A strip covers a run of offsets, and channels may be listed in any order,
+  // so overlaps are looked for once every channel is known.
+  const owner = new Map<number, ChannelDef>();
+  for (const ch of validatedChannels) {
+    const span = channelSpan(ch);
+    for (let at = ch.offset; at < ch.offset + span; at++) {
+      const other = owner.get(at);
+      if (other !== undefined) {
+        const [strip, on] = span > 1 ? [ch, other] : [other, ch];
+        return {
+          ok: false,
+          error: `Channels "${strip.name}" and "${on.name}" overlap: "${strip.name}" covers offsets ${strip.offset} to ${strip.offset + channelSpan(strip) - 1}, and "${on.name}" starts at ${on.offset}. Move one of them.`,
+        };
+      }
+      owner.set(at, ch);
+    }
   }
 
   // ── ok ──────────────────────────────────────────────────────────────

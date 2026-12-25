@@ -195,6 +195,16 @@ describe('a method a light does not have', () => {
     expect(error).toContain('the colour itself');
   });
 
+  it('gives a light with no dimmer a line that dims its colour', () => {
+    // .each() is not on a single fixture, so advice to call it there would be
+    // the next error.
+    const error = hint('par.dim is not a function');
+    expect(error).toContain('par.color(red), then group(par).each(0.5)');
+    expect(error).not.toContain('par.each(');
+    expect(hint('fixture(...).dim is not a function')).toContain('group(par).each(0.5)');
+    expect(hint('par.each is not a function')).toContain('group(par).each(0.5)');
+  });
+
   it('answers a name used above the line that makes it', () => {
     const plain = hint("Cannot access 'wash' before initialization");
     expect(plain).toContain('move this line below const wash = …');

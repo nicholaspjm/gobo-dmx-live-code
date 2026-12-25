@@ -893,7 +893,7 @@ export const DOCS: DocSection[] = [
         name: '.off',
         signature: '.off()',
         description:
-          "Zero every light-emitting channel and every pixel of any embedded strip. A channel counts as emitting if its type is 'intensity', or its name is a colour role (red, warm, uv, amber, cw …), so a warm/cold blinder goes dark like anything else. Channels that steer or shape (pan, tilt, focus, a slotted wheel) are left alone, so a blackout does not lose your aim. A fixture with nothing to darken throws rather than quietly doing nothing.",
+          "Zero every light-emitting channel and every pixel of any embedded strip. A channel counts as emitting if its type is 'intensity', or its name is a colour role (red, warm, uv, amber, cw …), so a warm/cold blinder goes dark like anything else. A cyan, magenta and yellow head goes dark on its dimmer, with the colour flags left in place. Channels that steer or shape (pan, tilt, focus, a slotted wheel) are left alone, so a blackout does not lose your aim. A fixture with nothing to darken throws rather than quietly doing nothing.",
         example: 'wash.off()',
       },
       {
@@ -1064,7 +1064,7 @@ export const DOCS: DocSection[] = [
         name: 'group',
         signature: 'group(member, member, …)',
         description:
-          "Takes fixtures, strips, a fixture's .pixels, and other groups. Members keep the order you write them in, which is the order .each() walks. A role a member does not have is skipped, so one line covers a mixed rig; a role no member has throws, because that would otherwise be a silent no-op.",
+          "Takes fixtures, strips, a fixture's .pixels, and other groups. Members keep the order you write them in, which is the order .each() walks. Every channel a member has is a setter on the group too, so rig.strobe('1 0') and rig.zoom(0.5) work. A role a member does not have is skipped, so one line covers a mixed rig; a role no member has is an error.",
         example:
           "const rig = group(washA, washB, bar.pixels)\nrig.red(sine.slow(4))\nrig.color(1, 0, 0)\nrig.off()",
       },
@@ -1088,7 +1088,7 @@ export const DOCS: DocSection[] = [
         name: 'mixed rig brightness',
         signature: 'a single-value .each()',
         description:
-          "A number from .each() means brightness, and each element expresses that its own way: a fixture with a dimmer moves the dimmer and keeps its colour, a fixture without one drives r/g/b together, and a pixel does the same. So a fade across a mixed rig keeps every light's colour.",
+          "A number from .each() means brightness, and each element expresses that its own way: a fixture with a dimmer moves the dimmer and keeps its colour, and a fixture without one, a pixel bar included, scales the colour and white, amber or uv it already has. With nothing set it comes up white. A pixel does the same. So a fade across a mixed rig keeps every light's colour.",
         example:
           "washA.color(1, 0, 0)                 // dim-rgb par, red\ngroup(washA, bar.pixels).each(0.5)   // par half-bright, still red",
       },
@@ -1139,7 +1139,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'moving-head-spot',
         signature: '.pan  .panFine  .tilt  .tiltFine  .speed  .dim  .strobe  .zoom  .gobo  .colorWheel  .prism  .focus',
-        description: '12-channel moving head spot. The colour wheel is colorWheel rather than `color`, so .color() stays the generic RGB helper.',
+        description: '12-channel moving head spot. .pan() and .tilt() set the fine channels too, so a slow move is smooth: 65536 steps instead of 256. Write .panFine() yourself and it stays yours. The colour wheel is colorWheel rather than `color`, so .color() stays the generic RGB helper.',
       },
       {
         name: 'strobe',
@@ -1309,15 +1309,15 @@ export const DOCS: DocSection[] = [
         name: '.temp · white in Kelvin',
         signature: 'wash.temp(3200)',
         description:
-          'White at a colour temperature. 2000 is candlelight, 2700 a domestic lamp, 3200 tungsten, 5600 daylight, 6500 neutral, and past that it goes blue. Warmer is a smaller number. It sets what colour the white is, not how bright, so pair it with .mono() or a dimmer. Works on a fixture, a group and a colour strip. A single-channel strip has no colour to set.',
-        example: 'wash.temp(3200)              // tungsten\nwash.temp(5600)              // daylight\nwash.temp(2700); wash.mono(0.4)   // a warm lamp, low\nrig.temp(4000)               // the whole rig matched',
+          'White at a colour temperature. 2000 is candlelight, 2700 a domestic lamp, 3200 tungsten, 5600 daylight, 6500 neutral, and past that it goes blue. Warmer is a smaller number. It sets what colour the white is, not how bright: that is .dim(), or a level from .each() on a light with no dimmer. .mono() after it is a plain white again, since that sets every emitter alike. It takes a pattern too. Works on a fixture, a group and a colour strip. A single-channel strip has no colour to set.',
+        example: 'wash.temp(3200)              // tungsten\nwash.temp(5600)              // daylight\nwash.temp(2700); wash.dim(0.4)         // a warm lamp, low\npar.temp(2700); group(par).each(0.4)   // the same with no dimmer\nwash.temp(sine.slow(8).range(2700, 6500))\nrig.temp(4000)               // the whole rig matched',
       },
       {
         name: '.solo · one light only',
         signature: 'spot.solo()',
         description:
           'Darkens every other light this scene patched and leaves this one as it is, like the solo button on a desk, for checking one light without unpicking the look around it. The others are darkened, not forgotten, so running the scene again brings the whole look back. It only knows the lights this run patched, because each run re-patches what it uses.',
-        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\n// ctrl+enter again puts the look back',
+        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\nrig.solo()             // just the lights in this group\n// ctrl+enter again puts the look back',
       },
       {
         name: '.color on a strip',

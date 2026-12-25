@@ -54,7 +54,7 @@ export function makeColor(r: number, g: number, b: number): Color {
  * goes visibly wrong outside it.
  *
  * Normalised so the brightest component is 1: this sets the colour of the
- * white and leaves brightness to .mono() or the dimmer.
+ * white and leaves brightness to the dimmer, or to a level over the colour.
  */
 export function kelvinToColor(kelvin: number): Color {
   const k = Math.min(40000, Math.max(1000, kelvin)) / 100;
@@ -459,6 +459,48 @@ function rgbOf(
     console.error(`[gobo] ${what}: cannot read a colour from ${described}.`);
   }
   return [0, 0, 0];
+}
+
+/**
+ * Read what .temp() was handed: a number of Kelvin, or a pattern of them, as
+ * '<2700 6500>' or sine.range(2700, 6500).
+ */
+export function readTemperature(value: unknown, what: string): Color {
+  const wrong = (): Error => new Error(
+    `${what}: a colour temperature is a number in Kelvin, as in temp(3200), or a pattern of them, `
+    + "as in temp('<2700 6500>'). Tungsten is about 3200, daylight about 5600.",
+  );
+  let v = value;
+  if (typeof v === 'string') {
+    v = v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : stringPattern(v, what);
+  }
+  if (typeof v === 'number' && Number.isFinite(v)) return kelvinToColor(v);
+  if (!isPatternLike(v)) throw wrong();
+
+  const source = v;
+  // Checked while the scene is being evaluated, as colorPattern() checks its
+  // words, so a step that is no temperature stops the run instead of going dark.
+  let first: Array<{ value: unknown }> = [];
+  try {
+    first = source.queryArc(0, 1);
+  } catch {
+    // A pattern that throws when queried is left for the tick to report.
+  }
+  if (first.some((h) => levelOf(h.value) === null)) throw wrong();
+
+  return colorPattern({
+    queryArc: (begin, end) => source.queryArc(begin, end).map((hap) => {
+      const held = hap.value;
+      if (typeof held === 'number') return { ...hap, value: kelvinToColor(held) };
+      // A step placed along a group or faded carries its number inside a
+      // control object. Only the number is a temperature: the gain beside it
+      // stays there and dims the colour.
+      const inner = (held as { value?: unknown } | null)?.value;
+      return typeof inner === 'number'
+        ? { ...hap, value: { ...(held as object), value: kelvinToColor(inner) } }
+        : hap;
+    }),
+  }, what);
 }
 
 /** A colour's three components as levels, over one arc. */

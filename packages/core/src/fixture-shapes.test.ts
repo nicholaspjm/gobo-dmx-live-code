@@ -477,6 +477,21 @@ describe('channels that select rather than dim', () => {
     tick(2); expect(getUniverseBuffer(0)[2]).toBe(0);
   });
 
+  it('sends a slot at DMX 1 as 1, not as full', () => {
+    // A bare number 1 is a level, so the slot has to arrive already scaled.
+    defineFixture('low-slots', {
+      name: 'Low slots', manufacturer: 'Generic', type: 'generic', channelCount: 2,
+      channels: [
+        { offset: 0, name: 'wheel', type: 'control', slots: [{ name: 'blue', value: 1 }] },
+        { offset: 1, name: 'gobo', type: 'control', slots: [{ name: 'dots', from: 0, to: 2 }] },
+      ],
+    });
+    const f = fixture(1, 'low-slots');
+    setter(f, 'wheel')('blue');
+    setter(f, 'gobo')('dots');
+    expect(read(1, 2)).toEqual([1, 1]);
+  });
+
   it('names the slots it does have when given one it does not', () => {
     expect(() => setter(head(), "color")('puce'))
       .toThrow(/no slot named "puce"\. Available: open, red, blue, red\/blue/);
