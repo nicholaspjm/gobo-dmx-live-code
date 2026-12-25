@@ -12,7 +12,20 @@
  * green status bar over the top.
  */
 
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+
+// The engine reads the page as it loads. Hoisted, to be there before it does.
+vi.hoisted(() => {
+  const inert: unknown = new Proxy(function () {}, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : inert),
+    apply: () => inert,
+    construct: () => inert as object,
+    set: () => true,
+  });
+  const g = globalThis as Record<string, unknown>;
+  g.window ??= { location: { hostname: 'localhost', protocol: 'http:', search: '', hash: '' }, addEventListener() {}, document: inert };
+  g.document ??= inert;
+});
 import {
   uni,
   beginStaging,

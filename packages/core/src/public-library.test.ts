@@ -45,7 +45,7 @@ describe('the public fixture library', () => {
     expect(Math.max(...read(def.channelCount))).toBe(0);
     // Patched afresh, since a level over the black .off() wrote is still black.
     clearDefs();
-    group(patch(id)).each(0.5);
+    group(patch(id)).each(() => 0.5);
     expect(Math.max(...read(def.channelCount))).toBe(128);
   });
 
@@ -62,14 +62,14 @@ describe('the public fixture library', () => {
     par.color(1, 0, 0);
     set(par, 'uv', 1);
     expect(read(6)).toEqual([255, 0, 0, 0, 0, 255]);
-    group(par).each(0.5);
+    group(par).each(() => 0.5);
     expect(read(6)).toEqual([128, 0, 0, 0, 0, 128]);
   });
 
   it('pixel-bar-rgb-8 takes a colour and a level with no dimmer to put it on', () => {
     const bar = patch('pixel-bar-rgb-8');
     bar.color(0, 0, 1);
-    group(bar).each(0.5);
+    group(bar).each(() => 0.5);
     expect(read(24)).toEqual(Array.from({ length: 24 }, (_, i) => (i % 3 === 2 ? 128 : 0)));
   });
 

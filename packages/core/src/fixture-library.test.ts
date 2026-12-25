@@ -6,9 +6,9 @@ import { getLibraryFixtures, saveToLibrary } from './fixture-library.js';
 import type { FixtureDef } from './fixtures.js';
 
 const DEF: FixtureDef = {
-  name: 'Par', manufacturer: 'Generic', type: 'par', channelCount: 1,
+  name: 'Par', manufacturer: 'Generic', type: 'dimmer', channelCount: 1,
   channels: [{ offset: 0, name: 'dim', type: 'intensity' }],
-} as FixtureDef;
+};
 
 function stubStorage(setItem: (key: string, value: string) => void, kept: Map<string, string>): void {
   vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem });

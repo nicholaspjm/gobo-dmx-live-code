@@ -32,7 +32,6 @@
 "1/2"
 "<1 [0 1]>!2"
 "1*<2 4>"
-"t f"
 "1 0".fast(2)
 `1 0 1`
 "0 0.25 .5 1"
@@ -123,7 +122,6 @@ irand(8).segment(4).div(8)
 brand
 brandBy(.3)
 brand.segment(8)
-randL(8)
 time.div(4)
 time.mod(1)
 mouseX
@@ -162,8 +160,6 @@ randcat(0,.5,1)
 "0 .25 .5 .75".shuffle(4)
 "0 .25 .5 .75".scramble(4)
 rand.seed(3).segment(8)
-rand.choose([0,1]).segment(4)
-"0 1 2".choose([0,.5,1])
 # conditional
 "1 0 0.5 0".every(3, rev)
 "1 0 0.5 0".firstOf(4, rev)
@@ -233,7 +229,7 @@ xfade("1 0", "<0 .5 1>", "0 1")
 rev("1 0 0 0")
 fast(2, "1 0")
 late(.25, "1 0")
-morph("1 0 1 0 0 1","1 1 0 0 1 0",sine.slow(4))
+morph("1:0:1:0:0:1","1:1:0:0:1:0",sine.slow(4))
 # stepwise
 stepcat("1 0","1 0.5 0")
 stepalt([1,.5],0)
@@ -249,7 +245,6 @@ stepalt([1,.5],0)
 "0 .25 .5 .75".shrink(1)
 "0 .25 .5 .75".grow(1)
 zip("1 0","0.5 0.2")
-"0 .25".polyJoin()
 # levels
 "1 0".gain(.5)
 "1 0".gain("<1 .5>")

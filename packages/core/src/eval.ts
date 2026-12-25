@@ -504,14 +504,17 @@ export async function initStrudel(): Promise<void> {
         // An older Strudel without the hook: strings stay plain values there.
       }
       // Some read their arguments before Strudel reifies them: arrange calls
-      // .fast on each section, polymeter and stepcat count steps, which a plain
+      // .fast on each section, polymeter, zip and stepcat count steps, which a plain
       // string has none of, and squeeze calls .fmap. Strings are parsed first,
       // as they would be anywhere else.
       const asPattern = (x: unknown): unknown => (typeof x === 'string' ? parseMini(x) : x);
-      for (const name of ['polymeter', 'pm', 'polyrhythm', 'pr'] as const) {
-        const fn = _strudelCtx[name];
+      for (const [ctx, name] of [
+        [_strudelCtx, 'polymeter'], [_strudelCtx, 'pm'], [_strudelCtx, 'polyrhythm'], [_strudelCtx, 'pr'],
+        [_optionalCtx, 'zip'],
+      ] as const) {
+        const fn = ctx[name];
         if (typeof fn === 'function') {
-          _strudelCtx[name] = (...args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args.map(asPattern));
+          ctx[name] = (...args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args.map(asPattern));
         }
       }
       const weighted = (s: unknown): unknown =>

@@ -348,8 +348,8 @@ describe('a level over a colour', () => {
 
   it("is what the hint for .dim on a strip says to write", () => {
     const hint = core.evalCode("const s = rgbStrip(1, 1)\ns.dim(0.5)").error ?? '';
-    expect(hint).toContain('.color(red), then .each(sine.slow(4))');
-    run("const s = rgbStrip(1, 1)\ns.color(red)\ns.each(sine.slow(4))");
+    expect(hint).toContain('s.color(red), then group(s).each(0.5)');
+    run("const s = rgbStrip(1, 1)\ns.color(red)\ngroup(s).each(0.5)");
     core.tick(0.5);
     const [r, g, b] = core.getUniverseBuffer(0).slice(0, 3);
     expect(r).toBeGreaterThan(0);

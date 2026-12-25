@@ -198,7 +198,7 @@ describe('knowing that the editor holds another scene', () => {
     e.type(9, '0.');
     expect(e.session.replaced).toBe(false);
     expect(e.session.hunks()).toHaveLength(1);
-    expect(e.session.splice(0, 5)?.source).toBe(e.text);
+    expect(e.session.splice(9, 11)?.source).toBe(e.text);
   });
 
   it('gets back the edits that were waiting when another scene was opened', () => {

@@ -42,7 +42,7 @@ function editing(source: string) {
     state: EditorState.create({ doc: source, extensions: [viz.vizDecorationsField] }),
     dispatch(spec: TransactionSpec) {
       const tr = view.state.update(spec);
-      if (tr.docChanged) session.edited(tr.changes);
+      if (tr.docChanged) session.edited(tr.changes, tr.newDoc.toString());
       view.state = tr.state;
     },
   };

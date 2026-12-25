@@ -400,6 +400,7 @@ describe('a rig with moving heads', () => {
     const timers: Array<() => void> = [];
     const router = createFrameRouter<string>({
       target: 'A',
+      address: (target, universe) => `${target}${universe}`,
       send: (_u, channels, target) => { sent.push(`${target} ${channels[0]} ${channels[1]}`); },
       setTimer: (fn) => timers.push(fn),
       clearTimer: () => {},

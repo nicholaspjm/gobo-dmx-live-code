@@ -1099,7 +1099,7 @@ export const DOCS: DocSection[] = [
         description:
           'A fixture is one element however many channels it has. A strip is one element per pixel. So pass the fixture to move it as a unit, and pass its .pixels to move the pixels. Nested groups flatten.',
         example:
-          "group(washA, washB, rgbStrip(7, 4)).size   // 6: two pars and four pixels",
+          "group(washA, washB, rgbStrip(21, 4)).size   // 6: two pars and four pixels",
       },
       {
         name: '.each',

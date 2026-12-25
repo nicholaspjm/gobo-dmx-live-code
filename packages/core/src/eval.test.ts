@@ -106,6 +106,11 @@ async function loadHarness(opts: HarnessOptions = {}): Promise<Harness> {
     connectBridge: (): void => {},
     isConnected: (): boolean => false,
     onStatusChange: (): void => {},
+    getOutputConfig: (): null => null,
+    releaseConnector: (): void => {},
+    connectDirect: (): void => {},
+    disconnectDirect: (): void => {},
+    isBlockedAsMixedContent: (): boolean => false,
   }));
 
   let release!: () => void;
