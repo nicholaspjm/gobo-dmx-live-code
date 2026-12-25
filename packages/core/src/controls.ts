@@ -283,6 +283,11 @@ export function resetPickers(): void {
  *   const accent = pick('accent', { start: blue })
  */
 export function pick(name: string, opts: { start?: Color } = {}): Color {
+  if (Array.isArray(name) || Array.isArray(opts)) {
+    throw new Error(
+      "pick(): to choose between patterns, chain it: '<0 1>'.pick(['1 0', '0 1']). On its own, pick('name') is a colour wheel.",
+    );
+  }
   checkOptions(opts as Record<string, unknown>, ['start'], 'pick()');
   if (typeof name !== 'string' || name.trim() === '') {
     throw new Error('pick: needs a name, which labels it and stores its colour');

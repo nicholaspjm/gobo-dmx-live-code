@@ -51,7 +51,7 @@ import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
 } from './looks.js';
-import { setStringPatternParser, stringPattern } from './string-patterns.js';
+import { setStringPatternParser, stringPattern, withPatternErrors } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -478,12 +478,13 @@ export async function initStrudel(): Promise<void> {
     // repeats or alternation.
     try {
       const miniMod = await import('@strudel/mini');
-      _strudelCtx.mini = miniMod.mini;
+      const parseMini = withPatternErrors(miniMod.mini as (s: string) => PatternLike);
+      _strudelCtx.mini = parseMini;
       // m() is what the editor turns a quoted setter argument into, for its
       // outlines. The source rides along on the pattern, so a wheel slot whose
       // name has a space in it ('light blue') still finds its slot rather than
       // being read as two steps. See resolveSlots in fixtures.ts.
-      const rawM = (miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>;
+      const rawM = withPatternErrors((miniMod.m ?? miniMod.mini) as (src: string, ...rest: unknown[]) => Record<string, unknown>);
       _strudelCtx.m = (src: string, ...rest: unknown[]) => {
         const p = rawM(src, ...rest);
         if (p && typeof p === 'object' && typeof src === 'string') p._goboSource = src;
@@ -494,25 +495,37 @@ export async function initStrudel(): Promise<void> {
       // they do in strudel. Only with the real parser; the shim below is not
       // one Strudel should hand every string to.
       try {
-        (core.setStringParser as ((p: unknown) => void) | undefined)?.(miniMod.mini);
+        (core.setStringParser as ((p: unknown) => void) | undefined)?.(parseMini);
       } catch {
         // An older Strudel without the hook: strings stay plain values there.
       }
-      // Two that read their arguments before Strudel reifies them: arrange
-      // calls .fast on each section, and polymeter counts steps, which a
-      // plain string has none of. Strings are parsed first, as they would be
-      // anywhere else.
-      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? miniMod.mini(x) : x);
+      // Some read their arguments before Strudel reifies them: arrange calls
+      // .fast on each section, polymeter and stepcat count steps, which a plain
+      // string has none of, and squeeze calls .fmap. Strings are parsed first,
+      // as they would be anywhere else.
+      const asPattern = (x: unknown): unknown => (typeof x === 'string' ? parseMini(x) : x);
       for (const name of ['polymeter', 'pm', 'polyrhythm', 'pr'] as const) {
         const fn = _strudelCtx[name];
         if (typeof fn === 'function') {
           _strudelCtx[name] = (...args: unknown[]) => (fn as (...a: unknown[]) => unknown)(...args.map(asPattern));
         }
       }
-      const arrange = _strudelCtx.arrange;
-      if (typeof arrange === 'function') {
-        _strudelCtx.arrange = (...sections: unknown[]) => (arrange as (...a: unknown[]) => unknown)(
-          ...sections.map((s) => (Array.isArray(s) ? s.map((x, i) => (i === 0 ? x : asPattern(x))) : asPattern(s))),
+      const weighted = (s: unknown): unknown =>
+        (Array.isArray(s) ? s.map((x, i) => (i === 0 ? x : asPattern(x))) : asPattern(s));
+      for (const [ctx, name] of [
+        [_strudelCtx, 'arrange'], [_strudelCtx, 'stepcat'], [_strudelCtx, 'timeCat'],
+        [_optionalCtx, 'timecat'], [_optionalCtx, 's_cat'],
+      ] as const) {
+        const fn = ctx[name];
+        if (typeof fn === 'function') {
+          ctx[name] = (...sections: unknown[]) => (fn as (...a: unknown[]) => unknown)(...sections.map(weighted));
+        }
+      }
+      const squeeze = _strudelCtx.squeeze;
+      if (typeof squeeze === 'function') {
+        _strudelCtx.squeeze = (chooser: unknown, choices: unknown) => (squeeze as (...a: unknown[]) => unknown)(
+          asPattern(chooser),
+          Array.isArray(choices) ? choices.map(asPattern) : choices,
         );
       }
     } catch {
@@ -819,9 +832,24 @@ const sandboxOutputBindings: Record<string, unknown> = {
   usb: (universe?: number): void => requireUsb(universe),
   // A quoted tempo, setBPM('140'), is read as the number it spells rather than
   // dropped with the non-finite values stageBPM() filters out.
-  setBPM: (value: number | string): void =>
-    stageBPM(typeof value === 'string' && value.trim() !== '' ? Number(value) : value as number),
+  setBPM: (value: unknown): void => stageBPM(tempoOf(value, 'setBPM(124)')),
 };
+
+/**
+ * The number a tempo call was given, or an error naming the form it takes.
+ *
+ * A pattern of tempos, setcpm('<30 60>'), works in Strudel. The tempo here is
+ * the clock the whole rig runs on, so it is one number at a time.
+ */
+function tempoOf(value: unknown, example: string): number {
+  if (typeof value === 'number') return value;
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (Number.isFinite(n)) return n;
+  throw new Error(`${example.replace(/\(.*/, '()')} takes one number, as in ${example}. A pattern of tempos is not something it can follow.`);
+}
+
+const setcps = (cps: unknown): void => stageBPM(tempoOf(cps, 'setcps(0.5)') * 4 * 60);
+const setcpm = (cpm: unknown): void => stageBPM(tempoOf(cpm, 'setcpm(30)') * 4);
 
 /**
  * Direct output to a WebSocket receiver, usually TouchDesigner.
@@ -1771,7 +1799,13 @@ const _optionalCtx: Record<string, unknown> = {};
 
 /** The names a scene may shadow: Strudel's, and what the scene registers. */
 function optionalNames(code: string): Record<string, unknown> {
-  const names: Record<string, unknown> = { ..._optionalCtx };
+  const names: Record<string, unknown> = {
+    ..._optionalCtx,
+    // The other spellings Strudel's editor knows.
+    setCps: setcps,
+    setCpm: setcpm,
+    setbpm: sandboxOutputBindings.setBPM,
+  };
   for (const name of registeredNames(code)) {
     // register() runs with the scene, after this is bound, so it is looked up
     // when it is used.
@@ -1833,8 +1867,10 @@ function syntaxMessage(message: string, code: string, reserved: string[]): strin
  */
 function awaitHint(message: string, code: string): string | null {
   if (!/await is only valid/.test(message)) return null;
-  const hint = 'await is not needed: a scene runs straight through, and there are no samples to load. '
-    + "A scene loads lights instead: fixture(1, 'rgb'), or defineFixture() for your own.";
+  const hint = /\binitHydra\b/.test(code)
+    ? 'Hydra draws video behind a pattern in Strudel, and gobo has no video to draw: take this line out.'
+    : 'await is not needed: a scene runs straight through, and there are no samples to load. '
+      + "A scene loads lights instead: fixture(1, 'rgb'), or defineFixture() for your own.";
   const at = code.split('\n').findIndex((l) => /(^|[^\w$.])await\b/.test(l.replace(/\/\/.*$/, '')));
   return at === -1 ? hint : `line ${at + 1}: ${hint}`;
 }
@@ -1891,7 +1927,6 @@ export function evalCode(code: string): EvalResult {
     fadeIn: changeOf('fadeIn'),
     fadeOut: changeOf('fadeOut'),
     settle: changeOf('settle'),
-    adsr: changeOf('adsr'),
     across: changeOf('across'),
     jux: changeOf('jux'),
     /**
@@ -1903,10 +1938,10 @@ export function evalCode(code: string): EvalResult {
     //
     // Through stageBPM like setBPM, so the tempo belongs to the run's
     // transaction: a scene that calls setcps() and then fails on a later line
-    // leaves the tempo where it was. Number() so a quoted value reads as the
-    // number it spells.
-    setcps: (cps: number | string) => stageBPM(Number(cps) * 4 * 60),
-    setcpm: (cpm: number | string) => stageBPM(Number(cpm) * 4),
+    // leaves the tempo where it was. A quoted value reads as the number it
+    // spells.
+    setcps,
+    setcpm,
     // Fixture system
     fixture,
     defineFixture,
@@ -1935,6 +1970,16 @@ export function evalCode(code: string): EvalResult {
     $text: textAsPattern,
     // Patterns (populated by initStrudel)
     ..._strudelCtx,
+    // adsr() makes an envelope from four numbers, and is a change when it is
+    // given Strudel's text form, .every(2, adsr('0.1:0.1:0.5:0.1')).
+    adsr: (...args: unknown[]): unknown => {
+      const envelope = _strudelCtx.adsr as ((...a: unknown[]) => unknown) | undefined;
+      const text = typeof args[0] === 'string' && args[0].includes(':');
+      return text || envelope === undefined ? changeOf('adsr')(...args) : envelope(...args);
+    },
+    // Through the method, which knows what to do with a faded pattern.
+    ply: (...args: unknown[]): unknown =>
+      (args.length > 1 ? (_strudelCtx.ply as (...a: unknown[]) => unknown)(...args) : changeOf('ply')(...args)),
     // Clock + bridge config. These reach past the staging map to the wire and
     // the scheduler, so the sandbox gets stand-ins that route through the eval
     // in flight instead. Spread after the pattern context, which must not

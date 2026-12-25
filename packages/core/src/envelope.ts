@@ -352,6 +352,11 @@ export function installFades(kit: StrudelKit, proto: any): void {
   proto.adsr = function (this: unknown, spec: unknown) {
     return fade(kit, this, parseAdsr(spec));
   };
+  // Strudel's short names for the same four.
+  proto.att = proto.attack;
+  proto.dec = proto.decay;
+  proto.sus = proto.sustain;
+  proto.rel = proto.release;
   // How much of each step is lit. In Strudel .clip() and .legato() say how
   // long a note sounds against its step; for a light that is how long the
   // step stays on: '1*8'.clip(0.25) is eight short flashes, and a fade out
@@ -365,6 +370,18 @@ export function installFades(kit: StrudelKit, proto: any): void {
         return typeof own === 'function' ? own.call(this, v, ...rest) : this;
       }
       return shorten(kit, this, Math.max(0, n));
+    };
+  }
+
+  // A fade has no steps left in it, only a level at every instant, so what
+  // works on each step works on the pattern the fade was made from, and the
+  // fade goes back on.
+  for (const name of ['ply', 'clip', 'legato'] as const) {
+    const onSteps = proto[name];
+    if (typeof onSteps !== 'function') continue;
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      const faded = (this as Faded)[SOURCE];
+      return faded ? fade(kit, onSteps.apply(faded.source, args), faded.shape) : onSteps.apply(this, args);
     };
   }
 

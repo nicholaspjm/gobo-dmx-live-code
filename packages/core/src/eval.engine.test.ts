@@ -307,3 +307,70 @@ describe('a stray closing brace', () => {
     expect(errorOf(`${RIG}w.dim(1)\n}\nx.dim(1)\n{`)).toMatch(/Unexpected/);
   });
 });
+
+describe('text that is not a pattern', () => {
+  it('is described by what is wrong with it', () => {
+    expect(errorOf(`${RIG}w.dim('1 [0')`)).toBe("line 3: .dim(): the pattern '1 [0' has a [ that is never closed");
+    expect(errorOf(`${RIG}w.dim('<1 0'.fast(2))`)).toBe("line 3: the pattern '<1 0' has a < that is never closed");
+    expect(errorOf(`${RIG}w.dim(sine.fast('1 0]'))`)).toContain("the pattern '1 0]' has a ] with no [ before it");
+    expect(errorOf(`${RIG}w.dim(mini(''))`)).toContain('this one is empty');
+    expect(errorOf(`${RIG}w.dim('1 = 0'.fast(2))`)).toContain("the pattern '1 = 0' has a = where a step");
+    expect(errorOf(`${RIG}w.dim('1*'.fast(2))`)).toContain("the pattern '1*' stops short");
+  });
+});
+
+describe('functions that count steps', () => {
+  it('stepcat and timeCat count the steps of quoted patterns', () => {
+    const fifths = [0.1, 0.3, 0.5, 0.7, 0.9];
+    for (const name of ['stepcat', 'timecat', 's_cat']) {
+      run(`${RIG}w.dim(${name}('1 0', '1 0.4 0'))`);
+      expect(over(fifths), name).toEqual([255, 0, 255, 102, 0]);
+    }
+    run(`${RIG}w.dim(timeCat([3, '1 0'], [1, '0.4']))`);
+    expect(over([0.1, 0.5, 0.9])).toEqual([255, 0, 102]);
+  });
+
+  it('squeeze takes quoted patterns, and bare pick says how to choose', () => {
+    run(`${RIG}w.dim(squeeze('0 1', ['1 0', '0.4']))`);
+    expect(over([0.1, 0.3, 0.7])).toEqual([255, 0, 102]);
+    expect(errorOf(`${RIG}w.dim(pick('<0 1>', ['1 0', '0 1']))`)).toContain("'<0 1>'.pick(['1 0', '0 1'])");
+  });
+});
+
+describe('tempo calls', () => {
+  it("take Strudel's other spellings", () => {
+    run('setCpm(30)');
+    expect(core.getBPM()).toBe(120);
+    run('setCps(0.4)');
+    expect(core.getBPM()).toBe(96);
+    run('setbpm(100)');
+    expect(core.getBPM()).toBe(100);
+  });
+
+  it('refuse a pattern rather than ignoring it', () => {
+    expect(errorOf("setcpm('<30 60>')")).toContain('setcpm() takes one number, as in setcpm(30)');
+    expect(errorOf('setBPM(sine)')).toContain('setBPM() takes one number, as in setBPM(124)');
+    expect(core.getBPM()).toBe(120);
+  });
+});
+
+describe('a faded pattern', () => {
+  it('still answers to what works on each step', () => {
+    run(`${RIG}w.dim('1 - - -'.fadeOut(1).ply(2))\nx.dim('1 - - -'.ply(2).fadeOut(1))`);
+    const ts = [0.05, 0.15, 0.3, 0.4, 0.6];
+    expect(over(ts)[0]).toBe(255);
+    expect(over(ts)).toEqual(over(ts, 2));
+    run(`${RIG}w.dim('1'.fadeOut(1).clip(0.5))\nx.dim('1'.clip(0.5).fadeOut(1))`);
+    expect(over(ts)).toEqual(over(ts, 2));
+    run(`${RIG}w.dim('1 - - -'.fadeOut(1).every(1, ply(2)))\nx.dim('1 - - -'.ply(2).fadeOut(1))`);
+    expect(over(ts)).toEqual(over(ts, 2));
+  });
+
+  it("is made by adsr as a change, and by Strudel's short names", () => {
+    run(`${RIG}w.dim('1'.every(1, adsr('0:0.5:0.2:0')))\nx.dim('1'.dec(0.5).sus(0.2))`);
+    expect(at(0.9)).toBe(51);
+    expect(over([0.05, 0.1, 0.9])).toEqual(over([0.05, 0.1, 0.9], 2));
+    run(`${RIG}w.dim(adsr(0, 0, 0.4, 0))`);
+    expect(at(0.5)).toBe(102);
+  });
+});
