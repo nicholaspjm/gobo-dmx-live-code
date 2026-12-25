@@ -35,7 +35,9 @@ The pattern engine is [@strudel/core](https://strudel.cc): the same waveform and
 - Built-in fixture profiles for RGB, RGBW, moving heads and strobes, and custom definitions
 - Pixel strips, `rgbStrip()` / `rgbwStrip()`, with per-pixel, grid and chase helpers
 - Output to Art-Net 4, sACN (E1.31), OSC, a USB DMX interface over WebSerial with nothing installed, TouchDesigner directly, or mock
-- One working scene, autosaved to the browser as you type
+- One working scene, autosaved to the browser as you type, and a list of the last forty
+- "My rig": your lights patched once, on the fixtures tab, for every scene to use
+- Follows a MIDI clock from a DJ mixer, Ableton, a drum machine or a Strudel tab
 - A share link that holds the whole scene, with no server involved
 - Fifteen bundled scenes, on the examples tab of the docs, from two lines to a full set on a real rig
 - Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to rig button on any of them writes the `fixture()` lines for as many as you own, at the next free address

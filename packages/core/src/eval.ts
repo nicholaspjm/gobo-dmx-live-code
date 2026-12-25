@@ -33,7 +33,10 @@ import {
   abortCapture,
   getActiveUniverses,
   getOverwrittenChannels,
+  isRigLight,
   patchAt,
+  rigPatched,
+  stagedChannels,
   valueSoFar,
   withoutOverwriteNotice,
   commitStaging,
@@ -67,6 +70,8 @@ import {
   group,
   clearVizRegistry,
   clearSimFixtures,
+  getSimFixtures,
+  keepSimFixtures,
   clearFixtureActivity,
   raiseImpliedDimmers,
   raiseImpliedEmitters,
@@ -91,7 +96,7 @@ import {
 } from './pattern-viz.js';
 import { beginCues, registerCues, getSelectedCue } from './cues.js';
 import { screen, clearScreens } from './screen.js';
-import { slider, pick, clearControls, clearPickers, holdControls, setLiveSource } from './controls.js';
+import { slider, pick, clearControls, clearPickers, getControls, getPickers, holdControls, setLiveSource } from './controls.js';
 
 // Strudel functions, loaded once via initStrudel()
 const _strudelCtx: Record<string, unknown> = {};
@@ -1261,13 +1266,13 @@ function lineOffset(): number | null {
  * later, has a first frame that is not the scene at all, and pointing at a
  * line the user did not write is the failure this is guarding against.
  */
-function sceneLine(err: unknown, code: string): number | null {
+function sceneLine(err: unknown, code: string, below = 0): number | null {
   if (!(err instanceof Error)) return null;
   const off = lineOffset();
   if (off === null) return null;
   const at = frameLine(err.stack);
   if (at === null) return null;
-  const line = at - off;
+  const line = at - off - below;
   const lines = code.split('\n').length;
   return line >= 1 && line <= lines ? line : null;
 }
@@ -2070,6 +2075,7 @@ export function locatedError(
   code: string,
   globals: Iterable<string> = [],
   methods: Iterable<string> = [],
+  rig: string | null = null,
 ): string {
   let looks: string[] = [];
   try {
@@ -2077,7 +2083,7 @@ export function locatedError(
   } catch {
     // Without the looks the hint is less specific; the error still goes out.
   }
-  let message = methodHint(errorMessage(err), globals, methods, looks, sceneNames(code, looks));
+  let message = methodHint(errorMessage(err), globals, methods, looks, sceneNames(rig === null ? code : `${rig}\n${code}`, looks));
   // Strudel's one-line label, verse: wash.dim(1), runs that line and names
   // nothing; a look is a block.
   const missing = /^([\p{ID_Continue}]+) is not defined/u.exec(message);
@@ -2086,6 +2092,11 @@ export function locatedError(
       + `a look is a block, ${missing[1]}: { … }, which cue(${missing[1]}, …) can pick.`;
   }
   const line = sceneLine(err, code);
+  if (line === null && rig !== null) {
+    // After the scene and the bracket that closes it: see assembled().
+    const inRig = sceneLine(err, rig, code.split('\n').length + 1);
+    if (inRig !== null) return `my rig, line ${inRig}: ${message}`;
+  }
   const awaited = awaitHint(message, code);
   if (awaited !== null) return awaited;
   return line === null ? message : `line ${line}: ${message}`;
@@ -2117,34 +2128,9 @@ function awaitHint(message: string, code: string): string | null {
   return at === -1 ? hint : `line ${at + 1}: ${hint}`;
 }
 
-/**
- * Compile and run a scene, swapping it in only if the whole thing succeeds.
- *
- * The order matters. Half-finished code is in the buffer most of the time,
- * and an eval that fails must be a no-op on the wire:
- *
- *   1. Refuse outright unless the pattern engine is usable.
- *   2. Compile. A syntax error returns before a single live byte is touched.
- *   3. Run the user code with channel writes staged off to one side and the
- *      output-changing calls (bridge config, tempo) held in a buffer.
- *   4. Commit the defs and then flush the buffer on a clean return; discard
- *      both on a throw.
- *
- * The rig keeps running the previous scene until a complete new one is ready to
- * replace it. A failed eval reports the error and changes nothing about the
- * output.
- */
-export function evalCode(code: string): EvalResult {
-  const refusal = strudelRefusal();
-  if (refusal !== null) return { success: false, error: refusal };
-  _cueNotes = [];
-  _implied = [];
-  _impliedColour = [];
-  _soundNotes = new Set();
-
-  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usb: null };
-
-  const ctx: Record<string, unknown> = {
+/** Everything a scene can name, but for the words it may take for itself. */
+function sceneContext(): Record<string, unknown> {
+  return {
     // Colours, as identifiers. A colour is a value here rather than a quoted
     // name: `wash.pixels.chase(red)`, not `chase('red')`.
     //
@@ -2231,10 +2217,120 @@ export function evalCode(code: string): EvalResult {
     Math,
     console,
   };
+}
 
+export interface EvalOptions {
+  /** The lights every scene has: patches, fixture definitions, helpers, and
+   *  the output they are on. It runs before the scene. */
+  rig?: string;
+}
+
+/**
+ * The scene and the rig in one piece, and the scene by itself to check first.
+ *
+ * The scene is a function inside the rig's scope, so it can use every light the
+ * rig names and can still have a light of its own by the same name. It is
+ * written first and called last: its lines keep the numbers they have in the
+ * editor.
+ */
+function assembled(scene: string, rig: string | null): { alone: string; body: string } {
+  if (rig === null) {
+    const alone = `"use strict";\n${chainOnStrings(scene)}\n`;
+    return { alone, body: alone };
+  }
+  // Read together, since a rhythm named in the rig can start a chain in the
+  // scene. Nothing is added across lines, so they come apart by counting.
+  const lines = chainOnStrings(`${rig}\n${scene}`).split('\n');
+  const at = rig.split('\n').length;
+  const own = lines.slice(at).join('\n');
+  return {
+    alone: `"use strict";\n${own}\n`,
+    body: `"use strict"; function $scene() {\n${own}\n}\n${lines.slice(0, at).join('\n')}\n$rigDone();\n$scene();\n`,
+  };
+}
+
+/** Why a rig does not compile, or null. */
+function rigSyntax(rig: string, keys: string[]): string | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function(...keys, `"use strict";\n${chainOnStrings(rig)}\n`);
+    return null;
+  } catch (err) {
+    const message = syntaxMessage(errorMessage(err), rig, keys);
+    return message.startsWith('line ') ? `my rig, ${message}` : `my rig: ${message}`;
+  }
+}
+
+/** The same, for whoever is editing one. Nothing is run. */
+export function rigProblem(rig: string): string | null {
+  return strudelRefusal() === null ? rigSyntax(rig, Object.keys(sceneContext())) : null;
+}
+
+/** How many of the sim's lights came from the rig in this run. */
+let _rigSims = 0;
+
+/**
+ * The rig has run and the scene is next.
+ *
+ * What a light does has to be on screen, in the scene. A rig that lit something
+ * would do it from a panel nobody has open.
+ */
+function rigDone(): void {
+  if (stagedChannels() > 0 || _allChanges.length > 0) {
+    throw new Error('my rig says what the lights are, and something in it lights one. That line goes in the scene.');
+  }
+  if (getControls().length > 0 || getPickers().length > 0) {
+    throw new Error('my rig has a slider or a colour picker in it. Those go in the scene, where the handle is.');
+  }
+  // A meter is drawn beside the line that asks for it, and that line is not in
+  // the editor.
+  clearVizRegistry();
+  clearPatternVizRegistry();
+  _rigSims = getSimFixtures().length;
+  rigPatched();
+}
+
+/**
+ * Compile and run a scene, swapping it in only if the whole thing succeeds.
+ *
+ * The order matters. Half-finished code is in the buffer most of the time,
+ * and an eval that fails must be a no-op on the wire:
+ *
+ *   1. Refuse outright unless the pattern engine is usable.
+ *   2. Compile. A syntax error returns before a single live byte is touched.
+ *   3. Run the user code with channel writes staged off to one side and the
+ *      output-changing calls (bridge config, tempo) held in a buffer.
+ *   4. Commit the defs and then flush the buffer on a clean return; discard
+ *      both on a throw.
+ *
+ * The rig keeps running the previous scene until a complete new one is ready to
+ * replace it. A failed eval reports the error and changes nothing about the
+ * output.
+ *
+ * `rig` is the lights that every scene has. See assembled().
+ */
+export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
+  const refusal = strudelRefusal();
+  if (refusal !== null) return { success: false, error: refusal };
+  _cueNotes = [];
+  _implied = [];
+  _impliedColour = [];
+  _soundNotes = new Set();
+
+  const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usb: null };
+
+  const rig = (opts.rig ?? '').trim() === '' ? null : opts.rig!;
+  const ctx = sceneContext();
+  // Called between the rig and the scene. See assembled().
+  if (rig !== null) ctx.$rigDone = rigDone;
   const keys = Object.keys(ctx);
   const values = Object.values(ctx);
-  const optional = optionalNames(code);
+  const optional = optionalNames(rig === null ? code : `${rig}\n${code}`);
+
+  if (rig !== null) {
+    const problem = rigSyntax(rig, keys);
+    if (problem !== null) return { success: false, error: problem };
+  }
 
   // Compile before touching any live state. Building the context above is only
   // reference-gathering, so a SyntaxError here returns with the running scene
@@ -2256,8 +2352,8 @@ export function evalCode(code: string): EvalResult {
     //
     // Compiled on its own first, so a stray } is an error rather than the end
     // of the inner function with the rest of the scene left outside it.
-    const body = `"use strict";\n${chainOnStrings(rewritten.code)}\n`;
-    new Function(...keys, body);
+    const { alone, body } = assembled(rewritten.code, rig);
+    new Function(...keys, alone);
     const outer = new Function(
       ...Object.keys(optional),
       `return function(${keys.join(', ')}) {${body}}`,
@@ -2304,7 +2400,9 @@ export function evalCode(code: string): EvalResult {
     clearPickers();
     _allChanges = [];
     clearFixtureActivity();
+    _rigSims = 0;
     fn(...values);
+    if (_rigSims > 0) keepSimFixtures((s, i) => i >= _rigSims || isRigLight(s.universe, s.startChannel));
     // Inside the try and before the commit, so raised dimmers belong to the
     // same transaction: a scene that throws after this rolls them back with
     // everything else rather than leaving a rig lit by a run that failed.
@@ -2316,7 +2414,7 @@ export function evalCode(code: string): EvalResult {
     applyAllChanges();
     result = { success: true };
   } catch (err) {
-    result = { success: false, error: locatedError(err, code, [...keys.filter((k) => k !== '$text'), ...Object.keys(optional)], knownMethodNames()) };
+    result = { success: false, error: locatedError(err, code, [...keys.filter((k) => !k.startsWith('$')), ...Object.keys(optional)], knownMethodNames(), rig) };
   } finally {
     // Release ownership before anything else in this block, on both paths. A
     // stranded _activeBuffer would buffer every later artnet()/setBPM(), from

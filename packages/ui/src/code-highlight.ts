@@ -120,7 +120,7 @@
 
 import { ViewPlugin, EditorView, Decoration, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
-import { findLights } from './declared-lights.js';
+import { lightsInReach } from './declared-lights.js';
 import { stripNonCode } from './source-scan.js';
 // The module on its own: the package index reads `window` at import time.
 import { PATTERN_VIZ_METHOD_NAMES } from '@gobo/core/pattern-viz';
@@ -308,7 +308,7 @@ export function classifyTokens(source: string): TokenSpan[] {
   const fixtureNames = new Set<string>();
   const declOffsets = new Set<number>();
   let m: RegExpExecArray | null;
-  for (const decl of findLights(code)) {
+  for (const decl of lightsInReach(code)) {
     fixtureNames.add(decl.name);
     declOffsets.add(decl.nameFrom);
   }

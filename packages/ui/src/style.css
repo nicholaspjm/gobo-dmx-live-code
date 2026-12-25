@@ -2245,6 +2245,41 @@ a.doc-link {
   font-style: italic;
   padding: 12px 4px;
 }
+/* My rig, above the fixture library. */
+.rig-box {
+  margin-bottom: 22px;
+}
+.rig-box .lib-heading {
+  margin-top: 4px;
+}
+.rig-code {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 3px;
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow-x: auto;
+  resize: vertical;
+}
+.rig-code:focus {
+  outline: 1px solid var(--accent);
+}
+.rig-state {
+  min-height: 1.4em;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.rig-state.error {
+  color: var(--error);
+}
 /* Small explanatory paragraph under each section heading so the
    tiers (public vs pinned vs session) read as distinct. */
 .lib-note {

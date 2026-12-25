@@ -110,17 +110,30 @@ export function findLights(doc: string): LightDecl[] {
   return out;
 }
 
+/** The lights in my rig, which every scene has. See rig.ts. */
+let _rigLights: LightDecl[] = [];
+
+export function setRigLights(rig: string): void {
+  // Nowhere in the document, so no offset in it is theirs.
+  _rigLights = findLights(rig).map((l) => ({ ...l, nameFrom: -1 }));
+}
+
+/** Every light a scene can use: my rig's, then its own, which win. */
+export function lightsInReach(doc: string): LightDecl[] {
+  return [..._rigLights, ...findLights(doc)];
+}
+
 /** Just the bound names, for callers that only need to know which identifiers
  *  in the document are lights. */
 export function lightNames(doc: string): Set<string> {
-  return new Set(findLights(doc).map((d) => d.name));
+  return new Set(lightsInReach(doc).map((d) => d.name));
 }
 
 /** Find the declaration that bound a name, or undefined. A name bound twice
  *  resolves to the last one, matching what the running scene would hold. */
 export function findLight(doc: string, name: string): LightDecl | undefined {
   let found: LightDecl | undefined;
-  for (const d of findLights(doc)) if (d.name === name) found = d;
+  for (const d of lightsInReach(doc)) if (d.name === name) found = d;
   return found;
 }
 

@@ -46,6 +46,9 @@ A change that breaks one of these seven invariants is wrong, however useful it l
 6. **Prefer a value read at query time over a reason to re-evaluate.** `slider()`,
    `midi()` and `pick()` are the model: the rig follows the hand without the
    document being run again.
+   The rig is the exception to "the document": it is on the fixtures tab, it runs
+   before every scene, and it may say what the lights are but never light one.
+   That keeps invariant 3 true.
 7. **Warnings stay rare.** A guard that fires on the common case gets ignored, so
    no feature may make the overwrite note, or any other warning, routine.
 

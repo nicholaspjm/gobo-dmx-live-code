@@ -21,7 +21,7 @@ import { findHelp, type HelpEntry } from './help-data.js';
 import {
   describeLight,
   findLight,
-  findLights,
+  lightsInReach,
   formatChannelMap,
   type LightInfo,
 } from './declared-lights.js';
@@ -176,7 +176,7 @@ export const goboHoverHelp = hoverTooltip(
     const doc = view.state.doc.toString();
     const decl = findLight(doc, hit.word);
     if (decl) {
-      const info = describeLight(decl, findLights(doc));
+      const info = describeLight(decl, lightsInReach(doc));
       return {
         pos: hit.from,
         end: hit.to,

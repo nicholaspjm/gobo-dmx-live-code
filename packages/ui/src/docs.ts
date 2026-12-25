@@ -255,6 +255,36 @@ export const DOCS: DocSection[] = [
     ],
   },
 
+  {
+    category: 'fixtures',
+    title: 'my rig',
+    blurb:
+      'The lights you own, patched once instead of at the top of every scene. The box at the top of the fixtures page takes the same lines a scene does, and every scene can then use those lights by name. Strudel has the same idea for sounds, and calls it prebake. It is kept in this browser and used from the next run.',
+    entries: [
+      { name: 'open the fixtures page', signature: 'to write it, or copy the lights from this scene into it', description: '', panelLink: 'library' },
+      {
+        name: 'what goes in it',
+        signature: 'patches, groups, defineFixture(), register(), functions, the output and a tempo',
+        description:
+          'Everything that says what the lights are. What they do goes in the scene, where it can be seen, so a line that lights something is refused, and so are sliders and colour pickers. An error in it says "my rig" and the line.',
+        example:
+          "const parL = fixture(1, 'dim-rgbw')\nconst parR = fixture(6, 'dim-rgbw')\nconst pars = group(parL, parR)",
+      },
+      {
+        name: 'a scene with its own lights',
+        signature: 'the scene wins',
+        description:
+          'A scene that patches a light of its own gets the address, and the name, even when the rig has one there. The bundled scenes do this, so they run the same on every rig.',
+      },
+      {
+        name: 'sharing',
+        signature: 'the link carries the lights it needs',
+        description:
+          'Somebody else has another rig, so a share link has the lights the scene uses written at the top of it. The output is left out. A scene saved to a file is only what is in the editor.',
+      },
+    ],
+  },
+
   // ─── fixtures: orientation ──────────────────────────────────────────────
   // Where a definition comes from, placed before what a fixture can do. The
   // catalogue at the foot of the tab is the reference list; this section

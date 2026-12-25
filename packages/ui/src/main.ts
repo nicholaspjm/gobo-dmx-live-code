@@ -88,6 +88,8 @@ import {
 
 import { createEditor } from './editor.js';
 import { paragraphAt, type Hunk } from './splice.js';
+import { getRig, readRig, RIG_KEY, withRig } from './rig.js';
+import { mountRigBox } from './rig-box.js';
 import { ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
 import { keepsNothing, RunSession } from './run-session.js';
 import { fileKey, isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
@@ -270,12 +272,13 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   // of and leaves that source untouched. See mini-locations.ts.
   const tagged = tagLocations(toRun);
 
-  let result = evalCode(tagged.code);
+  const rig = getRig();
+  let result = evalCode(tagged.code, { rig });
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
   // untouched source, and only when tagging rewrote something.
   if (!result.success && tagged.tagged > 0) {
-    const plain = evalCode(toRun);
+    const plain = evalCode(toRun, { rig });
     if (plain.success) {
       console.warn(
         '[gobo] the inline decorations were dropped for this scene: tagging its mini() and '
@@ -944,6 +947,10 @@ window.addEventListener('pagehide', () => {
 // Fires only in the other tabs of this browser, never in the one that wrote.
 window.addEventListener('storage', (e) => {
   if (e.key === RECENT_KEY) showRecent();
+  if (e.key === RIG_KEY) {
+    readRig();
+    rigBox.refresh();
+  }
   if (e.key !== BUFFER_KEY || e.newValue === null || !saver.otherTabSaved(e.newValue)) return;
   if (_statusKind === 'error') return;
   setStatus('', 'another tab has saved a different scene · a refresh here would load that one');
@@ -1410,7 +1417,7 @@ function rememberSceneInAddressBar(code: string): void {
   // Sequenced: the encode is async, and two fast runs must not land out of
   // order and leave the older scene in the bar.
   const id = ++_hashWriteId;
-  void encodeShareLink(code)
+  void encodeShareLink(withRig(code, getRig()).code)
     .then((url) => {
       if (id !== _hashWriteId) return;
       const hash = new URL(url).hash;
@@ -1635,7 +1642,10 @@ function rebuildSimPanel(): void {
   // Labelled with the names the scene gave its lights where they can be
   // matched by address, so the sim reads like the code. See declared-lights.ts.
   // From the running source, because the editor may hold another scene.
-  const names = lightNamesByAddress(session.source ?? editorView.state.doc.toString());
+  const names = new Map([
+    ...lightNamesByAddress(getRig()),
+    ...lightNamesByAddress(session.source ?? editorView.state.doc.toString()),
+  ]);
 
   for (const fix of fixtures) {
     const unit = document.createElement('div');
@@ -2155,7 +2165,7 @@ function insertPatch(code: string, summary: string): void {
 function tryExample(example: string): void {
   const doc = editorView.state.doc;
   const text = doc.toString();
-  const plan = planTry(example, text, (id) => findFixtureDef(id)?.channelCount);
+  const plan = planTry(example, `${getRig()}\n${text}`, (id) => findFixtureDef(id)?.channelCount);
   if (!plan.ok) {
     setStatus('error', plan.error);
     return;
@@ -2457,7 +2467,7 @@ const shareCodeEl = document.getElementById('share-code') as HTMLButtonElement;
  * second click inside a modal spends that gesture on opening the modal.
  */
 async function handleShare(): Promise<void> {
-  const code = editorView.state.doc.toString();
+  const { code, added, clash } = withRig(editorView.state.doc.toString(), getRig());
   let url: string;
   try {
     url = await encodeShareLink(code);
@@ -2470,6 +2480,11 @@ async function handleShare(): Promise<void> {
   shareNoteEl.textContent = url.length > LONG_LINK_CHARS
     ? `${url.length} characters. Some chat apps cut links this long. Send the code instead for a long scene.`
     : `${url.length} characters. The whole scene is in the link, so it cannot expire.`;
+  if (added > 0) shareNoteEl.textContent += ' The lights it uses from my rig are written at the top of it.';
+  if (clash !== undefined) {
+    shareNoteEl.textContent += ` It uses lights from my rig and has its own ${clash}, so those lights could not be written in. `
+      + `Rename ${clash} in the scene first, or it will not run for anyone else.`;
+  }
 
   const copied = await copyText(url);
   // The link is on screen and selected either way, so a browser that refuses
@@ -2506,7 +2521,7 @@ shareCopyEl.addEventListener('click', () => {
  */
 shareCodeEl.addEventListener('click', () => {
   void (async (): Promise<void> => {
-    const code = editorView.state.doc.toString();
+    const { code } = withRig(editorView.state.doc.toString(), getRig());
     if (await copyText(code)) {
       flashCopied(shareCodeEl, 'copy the code instead');
       setStatus('ok', `copied ${code.length} characters · paste it somewhere you keep files`);
@@ -2608,7 +2623,9 @@ async function handleArrival(loading: boolean): Promise<void> {
   }
 
   const buffer = editorView.state.doc.toString();
-  const place = placeScene({ incoming: shared.code, buffer, own, loading });
+  // The address has the rig's lines in it as well, for whoever it is sent to.
+  const incoming = shared.code === withRig(buffer, getRig()).code ? buffer : shared.code;
+  const place = placeScene({ incoming, buffer, own, loading });
   // Already here, or this tab's own last run with newer edits on top. Marked
   // as this tab's from now on, so the next refresh does not ask about it.
   if (place !== 'open') {
@@ -2770,9 +2787,10 @@ docsBodyEl.addEventListener('gobo:try-example', (ev) => {
 
 const libraryPanel = mountLibraryPanel({
   bodyEl: libraryBodyEl,
-  getDoc: () => editorView.state.doc.toString(),
+  getDoc: () => `${getRig()}\n${editorView.state.doc.toString()}`,
   onPatch: insertPatch,
 });
+const rigBox = mountRigBox({ bodyEl: libraryBodyEl, getScene: () => editorView.state.doc.toString() });
 
 // Recording starts before anything else runs, so a failure during start-up is
 // already in the log by the time anyone opens it.

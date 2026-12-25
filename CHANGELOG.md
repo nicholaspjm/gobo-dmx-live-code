@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **Follow a MIDI clock.** The lights take their tempo and beat from a DJ mixer,
   Ableton, a drum machine or a Strudel tab. Turn it on under inputs in the
   outputs panel. If the clock stops, gobo carries on at the last tempo.
+- **My rig.** Patch your lights once, on the fixtures tab, and every scene can
+  use them by name. A button copies them out of the scene in the editor. A scene
+  with lights of its own still gets the addresses it asks for, and a share link
+  carries the lights it uses.
 - **Recent scenes.** The last forty scenes you ran or replaced are listed on the
   docs panel's examples tab, and one click opens one. Opening another scene no
   longer asks about the one it replaces, because it is in the list.

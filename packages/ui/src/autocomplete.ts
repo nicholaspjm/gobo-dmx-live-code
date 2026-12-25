@@ -33,7 +33,7 @@ import { Prec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { HELP_ENTRIES, type HelpEntry } from './help-data.js';
 import { findFunctions, functionSignature } from './declared-functions.js';
-import { describeLight, findLight, findLights } from './declared-lights.js';
+import { describeLight, findLight, lightsInReach } from './declared-lights.js';
 // The fixtures module on its own, as declared-lights.ts does: the package index
 // also carries the bridge client, which reads `window` at import time.
 import { findFixtureDef, listFixtures } from '@gobo/core/fixtures';
@@ -205,7 +205,7 @@ function verbsOn(doc: string, receiver: string): ReadonlyMap<string, string> {
   const decl = findLight(doc, dot === -1 ? receiver : receiver.slice(0, dot));
   if (decl === undefined) return NO_VERBS;
 
-  const { commands } = describeLight(decl, findLights(doc));
+  const { commands } = describeLight(decl, lightsInReach(doc));
   // A fixture whose id is not loaded, or is not written as a literal, lists no
   // commands at all. It is still a light, so the whole fixture pool goes above
   // the pattern methods: which channels it has is unknown, but it has some.
@@ -388,7 +388,7 @@ export function goboCompletions(context: CompletionContext): CompletionResult | 
   const doc = context.state.doc.toString();
   // Keyed by name so a name bound twice offers one entry, the later binding,
   // which is the one the running scene holds.
-  const byName = new Map(findLights(doc).map((d) => [d.name, d]));
+  const byName = new Map(lightsInReach(doc).map((d) => [d.name, d]));
   const lightOptions: Completion[] = [...byName.values()].map((decl) => {
     const info = describeLight(decl, [...byName.values()]);
     return {

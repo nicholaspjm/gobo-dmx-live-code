@@ -76,7 +76,7 @@ const FALLBACK_SCENE_NAME = 'untitled';
 export const DEFAULT_SCENE_NAME = 'gobo-scene';
 
 /** Everything ahead of the first line of code: blank lines and comments. */
-const LEADING_COMMENTS = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
+export const LEADING_COMMENTS = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
 
 /**
  * The title a scene gives itself, or '' when it has none.

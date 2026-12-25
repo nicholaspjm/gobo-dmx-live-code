@@ -971,6 +971,9 @@ interface PatchClaim {
   label: string;
   /** Let go by hush(), so another light may take the address. */
   released?: boolean;
+  /** Patched by the rig. A scene that patches the address itself gets it: a
+   *  bundled example has its own lights, and so does a scene from a friend. */
+  rig?: boolean;
 }
 let _patched: PatchClaim[] = [];
 
@@ -991,7 +994,7 @@ export function claimChannels(universe: number, start: number, count: number, la
   for (const held of _patched) {
     if (held.universe !== universe) continue;
     if (start > held.end || end < held.start) continue;
-    if (held.released) continue;
+    if (held.released || held.rig) continue;
     const from = Math.max(start, held.start);
     const to = Math.min(end, held.end);
     const span = from === to ? `channel ${from}` : `channels ${from} to ${to}`;
@@ -1001,8 +1004,27 @@ export function claimChannels(universe: number, start: number, count: number, la
       + `Move this one to ${held.end + 1} or later, or patch it on another universe.`,
     );
   }
-  _patched = _patched.filter((p) => !p.released || p.universe !== universe || start > p.end || end < p.start);
+  _patched = _patched.filter((p) => {
+    if (!(p.released || p.rig) || p.universe !== universe || start > p.end || end < p.start) return true;
+    for (let channel = p.start; channel <= p.end; channel++) _masterTargets.delete(key(universe, channel));
+    return false;
+  });
   _patched.push({ universe, start, end, label });
+}
+
+/** Everything patched so far belongs to the rig, and what follows to the scene. */
+export function rigPatched(): void {
+  for (const p of _patched) p.rig = true;
+}
+
+/** Whether the rig's light at this address is still there. */
+export function isRigLight(universe: number, channel: number): boolean {
+  return _patched.some((p) => p.rig && p.universe === universe && channel >= p.start && channel <= p.end);
+}
+
+/** How many channels the run in progress has written. */
+export function stagedChannels(): number {
+  return _staging?.size ?? 0;
 }
 
 /**

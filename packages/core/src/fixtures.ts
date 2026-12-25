@@ -681,6 +681,13 @@ export function getSimFixtures(): readonly SimFixture[] {
   return _simFixtures;
 }
 
+/** Leave out the ones that do not pass. */
+export function keepSimFixtures(passes: (fix: SimFixture, index: number) => boolean): void {
+  const kept = _simFixtures.filter(passes);
+  _simFixtures.length = 0;
+  _simFixtures.push(...kept);
+}
+
 /** Called from eval.ts at the start of every evalCode(). */
 export function clearSimFixtures(): void {
   _simFixtures.length = 0;

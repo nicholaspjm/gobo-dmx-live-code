@@ -55,7 +55,8 @@ function lineStart(lines: string[], line: number): number {
  * name is the last one and the mistake is somewhere above.
  */
 export function locateSyntaxError(message: string, code: string): string {
-  if (/^line \d+:/.test(message)) return message;
+  // "my rig" is another text, and its line is not one of these.
+  if (/^(?:line \d+:|my rig\b)/.test(message)) return message;
   if (/Unexpected end of input/.test(message)) {
     return `${message}: a bracket, brace or quote is opened and never closed.`;
   }
