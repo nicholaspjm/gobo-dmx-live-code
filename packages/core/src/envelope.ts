@@ -178,8 +178,11 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
       : merged.release;
     const r = Math.min(cyclesOf(release, bpm), MAX_TAIL_CYCLES);
     const patterned = !!(merged.attack?.pattern || merged.decay?.pattern || merged.release?.pattern);
-    const from = Fraction(t - r);
-    const to = Fraction(t + 1e-6);
+    // Rounded outwards to binary fractions, which Strudel makes exact at once;
+    // an arbitrary decimal takes it many times longer. A step that only the
+    // rounding lets in is dropped by shapedLevel().
+    const from = Fraction(Math.floor((t - r) * 65536) / 65536);
+    const to = Fraction(Math.ceil((t + 1e-6) * 1048576) / 1048576);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wide: any[] = src.query(state.setSpan(new TimeSpan(from, to)));
     // A continuous signal has no steps to shape, and a query as wide as the

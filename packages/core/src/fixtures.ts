@@ -3592,8 +3592,14 @@ function eachFunction<R>(arg: EachArg<R>, spread: number | undefined): (phase: n
  * every query, which costs about half a millisecond per light per frame; its
  * ._early() takes a plain number and costs next to nothing, so a spread over a
  * few hundred pixels stays inside a frame.
+ *
+ * Rounded to a binary fraction for the same reason tick() rounds its time:
+ * Strudel turns the number into an exact fraction, and a third or a twelfth is
+ * so slow to turn that a faded chase over a dozen lights held up the page for a
+ * quarter of a second at every run.
  */
-function shiftEarly<R>(pattern: unknown, t: number): R {
+function shiftEarly<R>(pattern: unknown, amount: number): R {
+  const t = Math.round(amount * 65536) / 65536;
   const p = pattern as { _early?: (t: number) => R; early: (t: number) => R };
   return typeof p._early === 'function' ? p._early.call(pattern, t) : p.early.call(pattern, t);
 }
