@@ -383,7 +383,7 @@ export const BUILT_IN_FIXTURES: Record<string, FixtureDef> = {
  * against `generic-rgbw` etc. keep working. New code writes
  * `fixture(1, 'rgbw')`.
  */
-const FIXTURE_ALIASES: Record<string, string> = {
+export const FIXTURE_ALIASES: Readonly<Record<string, string>> = {
   'generic-dimmer':   'dim',
   'generic-rgb':      'rgb',
   'generic-rgbw':     'rgbw',
@@ -999,7 +999,7 @@ function resolveSlots(
 
   if (typeof value === 'string') {
     const hit = map.get(slotKey(value));
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) return hit / 255;
     // Not one name: a pattern of them, '<red open>', read as mini-notation
     // like any other quoted string.
     const pattern = /[\s<>[\]*!?@,~]/.test(value) ? stringPattern(value, what) : null;
@@ -1017,18 +1017,18 @@ function resolveSlots(
   const source = (value as { _goboSource?: unknown })._goboSource;
   if (typeof source === 'string') {
     const whole = map.get(slotKey(source));
-    if (whole !== undefined) return whole;
+    if (whole !== undefined) return whole / 255;
   }
 
   // A pattern that may carry slot names. Unknown names would otherwise reach
   // the buffer as a non-number and read as 0, which is a dark light and no
   // error, so they are reported the first time one appears.
   //
-  // The mapped value is divided by 255 because the two value domains differ:
-  // a bare number written to a channel is rescaled from 0-255 by the tick,
-  // but a value arriving from a pattern is taken as an already-normalised
-  // 0-1 level. Passing the raw slot number through would put every slot above
-  // 1, which clamps, so every named colour would come out as full.
+  // The mapped value is divided by 255 because a value arriving from a pattern
+  // is taken as an already-normalised 0-1 level. Passing the raw slot number
+  // through would put every slot above 1, which clamps, so every named colour
+  // would come out as full. The single names above divide as well: as a bare
+  // number, a slot at DMX 1 would read as full.
   const reported = new Set<string>();
   return {
     queryArc(begin: number, end: number) {
@@ -3827,12 +3827,12 @@ export function group(...members: GroupMember[]): GroupInstance {
       // counted together.
       let applied = 0;
       const paint = (role: string, value: PatternOrValue): void => {
-        for (const cell of cells) {
+        cells.forEach((cell, i) => {
           if (cell.roles.has(role)) {
-            cell.set(role, value);
+            cell.set(role, placeAcross(value, i, cells.length));
             applied++;
           }
-        }
+        });
       };
       paint('red', r);
       paint('green', g);
