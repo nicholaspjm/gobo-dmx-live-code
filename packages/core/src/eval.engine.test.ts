@@ -134,3 +134,22 @@ describe('a pattern that throws while it plays', () => {
     expect(core.getQueryFailures().map((f) => f.channel)).toEqual([1, 2, 3]);
   });
 });
+
+describe('a step that is not a level', () => {
+  const failure = (pattern: string): string => {
+    run(`${RIG}w.dim(${pattern})`);
+    at(0.1);
+    at(0.6);
+    return core.getQueryFailures()[0]?.message ?? '';
+  };
+
+  it('is reported when it is a colour, a list or a word', () => {
+    expect(failure("'0 1'.palette([red, blue])")).toContain('.color()');
+    expect(failure("'1:0.5'")).toContain('1:0.5 in a pattern is a list');
+    expect(failure("'1 x'.fadeOut(1)")).toContain('"x" in a pattern is not a level');
+  });
+
+  it('says nothing about a level that carries other fields', () => {
+    expect(failure("'1 0'.room(0.5).gain(0.5)")).toBe('');
+  });
+});
