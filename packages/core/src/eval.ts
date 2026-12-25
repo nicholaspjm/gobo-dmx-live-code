@@ -594,7 +594,7 @@ export async function initStrudel(): Promise<void> {
       // Per-step fades, and Strudel's envelope names reading as light. See
       // envelope.ts.
       if (proto) installFades({ Pattern: core.Pattern, Hap: core.Hap, TimeSpan: core.TimeSpan, Fraction: core.Fraction }, proto);
-      if (proto) installSoundNotes(proto);
+      if (proto) installSoundNotes(proto, Object.keys((exportOf('controls') as object | undefined) ?? {}));
       if (proto) installLog(core.Pattern, proto);
       if (proto) installPalette(proto);
       _patternKit = { Pattern: core.Pattern, Hap: core.Hap };
@@ -1126,7 +1126,8 @@ let _cueNotes: string[] = [];
 /**
  * Strudel's controls that shape sound and have nothing to act on in a light.
  * Pasted onto a pattern they are accepted and change nothing, so a run that
- * uses one says so in its status line.
+ * uses one says so in its status line. These are the common ones; Strudel's own
+ * list of several hundred is added to them when it loads.
  */
 const SOUND_CONTROLS = [
   's', 'sound', 'n', 'note', 'bank', 'lpf', 'cutoff', 'lpq', 'resonance', 'hpf', 'hcutoff', 'hpq',
@@ -1134,6 +1135,15 @@ const SOUND_CONTROLS = [
   'dry', 'crush', 'coarse', 'shape', 'distort', 'orbit', 'phaser', 'tremolo', 'vib', 'fm', 'squiz',
   'postgain', 'detune',
 ] as const;
+
+/** The controls among Strudel's that a light does answer to, short names included. */
+const LIGHT_CONTROLS = new Set([
+  'gain', 'velocity', 'vel', 'pan', 'clip', 'legato', 'color', 'colour', 'adsr',
+  'attack', 'att', 'decay', 'dec', 'sustain', 'sus', 'release', 'rel',
+]);
+
+/** Every sound method there is, filled in from Strudel's own list once it loads. */
+const _soundNames = new Set<string>();
 
 /** Names in a sentence: "a", "a and b", "a, b and c". */
 function listOf(names: readonly string[]): string {
@@ -1143,10 +1153,11 @@ function listOf(names: readonly string[]): string {
 /** The sound controls this run called, for its status line. */
 let _soundNotes = new Set<string>();
 
-function installSoundNotes(proto: Record<string, unknown>): void {
-  for (const name of SOUND_CONTROLS) {
+function installSoundNotes(proto: Record<string, unknown>, controls: Iterable<string>): void {
+  for (const name of new Set([...SOUND_CONTROLS, ...controls])) {
     const own = proto[name];
-    if (typeof own !== 'function') continue;
+    if (typeof own !== 'function' || LIGHT_CONTROLS.has(name)) continue;
+    _soundNames.add(name);
     proto[name] = function (this: unknown, ...args: unknown[]) {
       _soundNotes.add(name);
       return (own as (...a: unknown[]) => unknown).apply(this, args);
@@ -1507,6 +1518,7 @@ const METHOD_HINTS: Record<string, string> = {
     + '.mono(v) is white on one: all three emitters at the same level.',
   scale: "a light has no notes to put in a key. .palette([amber, orange, red]) is the lighting form: the numbers in a pattern pick colours from it, as in '0 1 2'.palette(warm).",
   fade: 'there is no .fade(): .fadeIn(beats) brings each step up, .fadeOut(beats) lets it glow after it ends, and a slow swell is a pattern, as in .dim(sine.slow(4)).',
+  reverse: "a pattern runs backwards with .rev(), as in '1 0 0'.rev().",
   play: 'a scene has no .play(). Ctrl+Enter runs it and Ctrl+. stops it.',
   // Strudel names that describe music. The lighting word is offered instead
   // of an alias, so the code a scene keeps says what it does to light.
@@ -1530,6 +1542,28 @@ const MUSIC_NAMES: Record<string, string> = {
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
 };
 
+/** What a scene names for itself, for messages about a name. */
+export interface SceneNames {
+  /** Everything it declares, looks included. */
+  declared: Iterable<string>;
+  /** The names it gave to lights. */
+  lights: Iterable<string>;
+}
+
+function sceneNames(code: string, looks: readonly string[]): SceneNames {
+  const declared = [...code.matchAll(/(?<![\p{ID_Continue}$.])(?:const|let|var|function)\s+([\p{ID_Continue}$]+)/gu)].map((m) => m[1]);
+  const lights = [...code.matchAll(
+    /(?<![\p{ID_Continue}$.])(?:const|let|var)\s+([\p{ID_Continue}$]+)\s*=\s*(?:fixture|rgbStrip|rgbwStrip|monoStrip|group|screen)\s*\(/gu,
+  )].map((m) => m[1]);
+  return { declared: [...declared, ...looks], lights };
+}
+
+/** Whether a pattern answers to a method. */
+function patternHas(name: string): boolean {
+  const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
+  return typeof pure === 'function' && typeof pure(0)[name] === 'function';
+}
+
 /**
  * Turn "x.y is not a function" into something that says what to write.
  *
@@ -1548,14 +1582,17 @@ export function methodHint(
   globals: Iterable<string>,
   methods: Iterable<string> = [],
   looks: Iterable<string> = [],
+  scene: SceneNames = { declared: [], lights: [] },
 ): string {
+  // The call gobo puts around a name that holds text is not the scene's.
+  message = message.replace(/\$text\(\.\.\.\)/g, 'mini(...)');
   // A name that is nothing at all, which under pressure is nearly always a
   // typo: `sinee()` rather than `sine()`.
-  const undefinedName = /^(\w+) is not defined$/.exec(message);
+  const undefinedName = /^([\p{ID_Continue}$]+) is not defined$/u.exec(message);
   if (undefinedName) {
     const music = MUSIC_NAMES[undefinedName[1]];
     if (music) return `${message}. ${music}`;
-    const near = nearestName(undefinedName[1], globals);
+    const near = nearestName(undefinedName[1], [...scene.declared, ...globals]);
     return near ? `${message}. Did you mean ${near}?` : message;
   }
 
@@ -1564,9 +1601,7 @@ export function methodHint(
   const chainedOff = /^Cannot read properties of undefined \(reading '([\w$]+)'\)$/.exec(message);
   if (chainedOff) {
     const name = chainedOff[1];
-    const pure = _strudelCtx.pure as ((v: unknown) => Record<string, unknown>) | undefined;
-    const isPatternMethod = typeof pure === 'function' && typeof pure(0)[name] === 'function';
-    if (!isPatternMethod) {
+    if (!patternHas(name)) {
       return `${message}. What comes before .${name} is nothing: check that name is spelt the way it was declared, and that this light has it.`;
     }
     return (
@@ -1577,7 +1612,7 @@ export function methodHint(
 
   // A name used above the line that makes it. With looks this is nearly
   // always cue(verse) written before the verse: { … } block it picks.
-  const early = /^Cannot access '([\w$]+)' before initialization$/.exec(message);
+  const early = /^Cannot access '([\p{ID_Continue}$]+)' before initialization$/u.exec(message);
   if (early) {
     const name = early[1];
     const where = new Set(looks).has(name) ? `the ${name}: { … } block` : `const ${name} = …`;
@@ -1585,8 +1620,9 @@ export function methodHint(
   }
 
   // A quoted pattern reaches the engine as m('…', offset) or mini('…'), and
-  // the engine's message quotes that rewrite. The scene said '…'.method().
-  const onPattern = /^(?:m|mini)\(\.\.\.\)\.(\w+) is not a function$/.exec(message);
+  // the engine's message quotes that rewrite. The scene said '…'.method(),
+  // and a method no pattern has is not rewritten at all.
+  const onPattern = /^(?:(?:m|mini)\(\.\.\.\)|"[^"]*")\.([\p{ID_Continue}$]+) is not a function$/u.exec(message);
   if (onPattern) {
     const name = onPattern[1];
     const head = `a pattern has no .${name}()`;
@@ -1595,7 +1631,7 @@ export function methodHint(
     const near = nearestName(name, patternMethodNames());
     return near ? `${head}. Did you mean .${near}()?` : head;
   }
-  const m = /^(.+)\.(\w+) is not a function$/.exec(message);
+  const m = /^(.+)\.([\p{ID_Continue}$]+) is not a function$/u.exec(message);
   if (!m) return message;
   const [, receiver, method] = m;
 
@@ -1611,6 +1647,18 @@ export function methodHint(
 
   const specific = METHOD_HINTS[method];
   if (specific) return `${message}. ${specific}`;
+
+  // A pattern's method on something that is not one. The pictures are left to
+  // the answer below: flash and glow are values as well as methods.
+  if (patternHas(method) && !PATTERN_VIZ_METHOD_NAMES.includes(method)) {
+    const base = /^[\p{ID_Continue}$]+/u.exec(receiver)?.[0] ?? '';
+    if (!new Set(scene.lights).has(base)) {
+      return `${message}. ${receiver} is not a pattern here. If it holds text, write mini(${receiver}).${method}(…).`;
+    }
+    return lightMethodNames().has(method)
+      ? `${message}. This light has no ${method} channel.`
+      : `${message}. .${method}() changes a pattern, so it goes inside a setter, on the pattern: wash.dim('1 0'.${method}(…)).`;
+  }
 
   // Anything else the sandbox binds. A pattern, a colour or a helper used as
   // if it were a method: it is a value, and it goes inside a setter.
@@ -1693,14 +1741,12 @@ function editDistance(a: string, b: string, cap: number): number {
  * of the error, so a defineFixture() from this run is already in it.
  */
 function knownMethodNames(): Set<string> {
-  const names = new Set<string>();
-  const add = (command: string): void => {
-    const name = /(\w+)(?:\(|$)/.exec(command)?.[1];
-    if (name) names.add(name);
-  };
+  // The lights' own first: of two names equally close to a typo the first is
+  // offered, and w.din(1) is a misspelt dim.
+  const names = lightMethodNames();
   if (_patternProto) {
     for (const key of Object.getOwnPropertyNames(_patternProto)) {
-      if (key.startsWith('_') || key === 'constructor') continue;
+      if (key.startsWith('_') || key === 'constructor' || _soundNames.has(key)) continue;
       try {
         if (typeof _patternProto[key] === 'function') names.add(key);
       } catch {
@@ -1708,6 +1754,16 @@ function knownMethodNames(): Set<string> {
       }
     }
   }
+  return names;
+}
+
+/** Every method some light answers to. */
+function lightMethodNames(): Set<string> {
+  const names = new Set<string>();
+  const add = (command: string): void => {
+    const name = /(\w+)(?:\(|$)/.exec(command)?.[1];
+    if (name) names.add(name);
+  };
   for (const id of listFixtures()) {
     const def = findFixtureDef(id);
     if (def) fixtureCommands(def).forEach(add);
@@ -1723,7 +1779,7 @@ function patternMethodNames(): string[] {
   if (typeof pure !== 'function') return [];
   const names = new Set<string>();
   for (let o: object | null = Object.getPrototypeOf(pure(0)); o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
-    for (const n of Object.getOwnPropertyNames(o)) if (/^[a-z]\w*$/i.test(n)) names.add(n);
+    for (const n of Object.getOwnPropertyNames(o)) if (/^[a-z]\w*$/i.test(n) && !_soundNames.has(n)) names.add(n);
   }
   return [...names];
 }
@@ -1837,11 +1893,11 @@ export function locatedError(
   } catch {
     // Without the looks the hint is less specific; the error still goes out.
   }
-  let message = methodHint(errorMessage(err), globals, methods, looks);
+  let message = methodHint(errorMessage(err), globals, methods, looks, sceneNames(code, looks));
   // Strudel's one-line label, verse: wash.dim(1), runs that line and names
   // nothing; a look is a block.
-  const missing = /^(\w+) is not defined/.exec(message);
-  if (missing && new RegExp(`^\\s*${missing[1]}\\s*:(?!\\s*\\{)`, 'm').test(code)) {
+  const missing = /^([\p{ID_Continue}]+) is not defined/u.exec(message);
+  if (missing && new RegExp(`^\\s*${missing[1]}\\s*:(?!\\s*\\{)`, 'mu').test(code)) {
     message = `${missing[1]} is not defined. ${missing[1]}: on one line runs that line and names nothing; `
       + `a look is a block, ${missing[1]}: { … }, which cue(${missing[1]}, …) can pick.`;
   }
@@ -2133,7 +2189,8 @@ export function evalCode(code: string): EvalResult {
       const soundNote = _soundNotes.size === 0
         ? null
         : `${[..._soundNotes].map((n) => `.${n}()`).join(', ')} ${_soundNotes.size === 1 ? 'shapes' : 'shape'} sound in Strudel and `
-          + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`;
+          + `${_soundNotes.size === 1 ? 'changes' : 'change'} nothing on a light.`
+          + ([..._soundNotes].some((n) => /^fade/.test(n)) ? ' A light fades with .fadeIn(beats) and .fadeOut(beats).' : '');
       const warning = [outputWarning, impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
         .filter((w) => w !== null).join(' ') || null;
       if (warning !== null) {

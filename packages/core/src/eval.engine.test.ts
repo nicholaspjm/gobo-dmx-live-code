@@ -374,3 +374,38 @@ describe('a faded pattern', () => {
     expect(at(0.5)).toBe(102);
   });
 });
+
+describe('a name that is nearly right', () => {
+  it('is matched with what a light answers to before what a pattern does', () => {
+    expect(errorOf(`${RIG}w.dmi(1)`)).toContain('Did you mean w.dim(…)?');
+    expect(errorOf(`${RIG}w.din(1)`)).toContain('Did you mean w.dim(…)?');
+    expect(errorOf("const p = fixture(1, 'rgb')\np.rd(1)")).toContain('Did you mean p.red(…)?');
+  });
+
+  it('is never matched with a method for sound', () => {
+    expect(errorOf(`${RIG}w.dim(sine.clp(0.5))`)).toContain('Did you mean sine.clip(…)?');
+    expect(errorOf(`${RIG}w.dim(sine.shift(1))`)).not.toContain('fshift');
+  });
+
+  it('is matched with the names the scene declares', () => {
+    expect(errorOf('const wash = fixture(1, \'rgb\')\nwahs.red(1)')).toContain('Did you mean wash?');
+  });
+
+  it('sends a pattern method back to a pattern', () => {
+    expect(errorOf(`${RIG}w.fast(2)`)).toContain("wash.dim('1 0'.fast(…))");
+    expect(errorOf(`${RIG}const f = (p) => p.fast(2)\nw.dim(f('1 0'))`)).toContain('write mini(p).fast(…)');
+  });
+});
+
+describe('a method for sound', () => {
+  it('is said to do nothing, whichever of the several hundred it is', () => {
+    expect(run(`${RIG}w.dim('1 0'.drive(1))`).warning).toContain('.drive() shapes sound in Strudel');
+    expect(run(`${RIG}w.dim('1 0'.fadeOutTime(2))`).warning).toContain('.fadeOut(beats)');
+  });
+
+  it('is not said of what a light uses', () => {
+    for (const used of ['gain(0.5)', 'velocity(0.5)', 'clip(0.5)', 'attack(0.1)', 'echo(3, 0.125, 0.5)', 'hurry(2)', 'stut(3, 0.5, 0.125)']) {
+      expect(run(`${RIG}w.dim('1 0'.${used})`).warning, used).toBeUndefined();
+    }
+  });
+});
