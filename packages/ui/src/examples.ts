@@ -15,9 +15,19 @@
  * reference is one click away, and the full tour is its own entry.
  */
 
-// The showcase lives as a file of its own in demos/, where it is read and
-// edited as a scene; the app bundles the same text.
+// These live as files of their own in demos/, where they are read and edited as
+// scenes; the app bundles the same text.
 import showcaseCode from '../../../demos/showcase.js?raw';
+import rhythmCode from '../../../demos/rhythm.js?raw';
+import fadesCode from '../../../demos/fades.js?raw';
+import coloursCode from '../../../demos/colours.js?raw';
+import chaseCode from '../../../demos/chase.js?raw';
+import stripCode from '../../../demos/strip.js?raw';
+import gridCode from '../../../demos/grid.js?raw';
+import headsCode from '../../../demos/heads.js?raw';
+import looksCode from '../../../demos/looks.js?raw';
+import pageCode from '../../../demos/page.js?raw';
+import lightShowCode from '../../../demos/light-show.js?raw';
 
 export interface Example {
   /** Stable id, safe to persist in a menu or a URL. Never reuse an id for
@@ -49,6 +59,61 @@ const wash = fixture(1, 'rgb')
 wash.color(sine.slow(2), 0, cosine.slow(2))
 `,
   },
+  // One idea each. Every commented line swaps in for the live line above it.
+  {
+    id: 'rhythm',
+    label: 'a rhythm in quotes',
+    blurb: 'One light and one string: steps, rests, brackets and euclid.',
+    code: rhythmCode,
+  },
+  {
+    id: 'colours',
+    label: 'colours in time',
+    blurb: 'Colour names in a pattern, and a palette stepped by number.',
+    code: coloursCode,
+  },
+  {
+    id: 'fades',
+    label: 'fades and tails',
+    blurb: 'What each step does after it lands, in beats.',
+    code: fadesCode,
+  },
+  {
+    id: 'chase',
+    label: 'a chase across four pars',
+    blurb: 'One pattern, every light a step behind the last.',
+    code: chaseCode,
+  },
+  {
+    id: 'strip',
+    label: 'a pixel strip',
+    blurb: 'A gradient along 24 pixels with a pattern running over it.',
+    code: stripCode,
+  },
+  {
+    id: 'grid',
+    label: 'a pixel grid',
+    blurb: 'Sweeps across, down and corner to corner.',
+    code: gridCode,
+  },
+  {
+    id: 'heads',
+    label: 'moving heads',
+    blurb: 'Four heads in a fan that sweeps.',
+    code: headsCode,
+  },
+  {
+    id: 'looks',
+    label: 'two looks and a cue',
+    blurb: 'Named blocks picked with alt+1 and alt+2.',
+    code: looksCode,
+  },
+  {
+    id: 'page',
+    label: 'no lights needed',
+    blurb: 'The page behind the code is the light.',
+    code: pageCode,
+  },
   {
     id: 'small-rig',
     label: 'four pars and a strobe',
@@ -68,7 +133,7 @@ const par4 = fixture(16, 'dim-rgbw')
 const pars = group(par1, par2, par3, par4)
 const strb = fixture(21, 'strobe')
 
-// ── colour · a palette spreads across the group, one stop per light ──
+// ── colour · a palette spreads across the group, end to end ────────
 const warm = [amber, orange, red]
 pars.color(warm)
 // pars.color(red, amber, red, amber)
@@ -81,11 +146,12 @@ pars.each('1 - - -'.fadeOut(2))
 // pars.dim('1 1 1 1'.settle(0.5))                // all flash on the beat
 
 // ── strobe · a fill at the end of every bar, dark the rest of it ───
-strb.dim('- - - [1 1 1 1]'.flash())
+strb.dim('- - - 1*4'.clip(0.5).flash())
+
+// strb.dim('- - - -  - - - 1*4'.slow(2).clip(0.5))   // every other bar
 
 // ── grand master · one fader for every light; drag the handle ───────
 all(mul(slider(1)))
-// strb.dim('- - - -  - - - [1 1 1 1 1 1 1 1]'.slow(2).flash()) // every other bar
 `,
   },
   {
@@ -106,6 +172,9 @@ setBPM(120)           // one cycle = one bar = 4 beats
 const wash  = fixture(1, 'rgbw').viz('color')     // uni 0 · ch 1-4
 const strb  = fixture(5, 'strobe').viz('meter')   // ch 5-6
 const strip = rgbStrip(7, 10).viz('strip')        // ch 7-36, 3 per pixel
+const lamp  = fixture(37, 'rgbw').viz('color')    // ch 37-40
+const glow  = fixture(41, 'rgbw').viz('color')    // ch 41-44
+const spot  = fixture(45, 'rgbw')                 // ch 45-48
 
 // any layout · 'pixels' below is a nested RGBW strip
 defineFixture('four-color-bar', {
@@ -153,25 +222,25 @@ strb.strobe(mini(\`
 \`).slow(2).flash())
 
 // ── waveforms · sine cosine square saw rand, chained left to right ─
-// swap one of these in for the two strip lines below
-// strip.red(sine.slow(4).segment(8))               // stepped
-// strip.red(sine.slow(8).rangex(0.01, 1))          // a fade the eye sees evenly
-// strip.red(sine.slow(4).range(1, 0))              // inverted
-// strip.red(sine.slow(2).mask('1 1 - -'))          // gated, keeps running
-// strip.red(sine.slow(4).struct('1 - 1 -'))        // rhythm from elsewhere
-// strip.red(sine.mul('1 0.25'))                    // one pattern scales another
-// strip.red('1 0.6 0.3 0'.iter(4))                 // rotates a step each bar
-// strip.red('1 0.6 0.3 0'.palindrome())            // there and back
-// strip.red('1 0.6 0.3 0'.linger(0.25))            // stutter on beat one
-// strip.red('1 - 1 -'.every(4, fast(2)))           // doubles every 4th bar
-// strip.red('1 1 1 1'.chunk(4, mul(0.2)))          // dip travels across
-// strip.red('1 0.5'.ply('<1 2 4 8>'))              // subdivides per bar
-// strip.red('1*8'.swingBy(1/3, 2))                 // stops marching
+lamp.red(sine.slow(4))
+// lamp.red(sine.slow(4).segment(8))               // stepped
+// lamp.red(sine.slow(8).rangex(0.01, 1))          // a fade the eye sees evenly
+// lamp.red(sine.slow(4).range(1, 0))              // inverted
+// lamp.red(sine.slow(2).mask('1 1 - -'))          // gated, keeps running
+// lamp.red(sine.slow(4).struct('1 - 1 -'))        // rhythm from elsewhere
+// lamp.red(sine.mul('1 0.25'))                    // one pattern scales another
+// lamp.red('1 0.6 0.3 0'.iter(4))                 // rotates a step each bar
+// lamp.red('1 0.6 0.3 0'.palindrome())            // there and back
+// lamp.red('1 0.6 0.3 0'.linger(0.25))            // stutter on beat one
+// lamp.red('1 - 1 -'.every(4, fast(2)))           // doubles every 4th bar
+// lamp.red('1 1 1 1'.chunk(4, mul(0.2)))          // dip travels across
+// lamp.red('1 0.5'.ply('<1 2 4 8>'))              // subdivides per bar
+// lamp.red('1*8'.swingBy(1/3, 2))                 // stops marching
 
 // ── fades · every step comes up, settles and goes out ──────────────
-// strip.red('1 - 1 -'.fadeIn(0.5))                 // swells in
-// strip.red('1 - - -'.fadeOut(2))                  // glows after the hit
-// strip.red('1 1 1 1'.settle(0.25))                // a flash per beat
+glow.blue('1 - - -'.fadeOut(2))                     // glows after the hit
+// glow.blue('1 - 1 -'.fadeIn(0.5))                 // swells in
+// glow.blue('1 1 1 1'.settle(0.25))                // a flash per beat
 
 // ── per-pixel · .each(pattern): every pixel runs it, a step later ───
 strip.color(blue)
@@ -199,16 +268,17 @@ bar.direction(sine.slow(8)); bar.speed(0.6)       // sweep
 // bar.direction(saw.slow(6)); bar.speed(0.8)     // spin
 
 // ── looks · a named block; alt+1 / alt+2 or the chips pick one ─────
-// swap these in for the wash lines at the top, where the patterns set the colour
-// verse: { wash.color(blue) }
-// chorus: { wash.color(red) }
+spot.color(amber)
+// or take that line out and give spot two looks
+// verse: { spot.color(blue) }
+// chorus: { spot.color(red) }
 // cue(verse, chorus)
 // bar.speed(0)                                   // freeze
 `,
   },
   {
     id: 'four-color-bar',
-    label: 'four-colour bar demo',
+    label: 'one custom fixture',
     blurb: 'One custom fixture end to end: defineFixture, pixel effects, movement.',
     code: `// four-colour bar · live demo
 // every line at the bottom runs on ctrl+enter; comment one out to turn it off.
@@ -244,17 +314,18 @@ bar.pixels.viz('strip')
 bar.dim(1)
 
 // ── LIVE ──────────────────────────────────────
-// swap one line or block in for the solid white and ctrl+enter to apply.
+// swap one line in for the two live ones and ctrl+enter to apply.
 // each block is a self-contained effect; the trailing comment is its label.
 
-bar.pixels.fill(0, 0, 0, 1)                                          // solid white
+bar.pixels.color(cyan)
+bar.pixels.each(cosine.slow(2).range(-7, 1), 2)                      // walk
+// bar.pixels.fill(0, 0, 0, 1)                                       // solid white
 // bar.pixels.white(sine.slow(8).range(0.1, 1).glow())               // breathe
 // bar.pixels.white(mini('1 - - -').range(-15, 1).flash())           // pulse
 // bar.pixels.white(mini('1 - 1 -').range(-15, 1).flash())           // double
 
-// walk: a fade that passes through each pixel in turn. The last number is
-// how far apart the pixels run; lower the -7 for a wider band.
-// bar.pixels.each(cosine.slow(2).range(-7, 1), 2)                   // walk
+// the walk above is a fade that passes through each pixel in turn. Its last
+// number is how far apart the pixels run; lower the -7 for a wider band.
 // bar.pixels.each(mini('1 - - - - - - -').fadeOut(2))               // chase with tails
 
 // bar.pixels.rainbowChase({ cycles: 2, width: 0.14 })               // rainbow
@@ -274,6 +345,12 @@ bar.pixels.fill(0, 0, 0, 1)                                          // solid wh
 // bar.direction(sine.slow(1).range(0.4, 0.6)); bar.speed(0.5)       // wobble
 // bar.speed(0)                                                      // freeze
 `,
+  },
+  {
+    id: 'light-show',
+    label: 'a set that plays itself',
+    blurb: 'Four looks on pars, moving heads and a strip, changing every eight bars.',
+    code: lightShowCode,
   },
   {
     id: 'showcase',

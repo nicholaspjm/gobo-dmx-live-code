@@ -10,6 +10,7 @@
 
 import { EXAMPLES } from './examples.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
+import { canTry } from './try-example.js';
 
 /** Raised by a docs link that opens another panel page; main.ts opens it. */
 export const OPEN_PANEL_EVENT = 'gobo:open-panel';
@@ -104,7 +105,7 @@ export const DOCS: DocSection[] = [
     category: 'examples',
     title: 'bundled scenes',
     blurb:
-      'Working scenes to read or take apart. Loading one replaces what is in the editor, and asks first if you have unsaved work. Take a share link or copy the code before you say yes. Each has a short link too: gobolive.cc/#example=showcase opens the showcase.',
+      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Loading one replaces what is in the editor, and asks first if you have unsaved work. Take a share link or copy the code before you say yes. Each has a short link too: gobolive.cc/#example=showcase opens the showcase.',
     entries: EXAMPLES.map((ex) => ({
       name: ex.label,
       signature: `${ex.code.split('\n').length} lines`,
@@ -134,12 +135,13 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'steps',
     entries: [
-      { name: 'connect your lights', signature: 'usb · td · artnet · sacn · osc · mock', description: '', panelLink: 'outputs' },
-      { name: 'output types',     signature: 'artnet() · sacn() · usb() · td()',   description: '', tabLink: 'output' },
-      { name: 'define fixtures',  signature: 'fixture · rgbStrip · defineFixture',     description: '', tabLink: 'fixtures' },
+      { name: 'try a scene',      signature: 'nine short ones, one idea each',         description: '', tabLink: 'examples' },
       { name: 'write patterns',   signature: "sine · '1 - 1 -' · .slow · .every",       description: '', tabLink: 'patterns' },
       { name: 'chases and fades', signature: '.each · .fadeOut · .across · all',       description: '', tabLink: 'patterns' },
       { name: 'looks',            signature: 'verse: { … } · cue(verse, chorus)',       description: '', tabLink: 'patterns' },
+      { name: 'define fixtures',  signature: 'fixture · rgbStrip · defineFixture',     description: '', tabLink: 'fixtures' },
+      { name: 'connect your lights', signature: 'usb · td · artnet · sacn · osc · mock', description: '', panelLink: 'outputs' },
+      { name: 'output types',     signature: 'artnet() · sacn() · usb() · td()',   description: '', tabLink: 'output' },
       { name: 'inline viz',       signature: ".viz · .flash · .glow · .wave",          description: '', tabLink: 'viz' },
       { name: 'low-level DMX',    signature: 'ch · uni · dim · rgb',                   description: '', tabLink: 'reference' },
     ],
@@ -176,7 +178,7 @@ export const DOCS: DocSection[] = [
         name: 'td',
         signature: "td(host='localhost', port=9980)",
         description:
-          'Sends straight to a TouchDesigner WebSocket DAT from the browser, with no connector running. TouchDesigner puts the Art-Net on the wire. Over https a page can only reach localhost this way, because browsers block insecure WebSockets to any other host, so TouchDesigner has to be on this machine. The setup recipe is in docs/touchdesigner.md in the repository (github.com/nicholaspjm/gobo-dmx-live-code).',
+          'Sends straight to a TouchDesigner Web Server DAT from the browser, with no connector running. TouchDesigner puts the Art-Net on the wire. Over https a page can only reach localhost this way, because browsers block insecure WebSockets to any other host, so TouchDesigner has to be on this machine. The setup recipe is in docs/touchdesigner.md in the repository (github.com/nicholaspjm/gobo-dmx-live-code).',
         example: "td('localhost', 9980)",
       },
       {
@@ -346,7 +348,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'fixture library',
-        signature: "open the 'library' panel in the top bar",
+        signature: "open the panel's fixtures tab",
         description:
           'All four tiers in one list, and the place you act on them: save a session fixture to this browser, export one as a .gobo-fixture.json file, delete one of yours, or share it, which opens a pre-filled GitHub page proposing it to the public library. Every fixture arriving from outside is schema-validated against size and type limits, and rejected if its id collides with a built-in. The search runs across all four tiers at once and says which tier a result came from and which field the query matched.',
       },
@@ -397,7 +399,7 @@ export const DOCS: DocSection[] = [
         signature: "s('bd')  →  fixture(1, 'rgb')",
         description:
           "A Strudel pattern plays a sound; a gobo pattern drives a light. Patch each light at the DMX address set on it, then give its channels patterns. There are no samples to load: fixtures are what a scene loads, from the fixtures tab or with defineFixture().",
-        example: "const wash = fixture(1, 'rgb')\nwash.color(blue)\nwash.dim('1 - 1 -')",
+        example: "const wash = fixture(1, 'dim-rgb')\nwash.color(blue)\nwash.dim('1 - 1 -')",
       },
       {
         name: 'notes → levels and colours',
@@ -783,7 +785,7 @@ export const DOCS: DocSection[] = [
         signature: 'sine.fast(8).spectrum()',
         description:
           'Which rates the recent values are moving at: a fast strobe puts a peak on the right, a slow swell sits on the left. Useful for checking a strobe is running at the rate you meant. It analyses the values on this channel; gobo has no audio.',
-        example: "strb.strobe('1*16'.spectrum())",
+        example: "wash.dim('1*8'.clip(0.5).spectrum())",
       },
       {
         name: 'stacking views',
@@ -821,7 +823,7 @@ export const DOCS: DocSection[] = [
         name: 'kept positions',
         signature: 'across re-evaluation',
         description:
-          'A control you have moved keeps its position when the scene is run again, so editing a line further down does not throw away a level you set by hand. The number in the source is the starting position: used the first time that name is seen, ignored after that.',
+          'A control you have moved keeps its position when the scene is run again, so editing a line further down does not throw away a level you set by hand. For a named slider the number in the source is the starting position, used the first time that name is seen and ignored after that. slider(0.5), with no name, follows the number when you edit it.',
       },
       {
         name: 'midi',
@@ -1208,7 +1210,7 @@ export const DOCS: DocSection[] = [
         description:
           'Three methods from Strudel\'s Pattern. .stut repeats n times, each dimmer than the last, which is an echo that decays. .linger repeats the first fraction of a cycle for the whole cycle, a hold or a stutter. .when applies a transformation only on cycles where its test passes, so a scene can change every fourth bar without a second pattern.',
         example:
-          "wash.dim(flash().stut(4, 0.6, 0.125))\nwash.dim(mini('1 0 0 0').linger(0.25))\nwash.dim(sine.when(mini('<1 0 0 0>'), fast(4)))",
+          "wash.dim(flash().stut(4, 0.6, 0.125))\nwash.dim(mini('1 - 0.5 -  0.2 - - -').linger(0.5))\nwash.dim(sine.when(mini('<1 0 0 0>'), fast(4)))",
       },
       {
         name: 'hush · setcps · setcpm',
@@ -1484,7 +1486,7 @@ export const DOCS: DocSection[] = [
         description:
           "Wrap tokens in brackets to compress them into the time of one outer slot. [a b] plays at 2× the outer step rate, [a b c d] at 4×. Nesting works to any depth. A fill, in chase terms: the steps inside the brackets share one step's time.",
         example:
-          "wash.red(mini('1 [1 1] 1 -'))          // 5 hits per cycle\nstrb.strobe(mini('- [1 1 1 1] - [1 1 1 1]'))  // bursts on 2 and 4",
+          "wash.red(mini('1 [1 -] 1 -'))          // brackets split one step\nstrb.strobe(mini('- [1 1 1 1] - [1 1 1 1]'))  // bursts on 2 and 4",
       },
       {
         name: 'repetition',
@@ -1492,7 +1494,7 @@ export const DOCS: DocSection[] = [
         description:
           "Repeat one token N times inside its slot. 'a*4' plays a four times in the space of one step. Brackets compress several different tokens; *N repeats one token.",
         example:
-          "strb.strobe(mini('1*16'))             // 16 evenly-spaced hits per cycle\nwash.red(mini('0 0.5*3 1'))            // mixes speeds inside one pattern",
+          "strb.dim(mini('1*8').clip(0.5))       // eight flashes a bar\nwash.red(mini('0 0.5*3 1'))            // mixes speeds inside one pattern",
       },
       {
         name: 'weight',
@@ -1604,8 +1606,8 @@ export const DOCS: DocSection[] = [
       {
         name: '.add(n)',
         signature: 'pat.add(n)',
-        description: 'Offset output by n. Often used to phase-shift: sine.add(0.5).',
-        example: 'wash.dim(sine.add(0.5).range(0, 0.8))',
+        description: 'Raise the level by n; anything past 1 is held at full. It does not move the pattern in time: that is .early(n) and .late(n), as in sine.early(0.5).',
+        example: 'wash.dim(sine.mul(0.5).add(0.2))   // between 0.2 and 0.7',
       },
       {
         name: '.mul(n)',
@@ -1707,7 +1709,7 @@ export const DOCS: DocSection[] = [
         signature: 'pat.linger(n)',
         description:
           'Play only the first n of the cycle and repeat it for the rest. linger(0.25) turns a bar into its first beat, four times. A stutter or a hold, depending on how small n is.',
-        example: "wash.red(mini('1 0.6 0.3 0').linger(0.25))",
+        example: "wash.red(mini('1 - 0.6 -  0.3 - 0.1 -').linger(0.25))",
       },
       {
         name: '.late / .early',
@@ -1959,7 +1961,7 @@ export const DOCS: DocSection[] = [
         signature: "mini('1? 1? 1?')  ·  pat.degradeBy(0.3)",
         description:
           'Drop events at random. A ? after a token gives it a 50% chance of being dropped; degradeBy(n) drops a fraction n of everything. Useful for taking the machine edge off a dense strobe or pixel pattern.',
-        example: "strb.strobe(mini('1*16').degradeBy(0.3))",
+        example: "strb.dim(mini('1*8').degradeBy(0.3).clip(0.5))",
       },
       {
         name: '.sometimesBy(n, change)',
@@ -1974,7 +1976,7 @@ export const DOCS: DocSection[] = [
         signature: 'pat.swingBy(amount, subdivision)',
         description:
           'Push every other subdivision late, so an even grid of steps stops reading as a grid. On lights it comes out as a limp rather than a march.',
-        example: "strb.strobe(mini('1*8').swingBy(1/3, 2))",
+        example: "wash.dim(mini('1*8').swingBy(1/3, 2).settle(0.25))",
       },
     ],
   },
@@ -2076,44 +2078,51 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;');
 }
 
+/**
+ * An entry that goes somewhere, as one clickable row, or null for an entry
+ * that is read in place. The tab pages and the search results share it, so a
+ * card that works on one works on the other.
+ *
+ * A bundled scene carries its blurb, because that is the only description of
+ * what it does. The rest show their signature, and their own page has more.
+ */
+function linkRow(e: DocEntry, section?: DocSection): string | null {
+  const target = e.loadExample ? `data-load-example="${escapeHtml(e.loadExample)}"`
+    : e.panelLink ? `data-panel-link="${escapeHtml(e.panelLink)}"`
+      : e.tabLink ? `data-tab-link="${escapeHtml(e.tabLink)}"`
+        : null;
+  if (target === null) return null;
+  const about = e.loadExample ? e.description : e.signature;
+  const bag = [e.name, e.signature, e.loadExample ? e.description : e.tabLink ?? e.panelLink].join(' ').toLowerCase();
+  const end = section ? `<span class="doc-section-tag">${escapeHtml(section.title)}</span>`
+    : e.loadExample ? '<span class="doc-link-arrow">load</span>'
+      : '<span class="doc-link-arrow" aria-hidden="true">→</span>';
+  return `
+    <button type="button" class="doc-link${section ? ' doc-result' : ''}" ${target} data-search="${escapeHtml(bag)}">
+      <span class="doc-link-label">
+        <span class="doc-name">${escapeHtml(e.name)}</span>
+        <span class="doc-signature">${escapeHtml(about)}</span>
+      </span>
+      ${end}
+    </button>`;
+}
+
+/** An example, with a button to put it in the scene where it can go in one. */
+function renderExample(e: DocEntry): string {
+  if (!e.example) return '';
+  const button = canTry(e.example)
+    ? '<button type="button" class="doc-try" title="Add this to the scene, with any lights it needs. Ctrl+Enter runs it.">add to scene</button>'
+    : '';
+  return `<pre class="doc-example">${escapeHtml(e.example)}</pre>${button}`;
+}
+
 function renderSection(sec: DocSection): string {
   const blurb = sec.blurb ? `<p class="doc-blurb">${escapeHtml(sec.blurb)}</p>` : '';
   const entries = sec.entries
     .map((e) => {
-      // An example entry is a clickable row that loads the scene. Same shape
-      // as a tab link, and it carries its blurb because that is the only
-      // description of what the scene does.
-      if (e.loadExample) {
-        const bag = [e.name, e.signature, e.description].join(' ').toLowerCase();
-        return `
-          <button type="button" class="doc-link" data-load-example="${escapeHtml(e.loadExample)}" data-search="${escapeHtml(bag)}">
-            <span class="doc-link-label">
-              <span class="doc-name">${escapeHtml(e.name)}</span>
-              <span class="doc-signature">${escapeHtml(e.description)}</span>
-            </span>
-            <span class="doc-link-arrow">load</span>
-          </button>`;
-      }
-      // A tab-link entry is a compact clickable row: name, signature-style
-      // subtitle, arrow. Full descriptions live in the target tab's own
-      // sections.
-      if (e.tabLink || e.panelLink) {
-        const target = e.panelLink
-          ? `data-panel-link="${escapeHtml(e.panelLink)}"`
-          : `data-tab-link="${escapeHtml(e.tabLink!)}"`;
-        const bag = [e.name, e.signature, e.tabLink ?? e.panelLink].join(' ').toLowerCase();
-        return `
-          <button type="button" class="doc-link" ${target} data-search="${escapeHtml(bag)}">
-            <span class="doc-link-label">
-              <span class="doc-name">${escapeHtml(e.name)}</span>
-              <span class="doc-signature">${escapeHtml(e.signature)}</span>
-            </span>
-            <span class="doc-link-arrow" aria-hidden="true">→</span>
-          </button>`;
-      }
-      const example = e.example
-        ? `<pre class="doc-example">${escapeHtml(e.example)}</pre>`
-        : '';
+      const link = linkRow(e);
+      if (link) return link;
+      const example = renderExample(e);
       // data-search holds a lowercased bag of all searchable text for this entry
       const searchBag = [e.name, e.signature, e.description, e.example ?? '']
         .join(' ')
@@ -2257,20 +2266,9 @@ function scoreEntry(
 /** Render a single entry as a flat search-result card, including the
  *  section it came from as a tiny tag on the right of the header. */
 function renderResultEntry(entry: DocEntry, section: DocSection): string {
-  if (entry.tabLink) {
-    // Same markup as a welcome-page link, with an added section tag.
-    return `
-      <button type="button" class="doc-link doc-result" data-tab-link="${escapeHtml(entry.tabLink)}">
-        <span class="doc-link-label">
-          <span class="doc-name">${escapeHtml(entry.name)}</span>
-          <span class="doc-signature">${escapeHtml(entry.signature)}</span>
-        </span>
-        <span class="doc-section-tag">${escapeHtml(section.title)}</span>
-      </button>`;
-  }
-  const example = entry.example
-    ? `<pre class="doc-example">${escapeHtml(entry.example)}</pre>`
-    : '';
+  const link = linkRow(entry, section);
+  if (link) return link;
+  const example = renderExample(entry);
   const desc = entry.description
     ? `<div class="doc-desc">${escapeHtml(entry.description)}</div>`
     : '';
@@ -2453,6 +2451,12 @@ export function renderDocs(body: HTMLElement): void {
     const id = btn.dataset.loadExample;
     if (!id) return;
     body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
+  });
+
+  body.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLElement>('.doc-try');
+    const code = btn?.previousElementSibling?.textContent;
+    if (code) body.dispatchEvent(new CustomEvent('gobo:try-example', { detail: code, bubbles: true }));
   });
 
   // Welcome-page link rows. Delegate on the body since they're rebuilt

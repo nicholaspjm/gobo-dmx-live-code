@@ -13,7 +13,7 @@
         "offset": 2,
         "name": "pixels",
         "type": "strip",
-        "description": "Eight RGBW pixels laid out R, G, B, W each, filling channels 3 to 34. Use bar.pixels.fill(r,g,b,w), .pixel(i, r,g,b,w), .each(fn) or .rainbowChase()",
+        "description": "Eight RGBW pixels laid out R, G, B, W each, filling channels 3 to 34. Use bar.pixels.fill(r,g,b,w), .pixel(i, r,g,b,w), .each(pattern) or .rainbowChase()",
         "pixelCount": 8,
         "pixelLayout": "rgbw"
       }

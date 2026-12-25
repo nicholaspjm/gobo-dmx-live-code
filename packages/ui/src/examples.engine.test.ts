@@ -64,11 +64,75 @@ describe('the bundled examples', () => {
       let lit = 0;
       for (let t = 0; t < 4; t += 0.137) {
         core.tick(t);
-        for (const u of [0, 1]) lit += core.getUniverseBuffer(u).filter((v) => v > 0).length;
+        for (const buf of core.getAllUniverses().values()) lit += buf.filter((v) => v > 0).length;
       }
       expect(lit, ex.id).toBeGreaterThan(0);
       expect(core.getQueryFailures(), ex.id).toEqual([]);
     }
+  });
+});
+
+/** Every channel that is not constant while the scene plays, sampled over `bars`. */
+function moving(bars: number): number {
+  const low = new Map<string, number>();
+  const high = new Map<string, number>();
+  for (let t = 0; t < bars; t += 1 / 16 + 0.001) {
+    core.tick(t);
+    for (const [u, buf] of core.getAllUniverses()) {
+      buf.forEach((v, i) => {
+        const key = `${u}/${i}`;
+        low.set(key, Math.min(low.get(key) ?? 255, v));
+        high.set(key, Math.max(high.get(key) ?? 0, v));
+      });
+    }
+  }
+  return [...high].filter(([key, v]) => v - low.get(key)! > 40).length;
+}
+
+/** What the scene puts out over two bars, for telling two runs apart. */
+function picture(): string {
+  const frames: string[] = [];
+  for (let t = 0.03; t < 4; t += 0.19) {
+    core.tick(t);
+    for (const [u, buf] of core.getAllUniverses()) frames.push(`${u}:${buf.slice(0, 80).join()}`);
+  }
+  return frames.join('|');
+}
+
+describe('the short scenes', () => {
+  const SHORT = ['rhythm', 'colours', 'fades', 'chase', 'strip', 'grid', 'heads', 'looks', 'page', 'light-show'];
+
+  it.each(SHORT)('%s moves, warns about nothing, and has no arrow functions', async (id) => {
+    const { getExample } = await import('./examples.js');
+    const ex = getExample(id)!;
+    const r = core.evalCode(ex.code);
+    expect(r.error ?? null).toBeNull();
+    expect(r.warning ?? null).toBeNull();
+    expect(moving(4)).toBeGreaterThan(0);
+    expect(ex.code).not.toContain('=>');
+  });
+
+  it.each(SHORT)('%s: each commented line runs in place of the one above it and changes the light', async (id) => {
+    const { getExample } = await import('./examples.js');
+    const lines = getExample(id)!.code.split('\n');
+    run(lines.join('\n'));
+    const before = picture();
+    lines.forEach((line, i) => {
+      const alternate = /^\/\/ ([\w$]+(\.\w+)?\(.*)$/.exec(line);
+      if (!alternate) return;
+      const call = alternate[1].slice(0, alternate[1].indexOf('('));
+      let live = i - 1;
+      while (live >= 0 && (lines[live].startsWith('// ') || lines[live].trim() === '')) live--;
+      // Same light, so it replaces that line rather than fighting it.
+      expect(lines[live].split(/[.(]/)[0], line).toBe(call.split('.')[0]);
+      const swapped = [...lines];
+      swapped[live] = alternate[1];
+      core.clearDefs();
+      const r = core.evalCode(swapped.join('\n'));
+      expect(r.error ?? null, line).toBeNull();
+      expect(r.warning ?? null, line).toBeNull();
+      expect(picture(), line).not.toBe(before);
+    });
   });
 });
 

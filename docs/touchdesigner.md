@@ -76,84 +76,92 @@ The connector sends one 530-byte ArtDmx packet per universe per frame on port 64
 
 ## Direct mode
 
-`td()` opens a WebSocket from the browser straight to a TouchDesigner WebSocket
-DAT. The connector is not involved, so this works from
-https://gobolive.cc/ on any machine that already
-has TouchDesigner open. TD receives the frames and puts Art-Net on the wire.
+`td()` opens a WebSocket from the browser straight to a TouchDesigner Web Server
+DAT. The connector is not involved, so this works from https://gobolive.cc/ on
+any machine that already has TouchDesigner open. TouchDesigner receives the
+levels and puts Art-Net on the wire.
 
 ```js
 td('localhost', 9980)
 ```
 
-The browser still cannot send Art-Net. TouchDesigner does that part, so direct
-mode needs nothing of gobo's running.
-
 > **Constraint:** a page served over https may only open an insecure
 > WebSocket to `localhost` or `127.0.0.1`. Browsers block every other host as
 > mixed content. So TouchDesigner has to be on the same machine as the browser,
-> or gobo has to be served over http. gobo reports this rather than letting the
-> socket fail silently.
+> or gobo has to be served over http. gobo says so if you name another host.
 
 ### TouchDesigner setup
 
-**1. WebSocket DAT (server).** Create `websocket1` (DAT, WebSocket):
+It has to be the *Web Server* DAT. The WebSocket DAT is a client: it connects out
+to a server, and a browser cannot connect to it.
 
-| Parameter | Value |
-|-----------|-------|
-| Active | `On` |
-| Mode | `Server` |
-| Network Port | `9980` |
-| Format | `Text` |
+**1. Script CHOP.** Create `universe0` (CHOP, Script). It comes with a callbacks
+DAT; replace the text in it with:
 
-**2. Table DAT.** Create `table1` (DAT, Table). Leave it empty.
+```python
+def onCook(scriptOp):
+    # The number at the end of this operator's name is the gobo universe.
+    levels = parent().fetch('gobo', {}).get(str(scriptOp.digits), [0] * 512)
+    scriptOp.clear()
+    for i, level in enumerate(levels):
+        scriptOp.appendChan(f'c{i + 1}')[0] = level
+    return
+```
 
-**3. Code Text DAT.** Create `code_text` (DAT, Text). Leave it empty; gobo
-pushes your live editor contents into it so you can put the running code on
-screen.
+It gives 512 channels, `c1` to `c512`, each from 0 to 255. For a second universe,
+copy the operator and call it `universe1`.
 
-**4. Callback script.** Create `callbacks1` (DAT, Text) and set `websocket1`'s
-*Callbacks DAT* to it:
+**2. Text DAT.** Create `code_text` (DAT, Text) and leave it empty. gobo sends the
+running code to it, so you can put the code on screen. Skip this if you don't want it.
+
+**3. Web Server DAT.** Create `webserver1` (DAT, Web Server), set *Port* to `9980`,
+and replace the text in its callbacks DAT with:
 
 ```python
 import json
 
-def onReceiveText(dat, rowIndex, message, peer):
-    try:
-        data = json.loads(message)
-    except Exception:
-        return
-
-    msg_type = data.get('type')
-
-    if msg_type == 'dmx':
-        table = op('table1')
-        for uni_str, values in data.get('universes', {}).items():
-            for i, v in enumerate(values):
-                name = f'{uni_str}/{i + 1}'
-                norm = v / 255.0
-                row = table.row(name)
-                if row is None:
-                    table.appendRow([name, norm])
-                else:
-                    table[name, 1] = norm
-
-    elif msg_type == 'code':
-        code_dat = op('code_text')
-        if code_dat is not None:
-            code_dat.text = data.get('text', '')
-
+def onWebSocketReceiveText(webServerDAT, client, data):
+    message = json.loads(data)
+    if message.get('type') == 'dmx':
+        # A universe that is dark and unchanged is left out of a frame, so keep
+        # what is already held for it.
+        held = parent().fetch('gobo', {})
+        held.update(message['universes'])
+        parent().store('gobo', held)
+        for universe in message['universes']:
+            chop = op(f'universe{universe}')
+            if chop:
+                chop.cook(force=True)
+    elif message.get('type') == 'code' and op('code_text'):
+        op('code_text').text = message.get('text', '')
     return
 
-def onConnect(dat, peer): return
-def onDisconnect(dat, peer): return
+def onHTTPRequest(webServerDAT, request, response):
+    response['statusCode'] = 200
+    response['statusReason'] = 'OK'
+    response['data'] = 'gobo'
+    return response
+
+def onWebSocketOpen(webServerDAT, client, uri):
+    return
+
+def onWebSocketClose(webServerDAT, client):
+    # The page has gone. Go dark, as the connector does.
+    held = {u: [0] * 512 for u in parent().fetch('gobo', {})}
+    parent().store('gobo', held)
+    for universe in held:
+        chop = op(f'universe{universe}')
+        if chop:
+            chop.cook(force=True)
+    return
 ```
 
-**5. DAT to CHOP.** Create `datto1` (CHOP, DAT to). Set *DAT* to `table1` and
-*First Column is Names* to `On`. Each channel appears as a named CHOP channel
-(`0/1`, `0/2`, and so on) with values 0 to 1.
+Turn *Active* on. Run a scene with `td()` in it, and `universe0` follows the lights.
 
-**6. Art-Net out.** Feed `datto1` into a DMX Out CHOP set to Art-Net, pointed at
-your node. This step puts light on the rig.
+**4. Art-Net out.** Connect `universe0` to a DMX Out CHOP. Set *Interface* to
+`Art-Net`, *Format* to `Packet Per Sample`, *Network Address* to your node and
+*Universe* to the one the node listens on. Use one DMX Out for each universe. This
+step puts light on the rig.
 
 ### Choosing a mode
 
@@ -162,4 +170,4 @@ your node. This step puts light on the rig.
 | gobo process needed | none | the connector |
 | Works from the hosted site | yes, with TD on the same machine | yes, with a local connector |
 | Receiver | TouchDesigner only | TD, any OSC app, or Art-Net hardware |
-| Values arrive as | 0 to 1 floats in a Table DAT | OSC floats, or DMX on the wire |
+| Values arrive as | 0 to 255 in a Script CHOP | OSC floats, or DMX on the wire |
