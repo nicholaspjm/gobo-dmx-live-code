@@ -154,7 +154,7 @@ export interface FixtureDef {
  */
 const EMITTER_NAMES = new Set([
   'red', 'green', 'blue', 'white', 'amber', 'dim', 'dimmer', 'intensity',
-  'uv', 'lime', 'cyan', 'magenta', 'yellow', 'indigo', 'mint',
+  'uv', 'ultraviolet', 'blacklight', 'violet', 'lime', 'cyan', 'magenta', 'yellow', 'indigo', 'mint',
   'warm', 'cold', 'cool', 'warmwhite', 'coldwhite', 'coolwhite', 'ww', 'cw',
 ]);
 
@@ -165,7 +165,7 @@ const EMITTER_NAMES = new Set([
  * (warm1, cold1, warm2, cold2) match the same roles as a single-cell fixture.
  */
 export function isEmitterChannel(ch: ChannelDef): boolean {
-  if (ch.slots !== undefined && ch.slots.length > 0) return false;
+  if (isSelector(ch)) return false;
   if (ch.type === 'strip') return true;
   if (ch.type === 'intensity') return true;
   if (EMITTER_NAMES.has(bareName(ch.name))) return true;
@@ -212,8 +212,7 @@ const MIX_ROLE_INITIALS: Readonly<Record<string, MixRole>> = Object.freeze({
  * strip object, not through a scalar write.
  */
 function mixRole(ch: ChannelDef): MixRole | null {
-  if (ch.type === 'strip') return null;
-  if (ch.slots !== undefined && ch.slots.length > 0) return null;
+  if (ch.type === 'strip' || isSelector(ch)) return null;
   const bare = bareName(ch.name);
   if (bare === 'red' || bare === 'green' || bare === 'blue' || bare === 'white') return bare;
   // An initial only counts when the definition declared the channel a colour,
@@ -224,6 +223,88 @@ function mixRole(ch: ChannelDef): MixRole | null {
     return MIX_ROLE_INITIALS[bare];
   }
   return null;
+}
+
+// ─── Which channel is the brightness ─────────────────────────────────────────
+
+/**
+ * Names that mean brightness, read through bareName().
+ *
+ * A fixture whose master is called `intensity` or `dimmer` has to answer
+ * group.dim() and group.off() the way one called `dim` does.
+ */
+const DIM_NAMES = new Set(['dim', 'dimmer', 'intensity']);
+
+/** Names that mean one dimmer over everything, zone dimmers included. */
+const MASTER_NAMES = new Set(['master', 'masterdim', 'masterdimmer', 'masterintensity']);
+
+/** Whether a channel is a wheel or a mode list rather than a level. */
+function isSelector(ch: ChannelDef): boolean {
+  return ch.slots !== undefined && ch.slots.length > 0;
+}
+
+/** Whether a channel's name says which lamp or LED it drives: red, uv, warm. */
+function isColourNamed(ch: ChannelDef): boolean {
+  const bare = bareName(ch.name);
+  return (EMITTER_NAMES.has(bare) && !DIM_NAMES.has(bare)) || mixRole(ch) !== null;
+}
+
+/** Whether a fixture mixes red, green and blue, in channels or in pixels. */
+function mixesColour(def: FixtureDef): boolean {
+  return def.channels.some((c) => {
+    if (c.type === 'strip') return c.pixelLayout !== 'mono';
+    const role = mixRole(c);
+    return role !== null && role !== 'white';
+  });
+}
+
+/**
+ * The dimmer over a whole fixture, or undefined when it has none.
+ *
+ * By name first: `dim`, then a master, then the only channel spelled dimmer or
+ * intensity. Failing a name, a lone channel typed 'intensity' is taken as the
+ * master, unless its name says it is one of several lamps: 'intensity' is also
+ * how a definition marks an emitter, so the uv of an rgb + uv par is a fourth
+ * colour and not a dimmer. Several unnamed ones are the bulbs of a blinder or
+ * the outputs of a dimmer pack, and none of them is over the others.
+ */
+function masterChannelOf(def: FixtureDef): ChannelDef | undefined {
+  const scalars = def.channels.filter((c) => c.type !== 'strip');
+  const literal = scalars.find((c) => c.name === 'dim');
+  if (literal !== undefined) return literal;
+
+  const levels = scalars.filter((c) => c.type === 'intensity');
+  const masters = levels.filter((c) => MASTER_NAMES.has(bareName(c.name)));
+  if (masters.length === 1) return masters[0];
+
+  const named = scalars.filter((c) =>
+    DIM_NAMES.has(bareName(c.name)) && (c.type === 'intensity' || !isSelector(c)));
+  if (named.length === 1) return named[0];
+
+  if (levels.length !== 1) return undefined;
+  const lone = levels[0];
+  if (!isColourNamed(lone)) return lone;
+  return def.channels.some((c) => c !== lone && isEmitterChannel(c)) ? undefined : lone;
+}
+
+/**
+ * The scalar channels a level goes to when a fixture is run on brightness.
+ *
+ * The master where there is one. Without one, the lamps of a fixture that has
+ * nothing but lamps, and none at all on a fixture that mixes colour, whose
+ * brightness is in the mix.
+ */
+function dimChannelsOf(def: FixtureDef): string[] {
+  const levels = def.channels.filter((c) => c.type !== 'strip' && !isSelector(c)
+    && (c.type === 'intensity' || DIM_NAMES.has(bareName(c.name))));
+  const master = masterChannelOf(def);
+  const names = (list: ChannelDef[]): string[] => list.map((c) => c.name);
+  if (master !== undefined) {
+    // Zones that each have a dimmer of their own move together.
+    const named = levels.filter((c) => DIM_NAMES.has(bareName(c.name)));
+    return names(named.includes(master) ? named : levels.filter((c) => c === master));
+  }
+  return names(mixesColour(def) ? levels.filter((c) => !isColourNamed(c)) : levels);
 }
 
 /** A strip as the colour paths use it: something that fills every pixel. */
@@ -1271,19 +1352,10 @@ const RESERVED_METHODS = new Set([
   'channels', 'def', 'universe', 'startChannel', 'channelCount',
 ]);
 
-/**
- * The absolute channel of a fixture-wide dimmer, if it has one.
- *
- * Named `dim`, or the only intensity channel: both spellings appear in real
- * definitions. Returns undefined when the fixture has several intensity
- * channels, because then none of them is "the" master and guessing would dim
- * the panel by something that does not dim the light.
- */
+/** The master dimmer as an absolute channel. See masterChannelOf(). */
 function masterDimmerChannel(def: FixtureDef, startChannel: number): number | undefined {
-  const named = def.channels.find((c) => c.name === 'dim');
-  if (named) return startChannel + named.offset;
-  const intensities = def.channels.filter((c) => c.type === 'intensity');
-  return intensities.length === 1 ? startChannel + intensities[0].offset : undefined;
+  const master = masterChannelOf(def);
+  return master === undefined ? undefined : startChannel + master.offset;
 }
 
 export function stripCommands(layout: 'rgb' | 'rgbw' | 'mono'): string[] {
@@ -3291,26 +3363,6 @@ interface GroupCell {
 
 /** Colour roles, in the order the array form of `each()` uses. */
 const COLOUR_ROLES = ['red', 'green', 'blue', 'white'] as const;
-
-/**
- * Names that mean brightness, for a group reading a member's channels.
- *
- * Zeroing only a channel spelled exactly 'dim' would leave a fixture whose
- * master is called `intensity` or `dimmer` lit under group.off() while
- * fixture.off() darkens it, and group.off() is the call a group is built for.
- * The fixture side reads this through isEmitterChannel(), which takes the type
- * as well as the name.
- */
-const DIM_NAMES = new Set(['dim', 'dimmer', 'intensity']);
-
-/** The scalar channels of a fixture that mean brightness, under any name. */
-function dimChannelsOf(def: FixtureDef): string[] {
-  return def.channels
-    .filter((c) => c.type !== 'strip'
-      && (c.slots === undefined || c.slots.length === 0)
-      && (c.type === 'intensity' || DIM_NAMES.has(bareName(c.name))))
-    .map((c) => c.name);
-}
 
 function isStrip(v: unknown): v is StripInstance | RgbwStripInstance {
   const s = v as StripInstance;
