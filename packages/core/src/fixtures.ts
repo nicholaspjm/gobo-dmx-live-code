@@ -570,6 +570,59 @@ export interface SimGrid {
   order: readonly number[];
 }
 
+/** A lamp beside red, green, blue and white: amber, uv, one half of a blinder. */
+export interface ExtraEmitter {
+  offset: number;
+  name: string;
+  /** What it looks like on a screen at full, as r, g, b from 0 to 1. */
+  tint: readonly [number, number, number];
+}
+
+/**
+ * Where a fixture's colour is, as offsets from its start channel, so the panel
+ * can draw what the lamps add up to. See mixedLight().
+ */
+export interface ColourLayout {
+  r?: number;
+  g?: number;
+  b?: number;
+  w?: number;
+  extras?: ExtraEmitter[];
+  /** The flags of a CMY head, by the component each one takes out. */
+  flags?: { red: number; green: number; blue: number };
+}
+
+/**
+ * The colour a fixture is putting out, as r, g, b from 0 to 255, read from a
+ * universe's channels.
+ *
+ * @param base  0-based index of the fixture's first channel
+ * @param dim   offset of a master dimmer over it, if it has one
+ */
+export function mixedLight(
+  channels: ArrayLike<number>,
+  base: number,
+  layout: ColourLayout,
+  dim?: number,
+): [number, number, number] {
+  const at = (offset: number | undefined): number =>
+    (offset === undefined ? 0 : channels[base + offset] ?? 0);
+  const white = at(layout.w);
+  const sum: [number, number, number] = [at(layout.r) + white, at(layout.g) + white, at(layout.b) + white];
+  if (layout.flags !== undefined) {
+    sum[0] += 255 - at(layout.flags.red);
+    sum[1] += 255 - at(layout.flags.green);
+    sum[2] += 255 - at(layout.flags.blue);
+  }
+  for (const extra of layout.extras ?? []) {
+    const level = at(extra.offset);
+    for (let i = 0; i < 3; i++) sum[i] += level * extra.tint[i];
+  }
+  const scale = dim === undefined ? 1 : at(dim) / 255;
+  for (let i = 0; i < 3; i++) sum[i] = Math.min(255, Math.round(sum[i] * scale));
+  return sum;
+}
+
 export interface SimFixture {
   /** Short label shown under the element in the sim panel (falls back to
    *  `id` when no better name is available). */
@@ -609,7 +662,7 @@ export interface SimFixture {
   /** Live movement channel hints; absent = element doesn't move. */
   movement?: SimMovement;
   render:
-    | { kind: 'globe-rgbw'; r?: number; g?: number; b?: number; w?: number; dim?: number }
+    | ({ kind: 'globe-rgbw'; dim?: number } & ColourLayout)
     | { kind: 'globe-dim';  dim: number }
     | { kind: 'strip-rgb';  pixelCount: number; grid?: SimGrid }
     | { kind: 'strip-rgbw'; pixelCount: number; grid?: SimGrid }
@@ -1687,7 +1740,7 @@ export function fixture(
 
     viz(...kinds: VizKind[]): FixtureInstance {
       const list: VizKind[] = kinds.length > 0 ? kinds : ['color'];
-      const { rgbw, dim } = extractChannelLayout(def);
+      const { rgbw, dim } = lightLayout(def);
       _vizRegistry.push({
         kinds: list,
         universe,
@@ -1971,24 +2024,10 @@ export function fixture(
   const hasStrip = def.channels.some((c) => c.type === 'strip');
   if (!hasStrip) {
     // Resolved by role, not by literal name, so the panel draws whatever
-    // .color() can paint. Matching the exact words 'red', 'green', 'blue',
-    // 'white' and 'dim' would miss a fixture spelled Red_1 or r/g/b: it would
-    // drive correctly on the rig and draw nothing on screen, and with no
-    // channel named 'dim' either, it would register no sim element at all.
-    const byRole = (role: MixRole): number | undefined =>
-      def.channels.find((c) => mixRole(c) === role)?.offset;
-    const r = byRole('red');
-    const g = byRole('green');
-    const b = byRole('blue');
-    const w = byRole('white');
-    const dimNames = dimChannelsOf(def);
-    const dimOffset = dimNames.length > 0
-      ? def.channels.find((c) => c.name === dimNames[0])?.offset
-      : undefined;
-    const hasColor =
-      r !== undefined || g !== undefined || b !== undefined || w !== undefined;
+    // .color() can paint, and every lamp .off() can darken.
+    const { rgbw, dim: dimOffset } = lightLayout(def);
 
-    if (hasColor) {
+    if (rgbw !== undefined) {
       registerSimFixture({
         label: fixtureId,
         type: def.name,
@@ -1998,7 +2037,7 @@ export function fixture(
         fixtureId,
         commands: fixtureCommands(def),
         movement,
-        render: { kind: 'globe-rgbw', r, g, b, w, dim: dimOffset },
+        render: { kind: 'globe-rgbw', ...rgbw, dim: dimOffset },
       });
     } else if (dimOffset !== undefined) {
       registerSimFixture({
@@ -4442,8 +4481,8 @@ export interface VizEntry {
   universe: number;
   startChannel: number;     // 1-based DMX address
   channelCount: number;
-  /** Relative offsets of RGB/W channels if the fixture has them. */
-  rgbw?: { r?: number; g?: number; b?: number; w?: number };
+  /** Relative offsets of the channels that make its colour, if it has any. */
+  rgbw?: ColourLayout;
   /** Relative offset of a dimmer/intensity channel, if present. */
   dim?: number;
   /** Present for pixel strips: number of pixels laid out contiguously. */
@@ -4467,30 +4506,72 @@ export function getVizEntries(): readonly VizEntry[] {
   return _vizRegistry;
 }
 
+/** What the lamps that are not red, green, blue or white look like on screen. */
+const EXTRA_TINTS: Readonly<Record<string, readonly [number, number, number]>> = Object.freeze({
+  amber: [1, 0.55, 0.1],
+  lime: [0.75, 1, 0.25],
+  mint: [0.6, 1, 0.75],
+  cyan: [0, 1, 1],
+  magenta: [1, 0, 1],
+  yellow: [1, 1, 0],
+  indigo: [0.3, 0, 1],
+  // Barely visible in the room, and drawn as the violet glow it has.
+  uv: [0.45, 0.1, 1],
+  ultraviolet: [0.45, 0.1, 1],
+  blacklight: [0.45, 0.1, 1],
+  violet: [0.55, 0.15, 1],
+  warm: [1, 0.7, 0.4],
+  warmwhite: [1, 0.7, 0.4],
+  ww: [1, 0.7, 0.4],
+  cold: [0.8, 0.9, 1],
+  cool: [0.8, 0.9, 1],
+  coldwhite: [0.8, 0.9, 1],
+  coolwhite: [0.8, 0.9, 1],
+  cw: [0.8, 0.9, 1],
+});
+
 /**
- * Walk a FixtureDef and pick out the channel offsets the visualizations
- * care about. Handles plain RGB/RGBW/RGBA PARs, dim-RGB(W), and
- * moving heads with an embedded color engine.
+ * Where a fixture's light comes from, for the sim globe and the inline
+ * visualizations. One reading for both, by the same roles .color() and .off()
+ * use, so a fixture spelled Red_1 or r/g/b is drawn like any other.
+ *
+ * `rgbw` is undefined for a fixture that is a dimmer and nothing else.
  */
-function extractChannelLayout(def: FixtureDef): {
-  rgbw?: { r?: number; g?: number; b?: number; w?: number };
-  dim?: number;
-} {
-  const rgbw: { r?: number; g?: number; b?: number; w?: number } = {};
-  let dim: number | undefined;
+function lightLayout(def: FixtureDef): { rgbw?: ColourLayout; dim?: number } {
+  const master = masterChannelOf(def);
+  const isDimmer = master !== undefined && !isColourNamed(master);
+  const flags = flagsOf(def);
+  const rgbw: ColourLayout = {};
+  const extras: ExtraEmitter[] = [];
+  const taken: Partial<Record<'red' | 'green' | 'blue', number>> = {};
   for (const c of def.channels) {
-    if      (c.name === 'red')   rgbw.r = c.offset;
-    else if (c.name === 'green') rgbw.g = c.offset;
-    else if (c.name === 'blue')  rgbw.b = c.offset;
-    else if (c.name === 'white') rgbw.w = c.offset;
-    // 'amber' falls through: treated as red-ish, not faked as a colour channel
-    else if (c.name === 'dim')   dim = c.offset;
+    if (c.type === 'strip' || !isEmitterChannel(c)) continue;
+    // The master scales the rest, and so do the zone dimmers beside one.
+    if (isDimmer && (c === master || DIM_NAMES.has(bareName(c.name)))) continue;
+    const flag = flags.get(c.name);
+    if (flag !== undefined) {
+      taken[flag] ??= c.offset;
+      continue;
+    }
+    const role = mixRole(c);
+    if (role !== null) {
+      // The first of each: several cells of one colour are one globe.
+      const key = role[0] as 'r' | 'g' | 'b' | 'w';
+      rgbw[key] ??= c.offset;
+      continue;
+    }
+    const bare = bareName(c.name);
+    extras.push({
+      offset: c.offset,
+      name: c.name,
+      tint: Object.hasOwn(EXTRA_TINTS, bare) ? EXTRA_TINTS[bare] : [1, 1, 1],
+    });
   }
-  const hasAnyColor =
-    rgbw.r !== undefined || rgbw.g !== undefined ||
-    rgbw.b !== undefined || rgbw.w !== undefined;
+  if (extras.length > 0) rgbw.extras = extras;
+  const { red, green, blue } = taken;
+  if (red !== undefined && green !== undefined && blue !== undefined) rgbw.flags = { red, green, blue };
   return {
-    rgbw: hasAnyColor ? rgbw : undefined,
-    dim,
+    rgbw: Object.keys(rgbw).length > 0 ? rgbw : undefined,
+    dim: isDimmer ? master.offset : undefined,
   };
 }

@@ -80,7 +80,7 @@ describe('the set-more-than-once notice', () => {
     const p = fixture(1, 'rgb');
     p.color(red);
     p.off();
-    p.red(0.5);
+    (p.red as (v: number) => void)(0.5);
     expect(getOverwrittenChannels().map((c) => c.channel)).toEqual([1]);
   });
 });

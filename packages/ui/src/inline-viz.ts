@@ -41,6 +41,7 @@ import { EditorView, WidgetType, Decoration, type DecorationSet } from '@codemir
 import { StateField, StateEffect } from '@codemirror/state';
 import {
   getVizEntries,
+  mixedLight,
   getUniverseBuffer,
   onTick,
   getCyclePos,
@@ -145,6 +146,7 @@ abstract class VizWidget extends WidgetType {
       if (rgbw.g !== undefined) m = Math.max(m, ch[start + rgbw.g] ?? 0);
       if (rgbw.b !== undefined) m = Math.max(m, ch[start + rgbw.b] ?? 0);
       if (rgbw.w !== undefined) m = Math.max(m, ch[start + rgbw.w] ?? 0);
+      for (const { offset } of rgbw.extras ?? []) m = Math.max(m, ch[start + offset] ?? 0);
       return m / 255;
     }
     if (pixelCount) {
@@ -182,16 +184,7 @@ class ColorSwatchWidget extends VizWidget {
     const { rgbw, dim } = this.entry;
     if (!rgbw && !dim) return;
 
-    const r = rgbw?.r !== undefined ? ch[start + rgbw.r] ?? 0 : 0;
-    const g = rgbw?.g !== undefined ? ch[start + rgbw.g] ?? 0 : 0;
-    const b = rgbw?.b !== undefined ? ch[start + rgbw.b] ?? 0 : 0;
-    const w = rgbw?.w !== undefined ? ch[start + rgbw.w] ?? 0 : 0;
-    // Dimmer (if present) scales the final RGB. No dimmer → pass through.
-    const dimScale = dim !== undefined ? (ch[start + dim] ?? 0) / 255 : 1;
-
-    const rr = Math.min(255, Math.round((r + w) * dimScale));
-    const gg = Math.min(255, Math.round((g + w) * dimScale));
-    const bb = Math.min(255, Math.round((b + w) * dimScale));
+    const [rr, gg, bb] = mixedLight(ch, start, rgbw ?? {}, dim);
     const brightness = Math.max(rr, gg, bb) / 255;
 
     if (brightness < 0.03) {
