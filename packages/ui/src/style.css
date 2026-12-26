@@ -1593,6 +1593,35 @@ button:focus-visible,
   margin-top: 14px;
 }
 
+/* The faders and pads heard so far. A click writes one into the scene. */
+.midi-heard {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 4px 12px;
+  width: 100%;
+}
+.midi-control {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.midi-control:hover { color: var(--accent); }
+.midi-level {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat
+    left / calc(var(--level, 0) * 100%) 100%,
+    var(--border);
+}
+
 /* The output this scene asked for. */
 .output-row.current {
   border-left-color: var(--accent);

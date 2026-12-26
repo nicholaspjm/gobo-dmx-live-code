@@ -10,12 +10,15 @@
  * the wire. usb() and td() use APIs a page does have: WebSerial and WebSocket.
  */
 
+import { controlCall } from './midi-learn.js';
 import {
   connectorNotice,
   enableMidi,
   getMidiClock,
   getMidiInputNames,
-  getSeenControllers,
+  getHeardControls,
+  getMidiLevel,
+  type MidiControl,
   isMidiClockWanted,
   isMidiEnabled,
   isMidiSupported,
@@ -528,6 +531,8 @@ export interface OutputsPanel {
   /** Bring the clock's number up to date without redrawing, which would take
    *  the button out from under a click. */
   refreshTempo: () => void;
+  /** A fader has moved or a pad has been hit. */
+  midiMoved: (control: MidiControl) => void;
 }
 
 /**
@@ -545,8 +550,10 @@ export function mountOutputsPanel(opts: {
   onUsbRequest: () => void;
   /** Put an output call into the scene. The scene still runs on ctrl+enter. */
   onUseCode?: (code: string) => void;
+  /** Write a fader or a pad where the cursor is. */
+  onUseControl?: (control: MidiControl) => void;
 }): OutputsPanel {
-  const { bodyEl, isOpen, onUsbRequest, onUseCode } = opts;
+  const { bodyEl, isOpen, onUsbRequest, onUseCode, onUseControl } = opts;
   let howToStartOpen = false;
 
   /** The number in the clock's row, while there is one. */
@@ -605,6 +612,106 @@ export function mountOutputsPanel(opts: {
     });
 
     row.append(head, plain, now, action);
+    return row;
+  }
+
+  /** The level bars of the controls in the list, while it is on screen. */
+  let midiBars: Array<{ control: MidiControl; el: HTMLElement }> = [];
+  let midiFrame = 0;
+
+  /** Follow the bars until every pad has been let go. */
+  function drawMidiBars(): void {
+    midiFrame = 0;
+    let lit = false;
+    for (const { control, el } of midiBars) {
+      const level = getMidiLevel(control);
+      el.style.setProperty('--level', String(level));
+      if (control.kind === 'pad' && level > 0) lit = true;
+    }
+    if (lit && isOpen()) midiFrame = requestAnimationFrame(drawMidiBars);
+  }
+
+  function midiMoved(control: MidiControl): void {
+    if (!isOpen()) return;
+    const listed = midiBars.some(({ control: c }) =>
+      c.kind === control.kind && c.number === control.number && c.channel === control.channel);
+    if (!listed) refresh();
+    if (midiFrame === 0) midiFrame = requestAnimationFrame(drawMidiBars);
+  }
+
+  /** Faders and pads: whether they are heard, and every one that has been. */
+  function renderMidiRow(): HTMLElement {
+    midiBars = [];
+    const row = document.createElement('div');
+    row.className = 'output-row';
+
+    const head = document.createElement('div');
+    head.className = 'output-row-head';
+    const name = document.createElement('span');
+    name.className = 'output-name';
+    name.textContent = 'midi() and pad()';
+    const tag = document.createElement('span');
+    tag.className = isMidiEnabled() ? 'output-badge ok' : 'output-badge';
+    tag.textContent = !isMidiSupported() ? 'not in this browser' : isMidiEnabled() ? 'listening' : 'off';
+    head.append(name, tag);
+
+    const plain = document.createElement('p');
+    plain.className = 'output-plain';
+    plain.textContent =
+      'Play the lights from a MIDI controller. midi(74) is a fader or a knob, and pad(36) is lit while the pad is '
+      + 'held. To fill in a number, leave the cursor between the brackets and touch the control.';
+
+    const now = document.createElement('p');
+    now.className = 'output-reason';
+    row.append(head, plain, now);
+
+    if (!isMidiSupported()) {
+      now.textContent = 'This browser cannot see MIDI. Chrome, Edge and Firefox can, and so can the desktop app.';
+      return row;
+    }
+    if (!isMidiEnabled()) {
+      now.textContent = 'It turns on by itself when you run a scene that uses it. The browser asks once.';
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'scene-action';
+      action.textContent = 'turn on midi in';
+      // The permission prompt needs a gesture, and this click is one.
+      action.addEventListener('click', () => {
+        void enableMidi().then(refresh).catch((err: unknown) => {
+          now.textContent = (err as Error).message;
+        });
+      });
+      row.appendChild(action);
+      return row;
+    }
+
+    const names = getMidiInputNames();
+    const heard = getHeardControls();
+    now.textContent = (names.length === 0
+      ? 'Listening, and nothing is plugged in yet.'
+      : `Listening to ${names.join(', ')}.`)
+      + (names.length > 0 && heard.length === 0 ? ' Move a fader or hit a pad and it appears here.' : '');
+    if (heard.length === 0) return row;
+
+    const list = document.createElement('div');
+    list.className = 'midi-heard';
+    for (const control of heard.slice(0, 24)) {
+      const call = controlCall(control);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'midi-control';
+      b.title = `Write ${call} where the cursor is. It is on MIDI channel ${control.channel}.`;
+      const label = document.createElement('span');
+      label.textContent = call;
+      const bar = document.createElement('span');
+      bar.className = 'midi-level';
+      bar.style.setProperty('--level', String(getMidiLevel(control)));
+      b.append(label, bar);
+      b.addEventListener('click', () => onUseControl?.(control));
+      midiBars.push({ control, el: bar });
+      list.appendChild(b);
+    }
+    row.appendChild(list);
     return row;
   }
 
@@ -929,68 +1036,7 @@ export function mountOutputsPanel(opts: {
     inHead.textContent = 'inputs';
     bodyEl.appendChild(inHead);
 
-    const midiRow = document.createElement('div');
-    midiRow.className = 'output-row';
-
-    const midiTitle = document.createElement('div');
-    midiTitle.className = 'output-row-head';
-    const midiName = document.createElement('span');
-    midiName.className = 'output-name';
-    midiName.textContent = 'midi(cc)';
-    midiTitle.appendChild(midiName);
-
-    const midiTag = document.createElement('span');
-    midiTag.className = 'output-badge';
-    midiTag.textContent = !isMidiSupported()
-      ? 'not in this browser'
-      : isMidiEnabled() ? 'listening' : 'not connected';
-    if (isMidiEnabled()) midiTag.classList.add('ok');
-    midiTitle.appendChild(midiTag);
-
-    const midiPlain = document.createElement('p');
-    midiPlain.className = 'output-plain';
-    midiPlain.textContent =
-      'Reads a fader or knob on a MIDI controller as a value from 0 to 1 that a scene can use: '
-      + 'midi(74) is controller 74, read live. There is nothing to install; the browser asks for '
-      + 'permission once.';
-
-    const midiReason = document.createElement('p');
-    midiReason.className = 'output-reason';
-    if (!isMidiSupported()) {
-      midiReason.textContent =
-        'This browser has no Web MIDI, so the page cannot see a controller. Chrome, Edge and '
-        + 'Firefox have it; Safari does not.';
-    } else if (!isMidiEnabled()) {
-      midiReason.textContent = 'Turn it on here and allow the browser prompt. midi(74) then works in a scene, and gobo '
-        + 'can follow a MIDI clock.';
-    } else {
-      const names = getMidiInputNames();
-      const seen = getSeenControllers();
-      const heard = seen.length === 0
-        ? ' Move a fader and the controller number appears here.'
-        : ' Heard so far: ' + seen.slice(0, 8).map((s) => `cc ${s.cc}${s.channel === 1 ? '' : ` ch ${s.channel}`}`).join(', ') + '.';
-      midiReason.textContent = (names.length === 0
-        ? 'Listening, but no controller is plugged in.'
-        : `Listening to ${names.join(', ')}.`) + heard;
-    }
-
-    midiRow.append(midiTitle, midiPlain, midiReason);
-
-    if (isMidiSupported() && !isMidiEnabled()) {
-      const action = document.createElement('button');
-      action.type = 'button';
-      action.className = 'scene-action';
-      action.textContent = 'turn on midi in';
-      // The permission prompt needs a gesture, and this click is one.
-      action.addEventListener('click', () => {
-        void enableMidi().then(refresh).catch((err: unknown) => {
-          midiReason.textContent = (err as Error).message;
-        });
-      });
-      midiRow.appendChild(action);
-    }
-
-    bodyEl.appendChild(midiRow);
+    bodyEl.appendChild(renderMidiRow());
     if (isMidiEnabled()) bodyEl.appendChild(renderClockRow());
 
     const foot = document.createElement('div');
@@ -1063,5 +1109,5 @@ export function mountOutputsPanel(opts: {
     if (clockTempoEl.textContent !== text) clockTempoEl.textContent = text;
   }
 
-  return { refresh, refreshTempo };
+  return { refresh, refreshTempo, midiMoved };
 }

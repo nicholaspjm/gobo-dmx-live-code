@@ -68,6 +68,11 @@ import {
   reconnectUsbDmx,
   restoreMidi,
   onMidiStatusChange,
+  enableMidi,
+  isMidiEnabled,
+  midiAskedFor,
+  onMidiInput,
+  type MidiControl,
   onUsbStatusChange,
   restoreLibraryFixtures,
   getSimFixtures,
@@ -166,6 +171,7 @@ import {
 import { describeLinks, runningStatus, type Links, type OutputState } from './output-status.js';
 import { readBpm, showBpm, tappedBpm } from './tempo.js';
 import { keepAwake } from './wake-lock.js';
+import { controlCall, fits, learnSpot } from './midi-learn.js';
 
 // First, so a failure during start-up is already in the log panel when
 // someone opens it.
@@ -366,6 +372,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     saver.saveEdits();
     recent.keep(editorView.state.doc.toString(), true);
     showRecent();
+    turnOnMidiIfUsed(true);
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
@@ -383,6 +390,9 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
         // The line is not on screen, so none is marked.
         return here === null ? `in the scene that is running, ${whole}` : `line ${here}:`;
       });
+    // midi() with nothing in it stops the run, and the fader that is about to
+    // fill it in has to be heard.
+    turnOnMidiIfUsed(false);
     // The bar is one line and clips, and the useful part of an error (the line
     // number, the suggested rename, the channel name) is usually at the end.
     // The console copy lands in the log panel in full, with a timestamp.
@@ -2839,6 +2849,7 @@ _outputsPanel = mountOutputsPanel({
   // is one, so the row can share the top-bar button's handler.
   onUsbRequest: () => { void handleUsbButton(); },
   onUseCode: useOutputCode,
+  onUseControl: useControl,
 });
 
 _panel = mountPanel({
@@ -3074,9 +3085,55 @@ void reconnectUsbDmx().then((reconnected) => {
 });
 
 // The same for MIDI in, when it was on last time and the browser still allows
-// it. Without this a scene using midi() refuses to run after a reload.
+// it.
 onMidiStatusChange(() => _outputsPanel?.refresh());
 void restoreMidi();
+
+/**
+ * Turn MIDI on for a scene that uses it. A run is somebody pressing a key,
+ * which is what the browser wants before it will ask them, so there is no
+ * setting to find first.
+ */
+function turnOnMidiIfUsed(sayIfOn: boolean): void {
+  if (!midiAskedFor() || isMidiEnabled()) return;
+  void enableMidi().then(
+    () => { if (sayIfOn) setStatus('ok', 'midi is on · the scene is listening for your faders and pads'); },
+    (err: unknown) => {
+      const why = (err as Error).name === 'NotAllowedError' || (err as Error).name === 'SecurityError'
+        ? 'The browser is not letting this page use MIDI. Allow it from the icon beside the address, then run again.'
+        : (err as Error).message;
+      console.warn(`[gobo] midi: ${why}`);
+      if (sayIfOn) setStatus('error', why);
+    },
+  );
+}
+
+/**
+ * The next fader to move, or pad to be hit, writes its number where the cursor
+ * is waiting for one. It does not run the scene. See midi-learn.ts.
+ */
+onMidiInput((control) => {
+  _outputsPanel?.midiMoved(control);
+  const { main } = editorView.state.selection;
+  if (!main.empty) return;
+  const spot = learnSpot(editorView.state.doc.toString(), main.head);
+  if (spot === null || !fits(spot, control)) return;
+  writeControl(String(control.number), spot.from, spot.to, control);
+});
+
+/** Put a control into the scene at the cursor, for the panel's list. */
+function useControl(control: MidiControl): void {
+  const { main } = editorView.state.selection;
+  const spot = learnSpot(editorView.state.doc.toString(), main.head);
+  if (spot !== null && fits(spot, control)) writeControl(String(control.number), spot.from, spot.to, control);
+  else writeControl(controlCall(control), main.from, main.to, control);
+  editorView.focus();
+}
+
+function writeControl(insert: string, from: number, to: number, control: MidiControl): void {
+  editorView.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true });
+  setStatus('', `${control.kind} ${control.number} is in the scene · ${runKeys()} to run it`);
+}
 
 /** Connect or disconnect the interface. Called by the outputs panel's usb
  *  row, which is why it is a named function rather than an inline handler. */

@@ -541,6 +541,43 @@ describe('a MIDI knob inside a pattern', () => {
   });
 });
 
+describe('MIDI pads in a scene', () => {
+  it('light a channel, choose a look and choose from a list', async () => {
+    const input: { id: string; onmidimessage: ((e: { data: number[] }) => void) | null } = { id: 'a', onmidimessage: null };
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { requestMIDIAccess: async () => ({ inputs: new Map([['a', input]]), onstatechange: null }) },
+    });
+    const midi = await import('./midi-in.js');
+    const levels = (): number[] => { core.tick(0.1); return [...core.getUniverseBuffer(0)].slice(0, 3); };
+    try {
+      await midi.enableMidi();
+      run(`low: { ch(2, 0.2) }
+high: { ch(2, 1) }
+ch(1, pad(36).mul(0.5))
+cue(low, high, pads(40, 41))
+ch(3, pads(40, 41).pick([0, 1]))`);
+      expect(levels()).toEqual([0, 51, 0]);
+      input.onmidimessage?.({ data: [0x99, 36, 127] });
+      input.onmidimessage?.({ data: [0x99, 41, 127] });
+      expect(levels()).toEqual([128, 255, 255]);
+      input.onmidimessage?.({ data: [0x89, 36, 0] });
+      expect(levels()).toEqual([0, 255, 255]);
+    } finally {
+      midi.resetMidi();
+      if (had) Object.defineProperty(globalThis, 'navigator', had);
+      else delete (globalThis as Record<string, unknown>).navigator;
+    }
+  });
+
+  it('leave their names for a scene that wants them', () => {
+    run("const pad = fixture(1, 'dim')\npad.dim(1)");
+    core.tick(0.1);
+    expect(core.getUniverseBuffer(0)[0]).toBe(255);
+  });
+});
+
 describe('smooth()', () => {
   const rgb = (t: number): number[] => { core.tick(t); return [...core.getUniverseBuffer(0)].slice(0, 3); };
 

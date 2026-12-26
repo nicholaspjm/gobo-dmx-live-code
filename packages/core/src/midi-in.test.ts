@@ -10,8 +10,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
-  enableMidi, getMidiClock, getSeenControllers, isMidiClockWanted, isMidiEnabled, isMidiSupported, midiCC, resetMidi,
-  setMidiClockWanted,
+  enableMidi, getHeardControls, getMidiClock, getMidiInputNames, getMidiLevel, isMidiClockWanted, isMidiEnabled,
+  isMidiSupported, midiAskedFor, midiCC, midiPad, midiPads, onMidiInput, resetMidi, setMidiClockWanted,
 } from './midi-in.js';
 import { getBPM, isFollowingClock } from './scheduler.js';
 
@@ -54,8 +54,18 @@ describe('midi in', () => {
     await expect(enableMidi()).rejects.toThrow(/no Web MIDI/);
   });
 
-  it('refuses a controller before anything is connected, and says where to turn it on', () => {
-    expect(() => midiCC(74)).toThrow(/MIDI is not connected yet.*outputs panel/s);
+  it('sits at its start before MIDI is on, and says the scene wants it', () => {
+    expect(midiAskedFor()).toBe(false);
+    expect(read(midiCC(74, { start: 0.5 }))).toBe(0.5);
+    expect(midiAskedFor()).toBe(true);
+    expect(midiAskedFor()).toBe(false);
+  });
+
+  it('asks for the number to be filled in, and for MIDI so it can be', () => {
+    expect(() => midiCC()).toThrow(/move a fader.*writes it in/);
+    expect(midiAskedFor()).toBe(true);
+    expect(() => midiPad()).toThrow(/hit a pad/);
+    expect(() => midiPads()).toThrow(/hit a pad/);
   });
 
   it('reads a controller as 0..1, not 0..127', async () => {
@@ -68,16 +78,17 @@ describe('midi in', () => {
     expect(read(midiCC(74))).toBe(0);
   });
 
-  it('keeps controllers on different channels apart', async () => {
-    // Two controllers on one desk commonly send the same CC on different
-    // channels, and silently reading the other one is maddening to debug with
-    // a fader in your hand.
+  it('hears a controller on any channel, and keeps them apart when one is named', async () => {
+    // Two controllers on one desk can send the same CC on different channels.
     stubMidi();
     await enableMidi();
     input.send(0xb0, 20, 127);          // ch 1
     input.send(0xb1, 20, 0);            // ch 2, same CC
-    expect(read(midiCC(20))).toBe(1);
+    expect(read(midiCC(20, { channel: 1 }))).toBe(1);
     expect(read(midiCC(20, { channel: 2 }))).toBe(0);
+    expect(read(midiCC(20))).toBe(0);   // whichever moved last
+    input.send(0xb0, 20, 127);
+    expect(read(midiCC(20))).toBe(1);
   });
 
   it('reads an untouched controller as its start, not as black', async () => {
@@ -90,20 +101,30 @@ describe('midi in', () => {
     expect(read(midiCC(99, { start: 1 }))).toBe(1);
   });
 
-  it('ignores messages that are not control changes', async () => {
+  it('lists what it has heard, once each, newest first, with where it is now', async () => {
     stubMidi();
     await enableMidi();
-    input.send(0x90, 60, 127);          // note on, not a CC
-    expect(getSeenControllers()).toHaveLength(0);
+    input.send(0xb0, 7, 127);
+    input.send(0x99, 36, 127);
+    input.send(0xb0, 7, 0);
+    input.send(0xa9, 36, 90);           // pressure, which is neither
+    expect(getHeardControls()).toEqual([
+      { kind: 'pad', number: 36, channel: 10 }, { kind: 'fader', number: 7, channel: 1 },
+    ]);
+    expect(getHeardControls().map(getMidiLevel)).toEqual([1, 0]);
   });
 
-  it('remembers which controllers have moved, so the panel can list them', async () => {
+  it('is not pointed at by a worn knob that chatters', async () => {
     stubMidi();
     await enableMidi();
+    const told: number[] = [];
+    onMidiInput((c) => told.push(c.number));
     input.send(0xb0, 7, 64);
-    input.send(0xb2, 11, 64);
-    const seen = getSeenControllers();
-    expect(seen.map((s) => `${s.channel}:${s.cc}`).sort()).toEqual(['1:7', '3:11']);
+    input.send(0xb0, 7, 65);
+    input.send(0xb0, 7, 64);
+    input.send(0xb0, 9, 10);
+    input.send(0xb0, 9, 20);
+    expect(told).toEqual([7, 9, 9]);
   });
 
   it('refuses a controller number or channel outside the range', async () => {
@@ -112,6 +133,87 @@ describe('midi in', () => {
     expect(() => midiCC(200)).toThrow(/whole number from 0 to 127/);
     expect(() => midiCC(74, { channel: 0 })).toThrow(/from 1 to 16/);
     expect(() => midiCC(74, { start: 5 })).toThrow(/from 0 to 1/);
+    expect(() => midiPad(128)).toThrow(/whole number from 0 to 127/);
+    expect(() => midiPad(36, { fade: -1 })).toThrow(/how many seconds/);
+    expect(() => midiPad(36, { hold: true } as never)).toThrow(/no option named "hold"/);
+  });
+});
+
+describe('pads', () => {
+  const ON = 0x99;                      // pads mostly send on channel 10
+  const OFF = 0x89;
+
+  it('is as high as it was hit while it is held, on any channel', async () => {
+    stubMidi();
+    await enableMidi();
+    const p = midiPad(36);
+    expect(read(p)).toBe(0);
+    input.send(ON, 36, 127);
+    expect(read(p)).toBe(1);
+    expect(read(midiPad(36, { channel: 1 }))).toBe(0);
+    input.send(OFF, 36, 64);
+    expect(read(p)).toBe(0);
+    input.send(ON, 36, 127);
+    input.send(ON, 36, 0);              // how most gear says off
+    expect(read(p)).toBe(0);
+  });
+
+  it('fades out after it is let go', async () => {
+    stubMidi();
+    await enableMidi();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const p = midiPad(36, { fade: 2 });
+    input.send(ON, 36, 127);
+    clock.mockReturnValue(9000);
+    expect(read(p)).toBe(1);
+    input.send(OFF, 36, 0);
+    clock.mockReturnValue(10_000);
+    expect(read(p)).toBeCloseTo(0.5, 5);
+    clock.mockReturnValue(12_000);
+    expect(read(p)).toBe(0);
+    clock.mockRestore();
+  });
+
+  it('is a switch with toggle, and stays where it was left when the scene runs again', async () => {
+    stubMidi();
+    await enableMidi();
+    input.send(ON, 36, 100);            // before any scene used it
+    input.send(OFF, 36, 0);
+    expect(read(midiPad(36, { toggle: true }))).toBe(0);
+    input.send(ON, 36, 20);
+    input.send(OFF, 36, 0);
+    expect(read(midiPad(36, { toggle: true }))).toBe(1);
+    input.send(ON, 36, 20);
+    expect(read(midiPad(36, { toggle: true }))).toBe(0);
+  });
+
+  it('lets go of a pad on a box that is unplugged', async () => {
+    input = new FakeInput();
+    const map = new Map([[input.id, input]]);
+    const access = { inputs: map, onstatechange: null as (() => void) | null };
+    (globalThis as unknown as { navigator: unknown }).navigator = { requestMIDIAccess: async () => access };
+    await enableMidi();
+    input.send(ON, 36, 127);
+    access.onstatechange?.();
+    expect(read(midiPad(36))).toBe(1);
+    map.clear();
+    access.onstatechange?.();
+    expect(read(midiPad(36))).toBe(0);
+    expect(getMidiInputNames()).toEqual([]);
+  });
+
+  it('says which of a set was hit last', async () => {
+    stubMidi();
+    await enableMidi();
+    const p = midiPads(36, 37, 38);
+    expect(read(p)).toBe(0);
+    input.send(ON, 38, 1);
+    expect(read(p)).toBe(2);
+    input.send(ON, 50, 127);            // not one of them
+    input.send(OFF, 38, 0);
+    expect(read(p)).toBe(2);
+    input.send(ON, 37, 127);
+    expect(read(midiPads(36, 37, 38))).toBe(1);
   });
 });
 

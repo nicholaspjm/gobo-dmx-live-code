@@ -25,7 +25,7 @@
  *                       whole show
  *   gobo-pattern        where movement comes from: the waveforms, mini, cat,
  *                       stack and their kin, and the values moved by hand,
- *                       slider and midi
+ *                       slider, midi and pad
  *   gobo-pattern-chain  pattern TRANSFORMS: .slow .fast .range .every .mul,
  *                       plus bare `register` (it defines a new chain method,
  *                       so it belongs to this family)
@@ -191,7 +191,7 @@ const BARE_TOKENS = buildTable([
     'polymeter', 'pm', 'polyrhythm', 'pr',
     'pulse', 'strobe', 'flash', 'flicker', 'adsr',
     // Values moved by hand, read as patterns.
-    'slider', 'midi', 'mouseX', 'mouseY',
+    'slider', 'midi', 'pad', 'pads', 'mouseX', 'mouseY',
   ]],
   // The whole rig's level.
   [intensityMark,    ['all', 'hush']],

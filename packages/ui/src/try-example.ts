@@ -41,7 +41,7 @@ const VALUES: Record<string, string> = {
 
 /** Examples that need hardware, a fixture nobody has, or are shown as an error. */
 const NEEDS_MORE = [
-  /\b(?:usb|midi|artnet|sacn|osc|mock|td|hush|listFixtures)\s*\(/,
+  /\b(?:usb|midi|pads?|artnet|sacn|osc|mock|td|hush|listFixtures)\s*\(/,
   /\bhead\.(?:color|gobo|prism|set|slots)\b/,          // a colour or gobo wheel
   /^\s*\{ (?:offset|name):/m,                          // one entry out of a definition
   /…/, /refused/, /'(?:house-par|my-wash|my-bar)'/,

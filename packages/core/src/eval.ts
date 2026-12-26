@@ -89,7 +89,7 @@ import {
   sendConfig, releaseConnector, connectDirect, disconnectDirect, getOutputConfig, isBlockedAsMixedContent, isConnected,
 } from './websocket.js';
 import { isUsbConnected, isUsbDmxSupported, setUsbUniverse } from './usb-dmx.js';
-import { midiCC } from './midi-in.js';
+import { midiCC, midiPad, midiPads } from './midi-in.js';
 import {
   clearPatternVizRegistry,
   holdPatternViz,
@@ -1722,15 +1722,15 @@ const MUSIC_NAMES: Record<string, string> = {
   note: 'note() is a pitch, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\', or .range(0, 1) on any pattern.',
   n: 'n() picks notes from a scale, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\'.',
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
-  cc: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
+  cc: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)).',
   bpm: 'setBPM(120) sets the tempo, and so does setcpm(30): 30 bars a minute.',
   hsl: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
   hsv: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
   rainbow: 'wash.color(hue(saw.slow(8))) goes round the colour wheel, and strip.rainbowChase() sends it along a strip.',
-  midin: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)). Turn MIDI in on in the outputs panel first.',
-  midikeys: 'gobo reads MIDI faders and program changes, not keys. A fader is midi(number), as in wash.dim(midi(1)).',
-  gamepad: 'gobo does not read a gamepad. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
-  enableMotion: 'gobo does not read the motion of a phone. What it does read is slider(), midi(number), mouseX, mouseY and keyDown().',
+  midin: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)).',
+  midikeys: 'a MIDI pad or key is pad(number) here, on any device: strb.strobe(pad(36)) is lit while it is held.',
+  gamepad: 'gobo does not read a gamepad. What it does read is slider(), midi(number), pad(number), mouseX, mouseY and keyDown().',
+  enableMotion: 'gobo does not read the motion of a phone. What it does read is slider(), midi(number), pad(number), mouseX, mouseY and keyDown().',
   initHydra: 'gobo has no Hydra visuals. screen() paints the page behind the code from a pattern, as a light would.',
 };
 
@@ -2104,6 +2104,9 @@ function optionalNames(code: string): Record<string, unknown> {
   const names: Record<string, unknown> = {
     ...MORE_COLORS,
     hue,
+    // Pads on a MIDI box. A scene may well have called a light one of these.
+    pad: midiPad,
+    pads: midiPads,
     ..._optionalCtx,
     // The other spellings Strudel's editor knows.
     setCps: setcps,
@@ -2247,9 +2250,9 @@ function sceneContext(): Record<string, unknown> {
     cue,
     pick,
     /**
-     * A MIDI controller, as a value a channel can take.
+     * A MIDI fader, as a value a channel can take.
      *
-     * midi(74) is CC 74 on channel 1, 0..1, read live, so the fader moves the
+     * midi(74) is controller 74, 0..1, read live, so the fader moves the
      * light on the next tick rather than on the next run, the way slider()
      * does. A controller nobody has touched reads as `start` rather than zero,
      * so a scene does not come up black waiting to be wiggled.
