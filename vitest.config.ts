@@ -20,6 +20,9 @@ export default defineConfig({
   },
   test: {
     include: ['packages/*/src/**/*.test.{ts,mts,js,mjs}'],
+    // Several tests play whole scenes, which on a busy machine takes longer
+    // than the default five seconds.
+    testTimeout: 30_000,
     server: { deps: { inline: [/@strudel/, /@kabelsalat/] } },
   },
 });

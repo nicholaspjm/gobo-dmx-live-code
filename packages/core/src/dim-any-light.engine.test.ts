@@ -82,7 +82,7 @@ describe('.dim() on a light with no dimmer', () => {
   });
 
   it('is white on a light nothing coloured, and says so', () => {
-    expect(run("fixture(1, 'rgbw').dim(0.5)").warning).toContain('was dimmed but never coloured');
+    expect(run("fixture(1, 'rgbw').dim(0.5)").warning).toContain('the scene never gives it a colour');
     core.tick(0.1);
     expect([...core.getUniverseBuffer(0).slice(0, 4)]).toEqual([128, 128, 128, 0]);
   });

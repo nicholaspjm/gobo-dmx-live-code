@@ -119,7 +119,10 @@ export function nextFreeAddress(
  * clash with nothing in `taken`. One light keeps the bare name if it is free;
  * several are numbered from 1, skipping any number already used.
  */
-export function pickNames(base: string, count: number, taken: ReadonlySet<string>): { lights: string[]; group: string | null } {
+export function pickNames(name: string, count: number, taken: ReadonlySet<string>): { lights: string[]; group: string | null } {
+  // Several called "pars" are par1, par2 and so on, in a group called pars.
+  const one = /(?:sh|ch|x)es$/.test(name) ? name.slice(0, -2) : /[^su]s$/.test(name) && name.length > 3 ? name.slice(0, -1) : name;
+  const base = count > 1 ? one : name;
   const lights: string[] = [];
   if (count === 1 && !taken.has(base)) {
     lights.push(base);

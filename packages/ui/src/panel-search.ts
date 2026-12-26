@@ -57,6 +57,9 @@ export function findPlaces(places: readonly Place[], query: string): Place[] {
     .map((x) => x.place);
 }
 
+/** Fixtures added by each press of "show more". */
+const MORE_FIXTURES = 24;
+
 const heading = (text: string): string => `<div class="doc-results-divider">${text}</div>`;
 
 /** Returns what draws the results for a query, with `tab` the page behind it. */
@@ -68,21 +71,31 @@ export function mountPanelSearch(opts: {
 }): (query: string, tab: string) => void {
   const { bodyEl } = opts;
   let found: Place[] = [];
+  /** How many more fixtures were asked for, for this query. */
+  let more = 0;
+  let last: [query: string, tab: string] = ['', ''];
 
   bodyEl.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('[data-more-fixtures]')) {
+      const top = bodyEl.scrollTop;
+      more += MORE_FIXTURES;
+      draw(...last);
+      bodyEl.scrollTop = top;
+      return;
+    }
     const at = (e.target as HTMLElement).closest<HTMLElement>('[data-place]')?.dataset.place;
     if (at !== undefined) found[Number(at)]?.go();
   });
 
-  return (query, tab) => {
+  const draw = (query: string, tab: string): void => {
     found = findPlaces(opts.places(), query);
     const docs = searchDocs(query);
     const first = tab === 'fixtures';
-    const limit = first ? 12 : 4;
+    const limit = (first ? 12 : 4) + more;
     const fixtures = opts.fixtures(query, limit);
     const lights = fixtures.found === 0 ? '' : heading('fixtures') + fixtures.html
       + (fixtures.found > limit
-        ? `<div class="doc-results-more">${fixtures.found - limit} more fixtures match. Another word narrows it down.</div>` : '');
+        ? `<button type="button" class="scene-action doc-results-more" data-more-fixtures>show more · ${fixtures.found - limit} left</button>` : '');
     const go = found.length === 0 ? '' : `<div class="place-list">${found.map((p, i) => `
       <button type="button" class="doc-link" data-place="${i}">
         <span class="doc-link-label">
@@ -96,5 +109,11 @@ export function mountPanelSearch(opts: {
       ? `<div class="doc-empty">Nothing matches “${escapeHtml(query.trim())}”. Try a shorter word.</div>`
       : `<div class="doc-results">${html}</div>`;
     bodyEl.scrollTop = 0;
+  };
+
+  return (query, tab) => {
+    if (query !== last[0] || tab !== last[1]) more = 0;
+    last = [query, tab];
+    draw(query, tab);
   };
 }

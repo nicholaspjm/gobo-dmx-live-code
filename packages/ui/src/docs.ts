@@ -143,16 +143,16 @@ export const DOCS: DocSection[] = [
   // or removed in examples.ts appears or disappears here with no second edit.
   {
     category: 'examples',
-    title: 'one idea each',
-    blurb: 'Short scenes to learn from. The commented lines swap in for the live one above them.',
-    entries: bundled('lesson'),
-  },
-  {
-    category: 'examples',
     title: 'starter scenes',
     blurb:
       'Common rigs with a few looks ready to pick. Open the closest one, put in your own lights and addresses, and play. Strobe and blinder scenes flash, so warn an audience.',
     entries: bundled('starter'),
+  },
+  {
+    category: 'examples',
+    title: 'one idea each',
+    blurb: 'Short scenes to learn from. The commented lines swap in for the live one above them.',
+    entries: bundled('lesson'),
   },
   {
     category: 'examples',
@@ -207,21 +207,21 @@ export const DOCS: DocSection[] = [
         name: 'artnet',
         signature: "artnet(host='127.0.0.1', port=6454)",
         description:
-          'Needs the connector. Sends Art-Net DMX packets through it. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. The outputs page has a button that finds the nodes on your network and writes the line for each. Port defaults to 6454. One ArtDmx packet per universe per tick, so multi-universe works by putting fixtures on different universes.',
+          'Needs the gobo app, or the connector beside this page. Sends Art-Net DMX packets. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. While the app or the connector is running, the outputs page has a button that finds the nodes on your network and writes the line for each. Universes count from 0 here, as they do in Art-Net; a box that counts from 1 calls the first one universe 1. Port defaults to 6454. One ArtDmx packet per universe per tick, so multi-universe works by putting fixtures on different universes.',
         example: "artnet('2.0.0.100')",
       },
       {
         name: 'osc',
         signature: "osc(host='127.0.0.1', port=9000)",
         description:
-          'Needs the connector, because OSC goes out as network packets, like Art-Net. Sends every active channel as an OSC message through it. host is the destination: the machine running the receiver, or 127.0.0.1 if that is this machine. Address format: /gobo/<universe>/<channel>, one float arg in [0,1]. Works with the TouchDesigner OSC In CHOP.',
+          'Needs the gobo app or the connector, like Art-Net. Sends every active channel as an OSC message. host is the destination: the machine running the receiver, or 127.0.0.1 if that is this machine. Address format: /gobo/<universe>/<channel>, one float arg in [0,1]. Works with the TouchDesigner OSC In CHOP.',
         example: "osc('127.0.0.1', 9000)",
       },
       {
         name: 'sacn',
         signature: "sacn(universe=1, priority=100, network='')",
         description:
-          'Needs the connector, for the same reason as Art-Net. Multicast sACN (E1.31) packets through it. Priority 0-200, universe 1-63999. With two networks on, wifi and a cable say, the computer picks which one it leaves by. To choose, give any address on the lighting network last: this computer\'s, or the node\'s.',
+          'Needs the gobo app or the connector, like Art-Net. Sends multicast sACN (E1.31) packets. Priority 0-200, universe 1-63999. With two networks on, wifi and a cable say, the computer picks which one it leaves by. To choose, give any address on the lighting network last: this computer\'s, or the node\'s.',
         example: "sacn(1, 100)\n\n// out of the port that is on 2.x\nsacn(1, 100, '2.0.0.10')",
       },
       {
@@ -242,7 +242,7 @@ export const DOCS: DocSection[] = [
         name: 'mock',
         signature: 'mock()',
         description:
-          "Needs the connector, because the printing happens inside it. Console-log mode: nothing goes out over UDP or WebSocket; the connector prints active channels ~2x per second. Use it to verify patterns with the rig off.",
+          "Needs the connector, because the printing happens there. Console-log mode: nothing goes out over UDP or WebSocket; the connector prints active channels ~2x per second. Use it to verify patterns with the rig off.",
         example: 'mock()',
       },
     ],
@@ -259,6 +259,39 @@ export const DOCS: DocSection[] = [
   },
 
   {
+    category: 'output',
+    title: 'lighting words',
+    blurb: 'New to lights? These are the words the rest of the docs use.',
+    entries: [
+      { name: 'DMX', signature: 'the signal stage lights listen to',
+        description: 'One cable goes from the sender to the first light, on to the next, and so on. It carries 512 numbers, over and over, about forty times a second.' },
+      { name: 'channel and address', signature: 'fixture(1, …) starts at channel 1',
+        description: 'A channel is one of the 512 numbers, from 0 to 255. A light uses a few in a row: one for red, one for green, and so on. Its address is the first of them. It is set on the light itself, often shown as d001. Two lights on one address do the same thing.' },
+      { name: 'mode', signature: 'how many channels the light uses',
+        description: 'Most lights have a few modes, picked on the same menu as the address. The scene has to use the one that is set, so the fixtures page lists them by channel count.' },
+      { name: 'universe', signature: "fixture(1, 'rgb', 1) is on the second one",
+        description: 'One set of 512 channels, which is what one DMX cable carries. gobo counts them from 0, as Art-Net does. Some boxes count from 1.' },
+      { name: 'node', signature: "artnet('2.0.0.50') sends to the one at that address",
+        description: 'A box that takes Art-Net or sACN from the network and puts DMX on a cable. A USB DMX box does the same from a USB port.' },
+      { name: 'patch', signature: "const par = fixture(1, 'dim-rgb')",
+        description: 'To say which light is at which address. In gobo it is these lines at the top of a scene.' },
+    ],
+  },
+
+  {
+    category: 'output',
+    title: 'before a show',
+    entries: [
+      { name: 'your first real light', signature: 'one par, one USB box, one cable',
+        description: 'An LED par, a USB DMX box of the Enttec DMX USB Pro type and a DMX cable are enough. The cheapest USB cables, sold as open DMX, do not work. Set the light to address 1, and pick its mode on the fixtures page.' },
+      { name: "a venue's lights", signature: 'what to ask',
+        description: 'The make and model of each light, and the mode, address and universe it is set to. How you can send to them: a node on their network and its address, or a DMX cable for your own box. And what their desk does while you play, because two things sending to the same lights fight.' },
+      { name: 'if something crashes', signature: 'what the lights do',
+        description: 'If the page closes or crashes, the app or the connector darkens the lights it had. If the whole computer goes down, a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.' },
+    ],
+  },
+
+  {
     category: 'patterns',
     title: 'clock',
     entries: [
@@ -266,7 +299,7 @@ export const DOCS: DocSection[] = [
         name: 'setBPM',
         signature: 'setBPM(bpm)',
         description:
-          'Set the scheduler tempo. One pattern cycle is 4 beats (a bar), so .fast(4) gives one pulse per beat at any tempo. At 120 BPM a cycle lasts 2 seconds.',
+          'Set the scheduler tempo. One pattern cycle is 4 beats (a bar), so .fast(4) gives one pulse per beat at any tempo. At 120 BPM a cycle lasts 2 seconds. A tempo tapped or typed at the top stays, through every run and change of look, until the number here changes.',
         example: 'setBPM(128)',
       },
     ],
@@ -662,6 +695,13 @@ export const DOCS: DocSection[] = [
         description:
           'How long each step takes to come up, and how long it keeps glowing after it ends. In beats, so they follow the tempo. A fade out is the tail that makes a chase look like one: the light the chase has left is still going out as the next comes up.',
         example: "wash.dim('1 - 1 -'.fadeIn(0.5))       // swells in\nwash.dim('1 - - -'.fadeOut(2))        // glows after the hit",
+      },
+      {
+        name: 'a slow colour fade',
+        signature: '.color(wave.palette([…]))',
+        description:
+          'A slow wave through a list of colours fades from one to the next and back. .slow(8) takes eight bars.',
+        example: 'wash.color(sine.slow(8).palette([blue, magenta]))',
       },
       {
         name: '.clip · .legato',
@@ -1528,9 +1568,9 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'implied dimmer',
-        signature: 'an unset master dimmer',
+        signature: 'a dimmer, shutter, pan or tilt the scene never sets',
         description:
-          "On a fixture whose master dimmer gates everything else, painting a colour and never touching the dimmer leaves the light dark. So at the end of a run, any dimmer that gated an emitter the scene drove and that the scene never set itself is raised to full, and the run names the ones it raised. Set dim() yourself, anywhere in the scene, and it stays as written, a deliberate blackout included.",
+          "On a fixture whose master dimmer gates everything else, painting a colour and never touching the dimmer leaves the light dark. So at the end of a run, any dimmer that gated an emitter the scene drove and that the scene never set itself is raised to full, and the run names the ones it raised. Set dim() yourself, anywhere in the scene, and it stays as written, a deliberate blackout included. A shutter that is shut at 0 is opened the same way, and a head the scene never points sits at the middle of its pan and tilt.",
         example:
           "const wash = fixture(1, 'dim-rgb')\nwash.color(red)   // dimmer raised at the end of the run, and reported\n\nwash.dim(0.4)     // said out loud, so left alone",
       },
@@ -2154,7 +2194,7 @@ export const DOCS: DocSection[] = [
     entries: [
       {
         name: 'Ctrl+Enter',
-        signature: 'Ctrl+Enter  ·  Alt+Enter',
+        signature: 'Ctrl+Enter  ·  Alt+Enter  ·  Cmd+Enter',
         description: 'Evaluate the whole editor. Clears previous patterns first. Settings has a switch that swaps this with Ctrl+Shift+Enter, so the plain chord takes the block instead. Alt+Enter does the same, as it does in strudel.',
       },
       {
@@ -2556,10 +2596,19 @@ export interface RecentRow {
   name: string;
   /** When it was last used, and how long it is. */
   about: string;
+  /** Just taken off the list: the row offers it back. */
+  gone?: boolean;
 }
 
 function recentRow(r: RecentRow): string {
   const id = escapeHtml(r.id);
+  if (r.gone) {
+    return `
+    <div class="recent-row gone" role="status">
+      <span class="doc-signature">removed ${escapeHtml(r.name)}</span>
+      <button type="button" class="scene-action" data-restore-recent="${id}">undo</button>
+    </div>`;
+  }
   return `
     <div class="recent-row">
       <button type="button" class="doc-link" data-open-recent="${id}">
@@ -2590,13 +2639,14 @@ export function wireRows(el: HTMLElement): void {
   };
   el.addEventListener('click', (ev) => {
     const row = (ev.target as HTMLElement).closest<HTMLElement>(
-      '[data-load-example], [data-open-recent], [data-forget-recent], [data-scene-action], [data-panel-link], [data-tab-link], .doc-try',
+      '[data-load-example], [data-open-recent], [data-forget-recent], [data-restore-recent], [data-scene-action], [data-panel-link], [data-tab-link], .doc-try',
     );
     if (!row) return;
     const d = row.dataset;
     say('gobo:load-example', d.loadExample);
     say('gobo:open-recent', d.openRecent);
     say('gobo:forget-recent', d.forgetRecent);
+    say('gobo:restore-recent', d.restoreRecent);
     say('gobo:scene-action', d.sceneAction);
     say(OPEN_PANEL_EVENT, d.panelLink);
     say(DOCS_TOPIC_EVENT, d.tabLink);

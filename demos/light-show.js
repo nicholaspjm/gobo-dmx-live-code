@@ -1,6 +1,6 @@
 // a set that plays itself · four pars, two moving heads and a pixel strip
 // ctrl+enter, then watch: eight bars of each look, round and round. To follow a
-// track, set its tempo here, tap T on the beat, and press sync on the one.
+// track, set its tempo here, press tap on the beat (alt+t), and sync on the one (alt+s).
 setBPM(124)
 
 const par1 = fixture(1, 'dim-rgbw')

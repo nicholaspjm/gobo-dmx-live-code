@@ -79,6 +79,7 @@ import {
   raiseImpliedDimmers,
   raiseImpliedEmitters,
   openImpliedShutters,
+  centreUnaimedHeads,
   spreadFinePositions,
   setStripEffectWaveforms,
   findFixtureDef,
@@ -98,7 +99,7 @@ import {
   PATTERN_VIZ_METHOD_NAMES,
   patternVizKindOf,
 } from './pattern-viz.js';
-import { beginCues, registerCues, getSelectedCue } from './cues.js';
+import { beginCues, registerCues, getSelectedCue, setPlayingLook } from './cues.js';
 import { screen, clearScreens } from './screen.js';
 import { slider, pick, clearControls, clearPickers, getControls, getPickers, holdControls, setLiveSource } from './controls.js';
 
@@ -1032,6 +1033,29 @@ export function isUsbNamed(): boolean {
   return _usbNamed;
 }
 
+/** The tempo the last run asked for. See setSceneTempo(). */
+let _sceneBpm: number | null = null;
+
+/** Another scene is in the editor, so the tempo it asks for is new. */
+export function forgetSceneTempo(): void {
+  _sceneBpm = null;
+}
+
+/**
+ * Set the tempo a run asks for, if it is not the one the last run asked for.
+ *
+ * A tempo tapped or typed at the top belongs to the music in the room, and the
+ * number in the code is only where the scene started. Every ctrl+enter and
+ * every change of look runs the scene again, so taking the number each time
+ * threw the tap away at the next edit. The same rule as slider(): the code
+ * wins when the number written there changes.
+ */
+function setSceneTempo(bpm: number): void {
+  const same = bpm === _sceneBpm;
+  _sceneBpm = bpm;
+  if (!same) setBPM(bpm);
+}
+
 /** Apply a run's buffered calls. Call after the staged defs are committed. */
 function flushSideEffects(buffer: SideEffectBuffer): void {
   // Outputs the last scene used and this one does not are darkened and let go,
@@ -1043,7 +1067,7 @@ function flushSideEffects(buffer: SideEffectBuffer): void {
     if (buffer.usb === null) _usbNamed = false;
   }
   if (buffer.config !== null) sendConfig(buffer.config);
-  if (buffer.bpm !== null) setBPM(buffer.bpm);
+  if (buffer.bpm !== null) setSceneTempo(buffer.bpm);
   if (buffer.direct !== null) applyDirect(buffer.direct.host, buffer.direct.port);
   if (buffer.usb !== null) applyUsb(buffer.usb.universe);
 }
@@ -1545,6 +1569,7 @@ function cueBySelector(
       _implied.push(...raiseImpliedDimmers());
       _impliedColour.push(...raiseImpliedEmitters());
       _opened.push(...openImpliedShutters());
+      centreUnaimedHeads();
     } catch (err) {
       // The redirect must not outlive the look that threw, or every later
       // write in the run lands in a map nobody reads and the scene commits
@@ -1582,7 +1607,14 @@ function cueBySelector(
   }
 
   // No single name to report: the scene is choosing, and what it chooses
-  // changes between one frame and the next.
+  // changes between one frame and the next. The bar asks as it goes.
+  setPlayingLook((cycle) => {
+    try {
+      return names[selectedIndex(selector, names, cycle, cycle) ?? -1] ?? null;
+    } catch {
+      return null;   // the channels report a selector that throws
+    }
+  });
   return null;
 }
 
@@ -2492,6 +2524,7 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
     _impliedColour.push(...raiseImpliedEmitters());
     _opened.push(...openImpliedShutters());
     applyMissingDimmers();
+    centreUnaimedHeads();
     spreadFinePositions();
     // Last, so the grand master also scales a dimmer gobo raised for the
     // scene. Still inside the run, so it commits or rolls back with it.
@@ -2529,13 +2562,13 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
       const impliedColour = [...new Set(_impliedColour)];
       const impliedNote = implied.length === 0
         ? null
-        : `brightness inferred: ${implied.join(', ')}. ` +
-          `Write .dim(…) on the fixture to say otherwise.`;
+        : `dimmer opened: ${implied.join(', ')}, because the scene never sets it. ` +
+          `Write .dim(…) to choose a level.`;
       // The same rule from the other end, reported the same way.
       const impliedColourNote = impliedColour.length === 0
         ? null
-        : `colour inferred: ${impliedColour.join(', ')} was dimmed but never coloured, ` +
-          `so its emitters are at full. Write a colour on the fixture to say otherwise.`;
+        : `made white: ${impliedColour.join(', ')}, because the scene never gives it a colour. ` +
+          `Write .color(…) to choose one.`;
       // Two calls to one channel are an assignment and then another
       // assignment: the later wins and nothing is mixed. That is intended but
       // invisible, and it bites with two looks over one rig, verse(); chorus(),

@@ -12,13 +12,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   heads, a strobe and blinders, pixel bars, LED tape, a band on a small stage and a
   slow room. Each has a few looks ready to pick. Open the closest one, put in your
   own lights and addresses, and play.
-- The scenes tab has three lists: one idea each, starter scenes and longer scenes.
+- The scenes tab has three lists: starter scenes, one idea each and longer scenes.
+- **Help for people new to lights**: what DMX, address, mode, universe and node mean,
+  what a first real light needs, what to ask a venue, and what the lights do if
+  something crashes. In the docs and in the questions page.
+- `Cmd+Enter` runs the scene on a Mac, next to `Ctrl+Enter`.
+- A scene that picks its own looks marks the one it is on in the cue bar.
+- Removing a recent scene can be undone.
+- A fixture search with many results has a button for the rest.
 
 ### Changed
 
 - **`.each()` runs from the first light to the last**, and `.eachXY()` from left to
   right and top to bottom, as the docs always said. They ran the other way. A
   negative spread, `.each(pattern, -1)`, brings the old direction back.
+- **A moving head the scene never points sits in the middle** of its pan and tilt. It
+  used to go to the end of its travel.
+- **A tapped or typed tempo stays** through every run and change of look, until the
+  number in the code changes. The next run used to put the old one back.
+- The strobe channels of 27 library lights are opened when the light is dimmed up.
+  Their files call the closed position "off", so they stayed dark.
+- An error takes two lines in the status bar, so what to change is not cut off.
+- The app's outputs page is written for the app. It no longer talks about a connector
+  or what a web page may do.
+- The showcase opens brighter.
 
 ### Fixed
 
@@ -26,6 +43,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   `.fan()`, `.gain()` or `.echo()`. A master at 0 now puts every light out.
 - Fades after `.across()` and `.jux()` keep the tail of the step before.
 - `.across()`, `.jux()` and `.fan()` work along a single strip.
+- A light whose shutter is shut is drawn dark.
+- The first ten minutes: two of its rhythms were steady light, not hits.
+- Typing works straight away after closing the panel.
+- Long lines no longer slide over the line numbers.
+- The card over a drawn light fits on the screen, and shows pan and tilt.
+- A warning about an output that was never reached goes away with the scene that
+  asked for it.
+- Adding four lights called "pars" names them `par1` to `par4`.
 
 ## [0.10.0] - 2026-12-26
 

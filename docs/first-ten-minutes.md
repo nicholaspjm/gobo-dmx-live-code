@@ -30,12 +30,12 @@ wash.color(amber)
 wash.dim('1 - 1 -')
 ```
 
-The text in quotes is one bar, split evenly between the things in it. `1` is on, `-` is off. Four things in a bar of four beats is one per beat, so this is on, off, on, off.
+The text in quotes is one bar, split evenly between the things in it. `1` is on, `-` is off, and a `1` stays on for the whole of its share, so `'1 1 1 1'` is a steady light. Four things in a bar of four beats is one per beat, so this is on, off, on, off.
 
 Try each of these in its place:
 
 - `'1 - 1 [1 1]'` puts two hits in the space of the last one
-- `'1*8'` is eight hits in the bar
+- `'[1 -]*8'` flashes eight times in the bar
 - `'1(3,8)'` spreads three hits over eight steps
 - `'<1 0.3> - 1 -'` takes the next number in the `< >` each bar
 
@@ -51,12 +51,12 @@ wash.dim(sine.slow(2))
 
 `sine` goes up and down once a bar, and `.slow(2)` makes that two bars. `saw`, `square` and `perlin` are other shapes to try.
 
-Or keep the rhythm and let each hit die away. The number is in beats:
+Or keep the rhythm and let each hit die away. The number is how many beats that takes:
 
 ```js scene
 const wash = fixture(1, 'dim-rgb')
 wash.color(amber)
-wash.dim('1 1 1 1'.fadeOut(1))
+wash.dim('1 1 1 1'.settle(1))
 ```
 
 ## 4. Run a row of them
@@ -84,14 +84,14 @@ Change `cyan` to `red` while it is running. The chase carries on from where it w
 setcpm(30)
 ```
 
-That is 30 bars a minute, which is 120 BPM. You can also click the number at the top of the page and type one, or press `tap` in time with the music. `Alt+T` taps from inside the code, and `Alt+S` puts the bar back to one. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
+That is 30 bars a minute, which is 120 BPM. You can also click the number at the top of the page and type one, or press `tap` in time with the music. `Alt+T` taps from inside the code, and `Alt+S` puts the bar back to one. A tempo you tap stays until you change the number in the code. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
 
 ## 6. Put something under your hand
 
 ```js scene
 const wash = fixture(1, 'dim-rgb')
 wash.color(slider(0.5), 0, slider(0.5))
-wash.dim('1 1 1 1'.fadeOut(1).mul(slider(0.8)))
+wash.dim('1 1 1 1'.settle(1).mul(slider(0.8)))
 ```
 
 Each `slider` gets a handle in the code. Drag one and the light follows straight away. Let go and the number in the code changes to match, so the scene remembers.
@@ -138,4 +138,4 @@ Once the addresses are right, copy them into **my rig** on that same page. Every
 
 - The **scenes** tab behind the ☰ button has starter scenes for common rigs, short scenes with one idea each, and a full set.
 - [Every word gobo knows](https://gobolive.cc/docs/reference/)
-- [Questions](faq.md)
+- [Questions](faq.md), including what to ask a venue about its lights

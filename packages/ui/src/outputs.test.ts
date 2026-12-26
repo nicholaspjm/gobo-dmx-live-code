@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 const g = globalThis as { window?: { location: { hostname: string } } };
 g.window ??= { location: { hostname: 'localhost' } };
-const { describeNode, nodeSearchLine } = await import('./outputs.js');
+const { connectionSummary, describeNode, nodeSearchLine, outputVerdict } = await import('./outputs.js');
 
 describe('a node that was found', () => {
   const node = (universes: number[]) => describeNode({ ip: '10.0.0.9', name: 'Node 4', universes });
@@ -33,5 +33,21 @@ describe('the line under a search', () => {
     expect(nodeSearchLine({ nodes: found, searching: false })).toBeNull();
     expect(nodeSearchLine({ nodes: [], searching: false })).toMatch(/^No node answered/);
     expect(nodeSearchLine({ nodes: [], searching: false, problem: 'no network' })).toBe('The search did not work: no network.');
+  });
+});
+
+describe('the desktop app', () => {
+  const inApp = <T>(read: () => T): T => {
+    const flags = globalThis as { gobo?: { desktop: boolean } };
+    flags.gobo = { desktop: true };
+    try { return read(); } finally { delete flags.gobo; }
+  };
+
+  it('is not told about web pages, or a second program to run', () => {
+    expect(outputVerdict('td').reason).toMatch(/https/);
+    expect(inApp(() => outputVerdict('td').reason)).not.toMatch(/https/);
+    expect(outputVerdict('artnet').reason).toMatch(/connector/);
+    expect(inApp(() => outputVerdict('artnet').reason)).not.toMatch(/connector/);
+    expect(inApp(() => connectionSummary().label)).toBe('no output chosen');
   });
 });

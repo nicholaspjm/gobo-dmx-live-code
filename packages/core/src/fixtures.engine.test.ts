@@ -96,9 +96,14 @@ describe('pan and tilt on a head with fine channels', () => {
     expect(read(1, 2)).toEqual([77, 10]);
   });
 
-  it('leaves a head nothing aimed alone', () => {
+  it('points a head nothing aimed at the middle, not into a corner', () => {
     run(`${HEAD}h.dim(1)`);
-    expect(read(1, 4)).toEqual([0, 0, 0, 0]);
+    expect(read(1, 4)).toEqual([128, 0, 128, 0]);
+    // One axis at a time, and in every look a pattern chooses between.
+    run(`${HEAD}h.pan(0)`);
+    expect(read(1, 4)).toEqual([0, 0, 128, 0]);
+    run(`${HEAD}a: {\n  h.pan(1)\n}\nb: {\n  h.dim(1)\n}\ncue(a, b, '<b a>')`);
+    expect(read(1, 3)).toEqual([128, 0, 128]);
   });
 
   it('works through a group with a fan, and through cue()', () => {

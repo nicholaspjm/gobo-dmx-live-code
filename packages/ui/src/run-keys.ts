@@ -18,11 +18,12 @@ export interface KeyPress {
 /**
  * 'run' is either Enter chord; the listener reads shift to tell them apart.
  *
- * Literal ctrl, matching the editor's 'Ctrl-' bindings: on a Mac cmd+enter
- * stays free. Alt as well, for Strudel's alt+enter and alt+., but never both,
+ * Literal ctrl, matching the editor's 'Ctrl-' bindings, and cmd+enter, which is
+ * what a hand on a Mac tries first. Alt as well, for Strudel's alt+enter and alt+., but never both,
  * because Windows sends ctrl+alt for AltGr, which types characters.
  */
 export function runKey(e: KeyPress): 'run' | 'stop' | null {
+  if (e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'Enter') return 'run';
   const alt = e.altKey && !e.ctrlKey;
   if (e.metaKey || (!e.ctrlKey && !alt) || (e.ctrlKey && e.altKey)) return null;
   if (e.key === 'Enter') return 'run';

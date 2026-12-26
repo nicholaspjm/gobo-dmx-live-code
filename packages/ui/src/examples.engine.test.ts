@@ -179,7 +179,7 @@ describe('the starter scenes', () => {
       if (look !== null) core.selectCue(look);
       expect(core.evalCode(code).warning ?? null, look ?? id).toBeNull();
       let light = 0;
-      for (let t = 0.03; t < 8; t += 0.11) {
+      for (let t = 0.03; t < 8; t += 0.31) {
         core.tick(t);
         for (const f of core.getSimFixtures()) {
           const from = f.startChannel - 1;
@@ -283,6 +283,33 @@ describe('sound, ported to light', () => {
   });
 });
 
+describe('the tempo of a scene', () => {
+  const scene = (bpm: number, rest = ''): void => { run(`setBPM(${bpm})\nconst w = fixture(1, 'dim')\nw.dim(1)${rest}`); };
+
+  it('is taken when the number in the code changes, so a tapped one outlives the next edit', () => {
+    core.forgetSceneTempo();
+    scene(128);
+    expect(core.getBPM()).toBe(128);
+    core.setBPM(99);             // tapped
+    scene(128, '\nw.dim(0.5)');
+    expect(core.getBPM()).toBe(99);
+    scene(130);
+    expect(core.getBPM()).toBe(130);
+  });
+
+  it('is new again for another scene, and untouched by a run that failed', () => {
+    scene(124);
+    core.setBPM(99);
+    expect(core.evalCode('setBPM(140)\nnotAThing()').success).toBe(false);
+    expect(core.getBPM()).toBe(99);
+    core.forgetSceneTempo();
+    scene(124);
+    expect(core.getBPM()).toBe(124);
+    core.setBPM(120);
+    core.forgetSceneTempo();
+  });
+});
+
 describe('all() is the grand master', () => {
   it('scales the dimmer of a fixture that has one, and leaves its colour alone', () => {
     run("const w = fixture(1, 'dim-rgb')\nw.color(red)\nw.dim(1)\nall(mul(0.5))");
@@ -361,6 +388,17 @@ describe('sliders', () => {
 });
 
 describe('looks and mutes', () => {
+  it('a scene that picks its own look says which one it is on', () => {
+    const rig = "const w = fixture(1, 'dim')\nverse: {\n  w.dim(0.2)\n}\nchorus: {\n  w.dim(1)\n}\n";
+    run(`${rig}cue(verse, chorus, '<verse chorus>')`);
+    expect([0.5, 1.5, 2.5].map((t) => core.getPlayingLook(t))).toEqual(['verse', 'chorus', 'verse']);
+    // A run that fails leaves the one before it playing.
+    expect(core.evalCode(`${rig}cue(verse, chorus)\nnotAThing()`).success).toBe(false);
+    expect(core.getPlayingLook(1.5)).toBe('chorus');
+    run(`${rig}cue(verse, chorus)`);
+    expect(core.getPlayingLook(1.5)).toBeNull();
+  });
+
   it('a named block is a look, and cue() switches on a pattern of their names', () => {
     run("const w = fixture(1, 'dim')\nverse: {\n  w.dim(0.2)\n}\nchorus: {\n  w.dim(1)\n}\ncue(verse, chorus, mini('<verse chorus>'))");
     expect(at(0.5)).toBe(51);

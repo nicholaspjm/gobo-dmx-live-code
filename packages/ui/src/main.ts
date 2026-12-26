@@ -25,7 +25,10 @@ import {
   getUniverseSnapshot,
   setLocationCollection,
   beginCues,
+  forgetSceneTempo,
+  releaseConnector,
   getCues,
+  getPlayingLook,
   getSelectedCue,
   isCueDrivenByPattern,
   selectCue,
@@ -98,7 +101,7 @@ import { paragraphAt, type Hunk } from './splice.js';
 import { keepOffline } from './offline.js';
 import { getRig, readRig, RIG_KEY, withRig } from './rig.js';
 import { mountRigBox } from './rig-box.js';
-import { ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
+import { type RecentScene, ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
 import { keepsNothing, RunSession } from './run-session.js';
 import { fileKey, isHeldRunKey, isMetaStop, runKey, tempoKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
@@ -736,12 +739,18 @@ recent.landed(boot.code);
  *  there is nothing to do while it is shut. */
 function showRecent(): void {
   if (!_panel?.isOpen('scenes')) return;
-  scenesPanel.showRecent(recent.list().map((s) => ({
+  const rows = [...recent.list(), ...(_forgotten ? [_forgotten] : [])].sort((a, b) => b.at - a.at);
+  scenesPanel.showRecent(rows.map((s) => ({
     id: s.id,
     name: recentName(s.code),
     about: `${ago(s.at, Date.now())} · ${s.code.split('\n').length} lines`,
+    gone: s === _forgotten,
   })));
 }
+
+/** The scene last taken off the list, for as long as the page is open: the ×
+ *  sits beside "open", and a scene in the list may be nowhere else. */
+let _forgotten: RecentScene | null = null;
 
 /** Name the browser tab after the scene, so two of them can be told apart. */
 function showTitle(code: string): void {
@@ -1198,6 +1207,7 @@ function formatQueryFailures(failures: QueryFailure[]): string {
 onTick((cyclePos, _delta) => {
   // 1. Resolve patterns → DMX channel values
   tick(cyclePos);
+  showPlayingLook(cyclePos);
 
   // 2. Surface any channel whose pattern threw during that resolve, and keep
   //    it surfaced for as long as it is true. One integer compare per frame in
@@ -1664,10 +1674,8 @@ function rebuildCueBar(): void {
     cueListEl.replaceChildren();
     return;
   }
-  // A scene with a selector chooses its own look, every frame. There is no one
-  // look that is up, so none is highlighted and none can be pressed: a bar
-  // showing one live look while a pattern moves between them would contradict
-  // the rig.
+  // A scene with a selector chooses its own look, every frame, so none can be
+  // pressed. showPlayingLook() marks the one it is on as it goes.
   const driven = isCueDrivenByPattern();
   cueBarEl.classList.toggle('driven', driven);
   const live = driven ? null : getSelectedCue();
@@ -1694,6 +1702,18 @@ function rebuildCueBar(): void {
     chip.addEventListener('click', () => selectCue(name));
     return chip;
   }));
+}
+
+/** Mark the look a self-playing scene is on. Called as it plays, and writes to
+ *  the page only when the look changes. */
+function showPlayingLook(cycle: number): void {
+  if (!isCueDrivenByPattern()) return;
+  const at = getCues().indexOf(getPlayingLook(cycle) ?? '');
+  [...cueListEl.children].forEach((chip, i) => {
+    if (chip.classList.contains('live') === (i === at)) return;
+    chip.classList.toggle('live', i === at);
+    chip.setAttribute('aria-pressed', String(i === at));
+  });
 }
 
 const simEmptyEl     = document.getElementById('fixture-empty')  as HTMLElement;
@@ -1996,7 +2016,12 @@ setInterval(() => {
     const base = r.core.startChannel - 1; // 0-indexed
     const render = r.core.render;
 
-    if (render.kind === 'globe-rgbw') {
+    // A shut shutter lets nothing out, whatever the colours say.
+    const shut = r.core.shutters?.some((s) => (buf[s.channel - 1] ?? 0) <= s.to) === true;
+
+    if (shut && render.kind.startsWith('globe')) {
+      updateGlobeDim(r.mainEl, 0);
+    } else if (render.kind === 'globe-rgbw') {
       updateGlobeRGB(r.mainEl, ...mixedLight(buf, base, render, render.dim));
     } else if (render.kind === 'globe-dim') {
       const dim = buf[base + render.dim] ?? 0;
@@ -2008,7 +2033,7 @@ setInterval(() => {
       // A master dimmer over the fixture dims its pixels on the rig, so it has
       // to dim them here. Otherwise a wash whose master is at zero, emitting
       // nothing, would be drawn on screen at full.
-      const m = r.core.master !== undefined ? (buf[r.core.master - 1] ?? 0) / 255 : 1;
+      const m = shut ? 0 : r.core.master !== undefined ? (buf[r.core.master - 1] ?? 0) / 255 : 1;
       const pixels = r.pixelEls ?? [];
       if (render.kind === 'strip-rgb') {
         for (let i = 0; i < render.pixelCount; i++) {
@@ -2103,6 +2128,16 @@ function renderTooltip(r: RenderedSimFixture): void {
     note = `${render.pixelCount} ${render.kind === 'strip-mono' ? 'cells' : 'pixels'} × ${layout.label}`;
   }
 
+  // Where it points, and whether anything shuts it.
+  const share = (channel: number): string => `${Math.round(((buf[channel - 1] ?? 0) / 255) * 100)}%`;
+  for (const [name, channel] of Object.entries(r.core.movement ?? {})) {
+    if (typeof channel === 'number') rows.push(`<div class="tt-row"><span class="tt-key">${name}</span><span class="tt-val">${share(channel)}</span></div>`);
+  }
+  if (r.core.shutters) {
+    const shut = r.core.shutters.some((s) => (buf[s.channel - 1] ?? 0) <= s.to);
+    rows.push(`<div class="tt-row"><span class="tt-key">shutter</span><span class="tt-val">${shut ? 'shut' : 'open'}</span></div>`);
+  }
+
   const chRange = channelCount > 1
     ? `ch ${startChannel}-${startChannel + channelCount - 1}`
     : `ch ${startChannel}`;
@@ -2130,14 +2165,15 @@ function renderTooltip(r: RenderedSimFixture): void {
 }
 
 function positionTooltip(rect: DOMRect): void {
-  // Anchor above the fixture by default; if there's no room up top, drop
-  // it below. Clamp horizontally to the viewport so long labels don't
-  // push the card offscreen.
+  // Above the fixture. The lights are drawn at the foot of the page, so a card
+  // too tall to fit above goes beside it, at the top. Clamped to the window so
+  // a long label does not push it off the side.
   const tt = tooltipEl.getBoundingClientRect();
   const margin = 10;
-  const topPref = rect.top - tt.height - margin;
-  const top = topPref < 8 ? rect.bottom + margin : topPref;
+  const above = rect.top - tt.height - margin;
+  const top = Math.max(8, above);
   let left = rect.left + rect.width / 2 - tt.width / 2;
+  if (above < 8) left = rect.right + margin + tt.width < window.innerWidth ? rect.right + margin : rect.left - margin - tt.width;
   left = Math.max(8, Math.min(left, window.innerWidth - tt.width - 8));
   tooltipEl.style.top = `${top}px`;
   tooltipEl.style.left = `${left}px`;
@@ -2353,11 +2389,28 @@ function rigNow(): RigNow {
  * `what` says on the status bar what has landed, and `name` is what a save
  * would call it.
  */
+/**
+ * A run that names no output keeps the one it had, so a show survives a change
+ * of scene. An artnet() line from a scene opened for a look, on a computer that
+ * has never had anything to send it, would then warn over every scene after it.
+ */
+function letGoOfUnreachedOutput(): void {
+  const out = describeOutput();
+  if (out === null || out.delivered || !needsConnector(out) || hasSeenConnector()) return;
+  releaseConnector();
+  if (_connectorPromptTimer) clearTimeout(_connectorPromptTimer);
+  _connectorPromptTimer = null;
+  setConnectorBannerOpen(false);
+  refreshOutputIndicator();
+}
+
 function replaceBuffer(code: string, what: string, source: SceneSource, name?: string): void {
   const plan = planLoad({ onLoad: getSettings().onLoad, source, running: isRunning() });
   // A run still waiting for the formatter was asked for on the scene that is
   // going, and would pick up this one instead.
   _runTurn++;
+  forgetSceneTempo();
+  letGoOfUnreachedOutput();
   loadCodeIntoEditor(code);
   // A link or a file can hold an untouched bundled scene, so this goes by the
   // text. The browser copy has to know which one was opened on purpose, or the
@@ -2904,10 +2957,18 @@ panelEl.addEventListener('gobo:open-recent', (ev) => {
   void openRecent((ev as CustomEvent<string>).detail);
 });
 panelEl.addEventListener('gobo:forget-recent', (ev) => {
-  recent.remove((ev as CustomEvent<string>).detail);
+  _forgotten = recent.remove((ev as CustomEvent<string>).detail) ?? null;
   showRecent();
 });
-scenesBodyEl.addEventListener(PANEL_OPEN_EVENT, showRecent);
+panelEl.addEventListener('gobo:restore-recent', () => {
+  if (_forgotten) recent.restore(_forgotten);
+  _forgotten = null;
+  showRecent();
+});
+scenesBodyEl.addEventListener(PANEL_OPEN_EVENT, () => {
+  _forgotten = null;
+  showRecent();
+});
 
 panelEl.addEventListener('gobo:scene-action', (ev) => {
   const action = (ev as CustomEvent<SceneAction>).detail;
@@ -2955,6 +3016,8 @@ _outputsPanel = mountOutputsPanel({
 });
 
 _panel = mountPanel({
+  // On a touch screen the caret would bring the keyboard up over the scene.
+  onClose: () => { if (!isTouchOnly()) editorView.focus(); },
   shellEl:  panelEl,
   tabsEl:   document.getElementById('panel-tabs')   as HTMLElement,
   closeEl:  document.getElementById('panel-close')  as HTMLButtonElement,

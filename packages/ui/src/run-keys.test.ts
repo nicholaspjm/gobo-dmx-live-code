@@ -21,7 +21,7 @@ describe('runKey', () => {
   it('leaves AltGr, alt+space, cmd+enter and plain typing alone', () => {
     expect(runKey(press({ key: '.', ctrlKey: true, altKey: true }))).toBeNull();
     expect(runKey(press({ key: ' ', code: 'Space', altKey: true }))).toBeNull();
-    expect(runKey(press({ key: 'Enter', metaKey: true }))).toBeNull();
+    expect(runKey(press({ key: 'Enter', metaKey: true }))).toBe('run');
     expect(runKey(press({ key: 'Enter' }))).toBeNull();
   });
 });

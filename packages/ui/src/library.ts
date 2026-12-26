@@ -536,7 +536,11 @@ export function mountLibraryPanel(opts: {
     // is shown even when the fixture already has an emitter example.
     const slotted = def.channels.find((c) => c.slots !== undefined && c.slots.length > 0);
     if (slotted) {
-      lines.push(`light.${slotted.name}('${slotted.slots?.[0]?.name ?? 'open'}')`);
+      // A shutter is shown open: its first position is the one that shuts it.
+      const { open } = slotted;
+      const slot = (open === undefined ? undefined
+        : slotted.slots?.find((s) => (s.value ?? s.from ?? 0) <= open && open <= (s.value ?? s.to ?? 0))) ?? slotted.slots?.[0];
+      lines.push(`light.${slotted.name}('${slot?.name ?? 'open'}')`);
     }
     if (lines.length === 1) {
       // Nothing that emits and no strip: a control-only fixture, so show the

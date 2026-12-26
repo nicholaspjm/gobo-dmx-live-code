@@ -2,7 +2,7 @@
 //
 // before the doors
 //   1. load a 124 BPM track (or change setBPM below to match yours)
-//   2. tap T on the beat a few times, then press sync on the one of a bar
+//   2. press tap on the beat a few times (alt+t), then sync on the one of a bar (alt+s)
 //   3. alt+m for minimal view, so the page behind the code is the whole screen
 //
 // how the set runs: four layers below, each one block that starts with $:
@@ -87,7 +87,7 @@ all(mul(slider(1)))                           // grand master: every light, the 
 
 // ── layer 1 · the page ──────────────────────────────────────────────────────
 $: {
-  page.fill(sine.slow(8).range(0, 0.12), 0, sine.slow(8).range(0.05, 0.3))   // doors: a slow blue breath
+  page.fill(sine.slow(8).range(0, 0.2), 0, sine.slow(8).range(0.15, 0.5))    // doors: a slow blue breath
   // page.color(hot)
   // page.each('1 - - -'.fadeOut(2))                                        // drop: a hit on every bar
   // page.color(white)
@@ -97,7 +97,7 @@ $: {
 // ── layer 2 · pars ──────────────────────────────────────────────────────────
 $: {
   pars.temp(2000)
-  pars.dim(0.08)                                                  // doors: candle level
+  pars.dim(0.25)                                                  // doors: candle level
   // pars.temp(3200)
   // pars.each(sine.slow(8).range(0.1, 0.5), 8)                   // intro: a slow wave through the pars
   // pars.color(cyan)
@@ -157,9 +157,9 @@ _$: {
 // line below. The autopilot line plays the whole arrangement against the
 // track from the bar you synced.
 doors: {
-  page.fill(sine.slow(8).range(0, 0.12), 0, sine.slow(8).range(0.05, 0.3))
+  page.fill(sine.slow(8).range(0, 0.2), 0, sine.slow(8).range(0.15, 0.5))
   pars.temp(2000)
-  pars.dim(0.08)
+  pars.dim(0.25)
 }
 intro: {
   page.color(blue)

@@ -603,7 +603,8 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   opacity: 0.75;
 }
 
-.cue-chip:disabled:hover { color: var(--text-muted); }
+.cue-chip:disabled:hover:not(.live) { color: var(--text-muted); }
+.cue-chip.live:disabled { opacity: 1; }
 
 /* Marked by more than the colour, because this is read at a glance in a
    dark room and its job is to show which look is live. */
@@ -659,6 +660,8 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   font-size: 11px;
   min-width: 160px;
   max-width: 300px;
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
   color: var(--text);
   opacity: 0;
   transform: translateY(-4px);
@@ -706,8 +709,10 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   flex-wrap: wrap;
   gap: 3px;
   max-width: 260px;
-  max-height: 88px;
-  overflow-y: auto;
+  /* The pointer cannot scroll the card, so this is only for a light with
+     dozens of channels. */
+  max-height: 220px;
+  overflow: hidden;
 }
 .fixture-tooltip .tt-cmd {
   font-family: var(--mono, ui-monospace, monospace);
@@ -957,7 +962,7 @@ body.screen-backdrop-on .editor-wrap .cm-content {
 
 /* Status bar */
 .statusbar {
-  height: 26px;
+  min-height: 26px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: 0 16px;
@@ -974,8 +979,15 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   text-overflow: ellipsis;
 }
 
+/* Two lines for an error, because the end of one says what to change. The log
+   has the rest of a longer one. */
 #eval-status.error {
   color: var(--error);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
 }
 
 #eval-status.ok {
@@ -2190,6 +2202,10 @@ a.doc-link {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.recent-row.gone {
+  justify-content: space-between;
+  padding: 4px 10px;
 }
 .recent-forget {
   flex-shrink: 0;

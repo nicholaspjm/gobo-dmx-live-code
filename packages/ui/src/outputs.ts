@@ -269,8 +269,8 @@ export function outputVerdict(id: OutputId): OutputVerdict {
       ready: false,
       badge: 'needs touchdesigner',
       reason:
-        'Open TouchDesigner on this computer with a Web Server DAT listening, then run td(). Over '
-        + 'https a page can reach only this computer.',
+        'Open TouchDesigner on this computer with a Web Server DAT listening, then run td().'
+        + (isDesktopBuild() ? '' : ' Over https a page can reach only this computer.'),
     };
   }
 
@@ -303,7 +303,9 @@ export function outputVerdict(id: OutputId): OutputVerdict {
     return {
       ready: true,
       badge: 'works here',
-      reason: 'The connector is running, so this goes out as soon as a scene uses it.',
+      reason: isDesktopBuild()
+        ? 'Ready. It goes out as soon as a scene uses it.'
+        : 'The connector is running, so this goes out as soon as a scene uses it.',
     };
   }
   if (isHandheld()) return { ready: false, badge: 'needs a computer', reason: HANDHELD_CANNOT };
@@ -417,6 +419,13 @@ function resolveConnection(): ConnectionSummary {
   const usb = isUsbConnected();
 
   if (!direct && !config && !usb && !isUsbNamed()) {
+    if (isBridgeConnected() && isDesktopBuild()) {
+      return {
+        state: 'ready',
+        label: 'no output chosen',
+        title: 'The app is ready to send, but the scene has not chosen an output. Click to choose one.',
+      };
+    }
     if (isBridgeConnected()) {
       return {
         state: 'ready',
@@ -441,9 +450,11 @@ function resolveConnection(): ConnectionSummary {
   // program. 'direct' and 'bridge' are internal names no panel or document
   // shows.
   if (direct && isDirectConnected()) live.push('td');
-  if (config && isBridgeConnected()) live.push('connector');
+  // In the app there is no second program to name.
+  const sender = isDesktopBuild() ? 'network' : 'connector';
+  if (config && isBridgeConnected()) live.push(sender);
 
-  if (live.length === 1 && live[0] === 'connector' && getHeldUniverses().length > 0) {
+  if (live.length === 1 && live[0] === sender && getHeldUniverses().length > 0) {
     return {
       state: 'ready',
       label: 'another tab has the lights',
@@ -455,7 +466,7 @@ function resolveConnection(): ConnectionSummary {
     return {
       state: 'connected',
       label: live.join(' + '),
-      title: `Output is going out over ${live.join(' and ')}. Click for the full list.`,
+      title: `Output is going out over ${live.join(' and ').replace('network', 'the network')}. Click for the full list.`,
     };
   }
   return {
@@ -472,14 +483,21 @@ export const WHY_BROWSER_CANNOT =
   + 'on the network by itself. Every browser enforces this, and gobo cannot switch it off.';
 
 /**
- * The intro when gobo itself is running on this computer: the desktop app,
- * npm start or npm run dev. The sender is already here, so the general intro's
+ * The intro when gobo itself is running on this computer: npm start or
+ * npm run dev. The desktop app has a shorter one. The sender is already here, so the general intro's
  * talk of a connector beside the page would send someone looking for a
  * program they do not need.
  */
+export const PANEL_INTRO_APP = 'Pick where the light goes. Every output here works from the app.';
+
 export const PANEL_INTRO_LOCAL =
   'gobo is running on this computer, so every output below works with nothing else to start. '
   + 'Art-Net, sACN and OSC go straight out on the network.';
+
+/** The same, while the connector that comes with it is not answering. */
+export const PANEL_INTRO_LOCAL_DOWN =
+  'gobo is running on this computer, but its connector is not answering, so Art-Net, sACN and OSC '
+  + 'cannot send yet. Close gobo and start it again.';
 
 /** The intro on the website, which depends on what this browser can do. */
 export function panelIntro(can: { serial: boolean; handheld: boolean }): string {
@@ -703,7 +721,8 @@ export function mountOutputsPanel(opts: {
       return row;
     }
     if (!isMidiEnabled()) {
-      now.textContent = 'It turns on by itself when you run a scene that uses it. The browser asks once.';
+      now.textContent = 'It turns on by itself when you run a scene that uses it.'
+        + (isDesktopBuild() ? '' : ' The browser asks once.');
       const action = document.createElement('button');
       action.type = 'button';
       action.className = 'scene-action';
@@ -763,7 +782,14 @@ export function mountOutputsPanel(opts: {
    * can see the network, so there is nothing to offer without one.
    */
   function renderArtnetTargets(): HTMLElement | null {
-    if (!isBridgeConnected()) return null;
+    if (!isBridgeConnected()) {
+      if (isHandheld() || isDesktopBuild()) return null;
+      const how = document.createElement('p');
+      how.className = 'output-plain';
+      how.textContent = "The address of the node goes in the line, as in artnet('2.0.0.50'). "
+        + 'With the app or the connector running, this lists the nodes on your network and writes the line.';
+      return how;
+    }
     const networks = getConnectorNetworks();
     if (networks.length === 0) return null;
     const host = currentArtnetHost();
@@ -858,7 +884,8 @@ export function mountOutputsPanel(opts: {
     dot.className = 'connector-status-dot';
     const name = document.createElement('span');
     name.className = 'connector-status-name';
-    name.textContent = up ? 'connector running' : blocked ? 'connector blocked by this browser' : 'connector not running';
+    name.textContent = up && isDesktopBuild() ? 'ready to send'
+      : up ? 'connector running' : blocked ? 'connector blocked by this browser' : 'connector not running';
     head.append(dot, name);
 
     // The plain badge: the sage one marks a good state, and an out-of-date
@@ -884,7 +911,9 @@ export function mountOutputsPanel(opts: {
     // Only the standalone connector starts with the computer. Served locally,
     // the sender is the program that served this page, which someone started.
     const local = isDesktopBuild() || servedLocally();
-    what.textContent = up
+    what.textContent = up && isDesktopBuild()
+      ? 'The app sends Art-Net, sACN and OSC itself, for as long as it is open.'
+      : up
       ? local
         ? 'Listening for frames and putting Art-Net, sACN or OSC on the network. It is part of the '
           + 'gobo that served this page, so it runs for as long as that does.'
@@ -1045,7 +1074,7 @@ export function mountOutputsPanel(opts: {
     const intro = document.createElement('p');
     intro.className = 'outputs-intro';
     intro.textContent = isDesktopBuild() || servedLocally()
-      ? PANEL_INTRO_LOCAL
+      ? !isBridgeConnected() ? PANEL_INTRO_LOCAL_DOWN : isDesktopBuild() ? PANEL_INTRO_APP : PANEL_INTRO_LOCAL
       : panelIntro({ serial: isWebSerialAvailable(), handheld: isHandheld() });
     bodyEl.appendChild(intro);
 
@@ -1087,7 +1116,7 @@ export function mountOutputsPanel(opts: {
 
       const plain = document.createElement('p');
       plain.className = 'output-plain';
-      plain.textContent = info.plain;
+      plain.textContent = isDesktopBuild() ? info.plain.replace('Chrome or Edge, one universe.', 'One universe.') : info.plain;
 
       const reason = document.createElement('p');
       reason.className = verdict.warn ? 'output-reason output-warn' : 'output-reason';
@@ -1133,15 +1162,18 @@ export function mountOutputsPanel(opts: {
     bodyEl.appendChild(renderMidiRow());
     if (isMidiEnabled()) bodyEl.appendChild(renderClockRow());
 
-    const foot = document.createElement('div');
-    foot.className = 'outputs-foot';
+    // Nothing to explain in the app, which can.
+    if (!isDesktopBuild()) {
+      const foot = document.createElement('div');
+      foot.className = 'outputs-foot';
 
-    const why = document.createElement('p');
-    why.className = 'outputs-why';
-    why.textContent = WHY_BROWSER_CANNOT;
-    foot.appendChild(why);
+      const why = document.createElement('p');
+      why.className = 'outputs-why';
+      why.textContent = WHY_BROWSER_CANNOT;
+      foot.appendChild(why);
 
-    bodyEl.appendChild(foot);
+      bodyEl.appendChild(foot);
+    }
     if (readingHow) bodyEl.querySelector<HTMLElement>('.connector-how-summary')?.focus();
   }
 

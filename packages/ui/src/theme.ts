@@ -61,13 +61,14 @@ export const goboTheme = EditorView.theme(
     '.cm-activeLineGutter': {
       backgroundColor: v('line-highlight'),
     },
-    // Transparent, and no rule down the side.
+    // The page's own background, and no rule down the side. Not transparent:
+    // a long line scrolled sideways passes under the numbers.
     //
     // As in Strudel, the line numbers sit on the same background as the code,
     // so the editor reads as one surface. The numbers are set apart by being
     // dimmer, with no border or panel background.
     '.cm-gutters': {
-      backgroundColor: 'transparent',
+      backgroundColor: v('bg'),
       color: v('text-muted'),
       border: 'none',
     },

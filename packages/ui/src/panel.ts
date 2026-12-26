@@ -68,8 +68,10 @@ export function mountPanel(opts: {
   toggleEl: HTMLButtonElement;
   pages: PanelPage[];
   search: PanelSearch;
+  /** Told when the panel closes, to put the caret somewhere it can type. */
+  onClose?: () => void;
 }): PanelHost {
-  const { shellEl, tabsEl, closeEl, toggleEl, pages, search } = opts;
+  const { shellEl, tabsEl, closeEl, toggleEl, pages, search, onClose } = opts;
   const searching = (): boolean => search.inputEl.value.trim() !== '';
 
   // The tab that opens when the button is pressed with no page in mind. It
@@ -172,8 +174,10 @@ export function mountPanel(opts: {
   const host: PanelHost = {
     open: show,
     close() {
+      const was = open;
       open = false;
       render();
+      if (was) onClose?.();
     },
     toggle(id) {
       if (open && current === id) host.close();

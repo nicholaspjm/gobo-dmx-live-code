@@ -248,12 +248,12 @@ in two tabs, the one edited last is what a refresh brings back.
 (details below). The same dialog can give you the code as plain text instead, for a scene too long
 to paste as a link.
 
-The bundled scenes are on the panel's **scenes** tab, in three lists. **One idea each** has ten short
-ones: a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a pixel grid, moving heads,
-looks and cues, a scene that needs no lights at all, and the two lines gobo opens with. **Starter
-scenes** are common rigs with a few looks ready to pick: one light, a row of pars, two moving heads,
-a strobe and blinders, pixel bars, LED tape, a band on a small stage, a slow room, and four pars with
-a strobe. Open the closest one and put in your own lights and addresses. **Longer scenes** has
+The bundled scenes are on the panel's **scenes** tab, in three lists. **Starter scenes** are common
+rigs with a few looks ready to pick: one light, a row of pars, two moving heads, a strobe and
+blinders, pixel bars, LED tape, a band on a small stage, a slow room, and four pars with a strobe.
+Open the closest one and put in your own lights and addresses. **One idea each** has ten short ones:
+a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a pixel grid, moving heads, looks
+and cues, a scene that needs no lights at all, and the two lines gobo opens with. **Longer scenes** has
 *language tour* (most of the language in one file), *one custom fixture*, *a set that plays itself*
 and *showcase* (a set to perform against a 124 BPM track). Most are files in `demos/`. Each has a
 short link of its own, such as `https://gobolive.cc/#example=light-show`; the last word is the
@@ -334,7 +334,7 @@ anything else in this version.
 
 | Key | Action |
 |-----|--------|
-| `Ctrl+Enter` or `Alt+Enter` | Evaluate the whole document |
+| `Ctrl+Enter`, `Alt+Enter` or `Cmd+Enter` | Evaluate the whole document |
 | `Ctrl+.` or `Alt+.` | Stop. Blackout by default, with moving heads left pointing where they are; `freeze` if set that way in settings. A second press blacks out either way |
 | `Ctrl+Space` | Stop, as an alias that also preempts the autocomplete popup |
 | `Ctrl+Shift+Enter` | Evaluate only the edits inside the selection, or the block around the cursor |

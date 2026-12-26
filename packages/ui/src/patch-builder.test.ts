@@ -73,6 +73,11 @@ describe('names', () => {
   it('makes a plural', () => {
     expect(plural('par')).toBe('pars');
     expect(plural('wash')).toBe('washes');
+    // A name that is already the plural names the group, and its lights are one of it.
+    expect(pickNames('pars', 2, new Set())).toEqual({ lights: ['par1', 'par2'], group: 'pars' });
+    expect(pickNames('washes', 2, new Set())).toEqual({ lights: ['wash1', 'wash2'], group: 'washes' });
+    expect(pickNames('truss', 2, new Set())).toEqual({ lights: ['truss1', 'truss2'], group: 'trusses' });
+    expect(pickNames('pars', 1, new Set())).toEqual({ lights: ['pars'], group: null });
   });
 });
 

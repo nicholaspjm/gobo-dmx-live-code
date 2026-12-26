@@ -142,49 +142,30 @@ export function createEditor(
   }
 
   const compartmentKeys = Object.keys(parts) as (keyof typeof parts)[];
+  const runBlock = (view: EditorView): boolean => {
+    if (!onEvalBlock) return false;
+    onEvalBlock(view);
+    return true;
+  };
+  const runAll = (view: EditorView): boolean => {
+    onEval(view.state.doc.toString());
+    return true;
+  };
+  // With block evaluation on, the main chord takes the block around the cursor
+  // and the one with shift takes the whole document, so both stay available.
+  const runMain = (view: EditorView): boolean => (current.blockEval && runBlock(view)) || runAll(view);
+  const runOther = (view: EditorView): boolean => (current.blockEval ? runAll(view) : runBlock(view));
   const evalKeybinding = Prec.highest(
     keymap.of([
-      {
-        // Commit only the edits inside the selection. Bound ahead of
-        // Ctrl-Enter so the more specific chord is offered first.
-        key: 'Ctrl-Shift-Enter',
-        run(view) {
-          if (current.blockEval) {
-            onEval(view.state.doc.toString());
-            return true;
-          }
-          if (!onEvalBlock) return false;
-          onEvalBlock(view);
-          return true;
-        },
-      },
-      {
-        key: 'Ctrl-Enter',
-        run(view) {
-          // With block evaluation on, the main chord takes the block around
-          // the cursor and Ctrl+Shift+Enter still takes the whole document,
-          // so the two chords swap and both stay available.
-          if (current.blockEval && onEvalBlock) {
-            onEvalBlock(view);
-            return true;
-          }
-          onEval(view.state.doc.toString());
-          return true;
-        },
-      },
+      // The chord with shift first, so the more specific one is offered first.
+      // Cmd is a Mac's: without it cmd+enter is CodeMirror's "insert a line".
+      { key: 'Ctrl-Shift-Enter', run: runOther },
+      { key: 'Ctrl-Enter', run: runMain },
+      { key: 'Meta-Shift-Enter', run: runOther },
+      { key: 'Meta-Enter', run: runMain },
       // Strudel's own pair, alongside gobo's: Alt+Enter runs and Alt+. stops,
       // so a hand that learned them there does not have to relearn them here.
-      {
-        key: 'Alt-Enter',
-        run(view) {
-          if (current.blockEval && onEvalBlock) {
-            onEvalBlock(view);
-            return true;
-          }
-          onEval(view.state.doc.toString());
-          return true;
-        },
-      },
+      { key: 'Alt-Enter', run: runMain },
       {
         key: 'Ctrl-.',
         run() {

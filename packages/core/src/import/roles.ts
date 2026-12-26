@@ -60,6 +60,11 @@ export function isUnused(label: string): boolean {
 }
 
 const SHUT = /\b(?:clos\w*|black ?out|dark|light off|leds? off|shutter off)\b/i;
+/** Off on a shutter could mean the light or only its strobe, so it counts as
+ *  shut where the file has an open range as well. Opening it is right for both. */
+const OFF = /^\s*off\s*$/i;
+/** The whole name, because "special, full on" is a program. */
+const FULL = /^\s*(?:full|on|fully? (?:on|open|brightness)|max(?:imum)? (?:brightness|intensity))\s*$/i;
 const CLEAR = /\bopen\b|\bshutter on\b|\bleds? on\b|\blight on\b|\bno strobe\b|\balways on\b/i;
 
 /**
@@ -69,8 +74,12 @@ const CLEAR = /\bopen\b|\bshutter on\b|\bleds? on\b|\blight on\b|\bno strobe\b|\
 export function openValue(ranges: ReadonlyArray<{ name: string; from: number; to: number; shut?: boolean; open?: boolean }>): number | undefined {
   const first = ranges.find((r) => r.from <= 0 && r.to >= 0);
   if (first === undefined) return undefined;
-  const shut = first.shut ?? (first.open !== true && SHUT.test(first.name) && !CLEAR.test(first.name));
+  const shut = first.shut === true
+    || (first.open !== true && (OFF.test(first.name) || SHUT.test(first.name)) && !CLEAR.test(first.name));
   if (!shut) return undefined;
-  const clear = ranges.find((r) => r !== first && (r.open ?? (r.shut !== true && CLEAR.test(r.name) && !SHUT.test(r.name))));
+  const others = ranges.filter((r) => r !== first && r.shut !== true);
+  const clear = others.find((r) => r.open === true)
+    ?? others.find((r) => CLEAR.test(r.name) && !SHUT.test(r.name))
+    ?? others.find((r) => FULL.test(r.name));
   return clear === undefined ? undefined : Math.round((clear.from + clear.to) / 2);
 }

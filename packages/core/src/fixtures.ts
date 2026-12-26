@@ -667,6 +667,11 @@ export interface SimFixture {
    */
   master?: number;
   /**
+   * Absolute 1-based channels that shut the whole light, each up to the value
+   * `to`. Drawn dark while one is, because the light on the rig is.
+   */
+  shutters?: ReadonlyArray<{ channel: number; to: number }>;
+  /**
    * What can be called on it: the named setters, or a strip's methods. Shown
    * on hover, so what a fixture answers to is visible without the docs.
    */
@@ -820,6 +825,7 @@ function claim(universe: number, startChannel: number, count: number, label: str
     _fixtureActivity = _fixtureActivity.filter((a) => elsewhere(a.universe, a.dimmer));
     _shutLights = _shutLights.filter((l) => elsewhere(l.universe, l.gates[0].channel));
     _finePairs = _finePairs.filter((p) => elsewhere(p.universe, p.coarse));
+    _aims = _aims.filter((a) => elsewhere(a.universe, a.channel));
     _missingDimmers = _missingDimmers.filter((l) => elsewhere(l.universe, l.channels[0]));
     _patchedLights = _patchedLights.filter((l) => elsewhere(l.universe, l.startChannel));
   }
@@ -860,6 +866,28 @@ function markAim(def: FixtureDef, universe: number, startChannel: number): void 
 /** Position channels patched with a fine partner, as absolute channels. */
 let _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
 
+/** Pan and tilt of every head patched, as absolute channels. */
+let _aims: Array<{ universe: number; channel: number }> = [];
+
+function registerAims(def: FixtureDef, universe: number, startChannel: number): void {
+  for (const c of def.channels) {
+    if (c.type === 'position' && !bareName(c.name).endsWith('fine')) _aims.push({ universe, channel: startChannel + c.offset });
+  }
+}
+
+/**
+ * Point every head the scene never points at the middle of its travel.
+ *
+ * Left alone those channels are 0, which is one end of both: the head swings to
+ * a corner and lights a wall. The middle is where a desk homes one. Called at
+ * the end of a run, before spreadFinePositions().
+ */
+export function centreUnaimedHeads(): void {
+  for (const { universe, channel } of _aims) {
+    if (!isChannelDriven(universe, channel)) uni(universe, channel, 0.5);
+  }
+}
+
 /** The number in a channel's name: pan2, panFine2 and pan2Fine are all the second. */
 function numberIn(name: string): string {
   return /\d+/.exec(name)?.[0] ?? '';
@@ -893,6 +921,7 @@ export function clearFixtureActivity(): void {
   _fixtureActivity.length = 0;
   _shutLights.length = 0;
   _finePairs.length = 0;
+  _aims = [];
   _missingDimmers = [];
   _patchedLights.length = 0;
   // A run re-patches everything it patches, so the claims from the last one go
@@ -943,6 +972,18 @@ function markLightChannels(def: FixtureDef, universe: number, startChannel: numb
     const span = ch.type === 'strip' ? (ch.pixelCount ?? 0) * channelsPerPixelOf(ch) : 1;
     for (let k = 0; k < span; k++) markMasterTarget(universe, abs + k);
   }
+}
+
+/** The channels that shut a whole light, and up to which value. A dimmer over
+ *  one part of it is a level rather than a shutter, so those are left out. */
+function shuttersOf(def: FixtureDef, startChannel: number): SimFixture['shutters'] {
+  const found = def.channels.filter((c) => c.open !== undefined && c.type !== 'intensity').map((c) => {
+    const slot = c.slots?.find((s) => (s.value ?? s.from ?? 0) === 0);
+    const to = slot?.value ?? slot?.to ?? 0;
+    // Only the start of the channel shuts it, so never as far as where it opens.
+    return { channel: startChannel + c.offset, to: Math.min(to, (c.open ?? 255) - 1) };
+  });
+  return found.length === 0 ? undefined : found;
 }
 
 function registerShutLight(def: FixtureDef, universe: number, startChannel: number): void {
@@ -1784,7 +1825,7 @@ export const STRIP_OPTION_KEYS = ['columns', 'serpentine', 'origin'] as const;
 /** Set by fixture() and screen() on the strip they build. Accepted, never
  *  advertised: a scene has no reason to pass one. */
 const STRIP_INTERNAL_KEYS = [
-  'simLabel', 'movement', 'skipSim', 'simFixtureId', 'simPatchChannel', 'simCommands', 'simMaster',
+  'simLabel', 'movement', 'skipSim', 'simFixtureId', 'simPatchChannel', 'simCommands', 'simMaster', 'simShutters',
 ] as const;
 
 export interface StripOptions extends StripGeometry {
@@ -1800,6 +1841,8 @@ export interface StripOptions extends StripGeometry {
   /** Absolute channel of a master dimmer the owning fixture puts over this
    *  strip, so the panel dims with it. */
   simMaster?: number;
+  /** The owning fixture's shutters. See SimFixture.shutters. */
+  simShutters?: SimFixture['shutters'];
 }
 
 /**
@@ -1873,6 +1916,7 @@ export function fixture(
   // at the end of the run is a lookup rather than a walk of every definition.
   registerFixtureActivity(def, universe, startChannel);
   registerShutLight(def, universe, startChannel);
+  registerAims(def, universe, startChannel);
   registerFinePairs(def, universe, startChannel);
   markAim(def, universe, startChannel);
 
@@ -2161,6 +2205,7 @@ export function fixture(
         // A master dimmer over the whole fixture dims its pixels too, on the
         // rig and therefore on screen.
         simMaster: masterDimmerChannel(def, startChannel),
+        simShutters: shuttersOf(def, startChannel),
         // A grid declared on the channel travels with the fixture, so a scene
         // says pixelXY without repeating the wash's dimensions.
         columns: ch.columns,
@@ -2261,6 +2306,7 @@ export function fixture(
         fixtureId,
         commands: fixtureCommands(def),
         movement,
+        shutters: shuttersOf(def, startChannel),
         render: { kind: 'globe-rgbw', ...rgbw, dim: dimOffset },
       });
     } else if (dimOffset !== undefined) {
@@ -2273,6 +2319,7 @@ export function fixture(
         fixtureId,
         commands: fixtureCommands(def),
         movement,
+        shutters: shuttersOf(def, startChannel),
         render: { kind: 'globe-dim', dim: dimOffset, ...(wheel === undefined ? {} : { wheel: { offset: wheel.offset, slots: wheel.slots! } }) },
       });
     }
@@ -2966,6 +3013,7 @@ export function rgbStrip(
     fixtureId: opts.simFixtureId,
     patchChannel: opts.simPatchChannel,
     master: opts.simMaster,
+    shutters: opts.simShutters,
     commands: opts.simCommands ?? stripCommands('rgb'),
     movement: opts.movement,
     render: { kind: 'strip-rgb', pixelCount, grid: simGrid(geo) },
@@ -3226,6 +3274,7 @@ export function monoStrip(
     fixtureId: opts.simFixtureId,
     patchChannel: opts.simPatchChannel,
     master: opts.simMaster,
+    shutters: opts.simShutters,
     commands: opts.simCommands ?? stripCommands('mono'),
     movement: opts.movement,
     render: { kind: 'strip-mono', pixelCount, grid: simGrid(geo) },
@@ -3715,6 +3764,7 @@ export function rgbwStrip(
     fixtureId: opts.simFixtureId,
     patchChannel: opts.simPatchChannel,
     master: opts.simMaster,
+    shutters: opts.simShutters,
     commands: opts.simCommands ?? stripCommands('rgbw'),
     movement: opts.movement,
     render: { kind: 'strip-rgbw', pixelCount, grid: simGrid(geo) },

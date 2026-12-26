@@ -33,7 +33,34 @@ The list has more than two thousand lights by make and model, so search the fixt
 1. Is the light on in the page? If not, it is the scene. An error names its line at the bottom of the window.
 2. Does the connection light at the top say it is sending? If not, click it.
 3. Does the address in the scene match the one on the light, and is the light in the DMX mode with that many channels?
-4. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one. **find art-net nodes** there shows which nodes answer.
+4. Does the light have a shutter or a strobe channel that keeps it dark at 0? gobo opens the ones it knows about. For the rest, set that channel in the scene. The manual says which value is open.
+5. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one. **find art-net nodes** there shows which nodes answer.
+
+## What do I need for a first real light?
+
+One LED par, one USB DMX box of the Enttec DMX USB Pro type, and one DMX cable. Set the light to address 1 on its own menu, check how many channels its mode uses, and pick that mode on the fixtures page.
+
+## What do I ask a venue?
+
+- The make and model of each light, and the DMX mode, address and universe each one is set to.
+- How you can send to them: an Art-Net or sACN node on their network, and its address, or a DMX cable you can plug your own box into.
+- What happens to their desk while you play. Two things sending to the same lights fight, so either the desk stops or the node merges the two.
+
+Take a network cable, and an adapter if your laptop has no port for one. DMX plugs come with three pins or five, so ask which.
+
+## What do the words mean?
+
+- **DMX** is the signal stage lights listen to. One cable goes from light to light and carries 512 numbers.
+- A **channel** is one of those numbers, from 0 to 255. A light uses a few in a row: one for red, one for green, and so on.
+- The **address** is the first channel a light uses. It is set on the light, often shown as `d001`, and it is the number in `fixture(1, …)`.
+- The **mode** is how many channels the light uses. Most lights have a few modes, and the scene has to use the one that is set.
+- A **universe** is one set of 512 channels. gobo counts them from 0, as Art-Net does. Some boxes count from 1.
+- A **node** is a box that takes Art-Net or sACN from the network and puts DMX on a cable.
+- To **patch** a light is to say which one is at which address. In gobo that is a `fixture(…)` line.
+
+## What happens to the lights if something crashes?
+
+If the page closes or crashes, the app or the connector darkens the lights it had. If the whole computer goes down, nothing is left to do that: a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.
 
 ## Can I play it from a MIDI controller?
 
@@ -43,7 +70,7 @@ Yes, with faders, knobs and pads. Write `wash.dim(midi())`, leave the cursor bet
 
 It can follow a MIDI clock, which a DJ mixer, Ableton, most drum machines and Strudel can send. Click the connection light, go to **inputs**, turn on MIDI and choose **follow the clock**. If the bar starts in the wrong place, press `sync` at the top on the one.
 
-Without a clock, press `tap` in time, or `Alt+T` without leaving the code. `Alt+S` puts the bar back to one. gobo does not listen to sound.
+Without a clock, press `tap` in time, or `Alt+T` without leaving the code. A tapped tempo stays until the number in the code changes. `Alt+S` puts the bar back to one. gobo does not listen to sound.
 
 ## Where do my scenes go?
 

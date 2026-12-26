@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { FixtureDef } from '../fixtures.js';
 import { validateFixture } from '../fixture-validator.js';
 import { buildLight, nameLight, readGdtf, readGdtfDescription, readOfl, readQxf, unpackLibrary, writeLibrary, type RawLight } from './index.js';
+import { openValue } from './roles.js';
 import { parseXml } from './xml.js';
 
 const names = (def: FixtureDef): string[] => def.channels.map((c) => `${c.offset} ${c.name}`);
@@ -230,5 +231,22 @@ describe('the XML reader', () => {
     const root = parseXml('\ufeff<!-- a > b --><r a="1 &lt; 2" b=\'"\'><![CDATA[<x>]]>&#65;&#x42;<c/></r>\n');
     expect(root).toMatchObject({ name: 'r', attrs: { a: '1 < 2', b: '"' }, text: '<x>AB' });
     expect(root.children[0].name).toBe('c');
+  });
+});
+
+describe('where a shutter opens', () => {
+  const at = (...slots: Array<[number, number, string]>): number | undefined =>
+    openValue(slots.map(([from, to, name]) => ({ from, to, name })));
+
+  it('is taken from an open range when 0 is shut, or only says off', () => {
+    expect(at([0, 7, 'closed'], [8, 15, 'open'], [16, 255, 'strobe'])).toBe(12);
+    expect(at([0, 7, 'off'], [8, 134, 'master dimmer'], [135, 239, 'strobe'], [240, 255, 'open'])).toBe(248);
+    expect(at([0, 7, 'blackout'], [8, 199, 'dimmer'], [200, 247, 'strobe'], [248, 255, 'full on'])).toBe(252);
+  });
+
+  it('is left alone where 0 lets light out, or the file does not say', () => {
+    expect(at([0, 7, 'open'], [8, 255, 'strobe'])).toBeUndefined();
+    expect(at([0, 7, 'off'], [8, 255, 'strobe'])).toBeUndefined();
+    expect(at([0, 5, 'off'], [6, 250, 'strobe'], [251, 254, 'rgbw'], [255, 255, 'special, rgbw full on'])).toBeUndefined();
   });
 });

@@ -89,8 +89,15 @@ export class RecentScenes {
     return this.load().find((s) => s.id === id);
   }
 
-  remove(id: string): void {
+  /** Take one out, and hand it back so that it can be put back. */
+  remove(id: string): RecentScene | undefined {
+    const gone = this.get(id);
     this.save(this.load().filter((s) => s.id !== id));
+    return gone;
+  }
+
+  restore(scene: RecentScene): void {
+    this.save([...this.load().filter((s) => s.id !== scene.id), scene]);
   }
 
   /** Write the newest that fit, giving up more of the old ones if the browser

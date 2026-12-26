@@ -89,6 +89,19 @@ export function isCueDrivenByPattern(): boolean {
 
 let _driven = false;
 
+/** Asks the scene's own selector which look it is on. */
+let _playing: ((cycle: number) => string | null) | null = null;
+
+/** Set by cue() when the scene does the choosing. */
+export function setPlayingLook(ask: (cycle: number) => string | null): void {
+  _playing = ask;
+}
+
+/** The look a scene that chooses its own is on at this moment, or null. */
+export function getPlayingLook(cycle: number): string | null {
+  return _driven && _playing !== null ? _playing(cycle) : null;
+}
+
 /**
  * Pick a look by name. Unknown names are ignored.
  *
@@ -147,11 +160,14 @@ export function restoreCue(name: string | null): void {
 export function beginCues(): () => void {
   const names = _names;
   const driven = _driven;
+  const playing = _playing;
   _names = [];
   _driven = false;
+  _playing = null;
   return () => {
     _names = names;
     _driven = driven;
+    _playing = playing;
   };
 }
 
