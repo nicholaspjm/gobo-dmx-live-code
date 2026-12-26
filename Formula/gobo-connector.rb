@@ -30,7 +30,7 @@
 class GoboConnector < Formula
   desc "Local bridge from the gobo browser app to Art-Net, sACN and OSC"
   homepage "https://github.com/nicholaspjm/gobo-dmx-live-code"
-  version "0.11.0" # gobo:version
+  version "0.12.0" # gobo:version
   license "MIT"
 
   livecheck do
@@ -46,16 +46,16 @@ class GoboConnector < Formula
     # type in executable" the first time someone runs it.
     depends_on arch: :arm64
 
-    url "https://github.com/nicholaspjm/gobo-dmx-live-code/releases/download/v0.11.0/gobo-connector-macos-arm64.tar.gz" # gobo:url macos-arm64
-    sha256 "bb6f8acc6ce85f9adc5ab6f005b8dec08bc333263a8a89da7d1027e5b6b3250d" # gobo:sha256 macos-arm64
+    url "https://github.com/nicholaspjm/gobo-dmx-live-code/releases/download/v0.12.0/gobo-connector-macos-arm64.tar.gz" # gobo:url macos-arm64
+    sha256 "7c779e79abdcebd68cc7c0f5e01760ba7e544a4ac020bb19bfebb43174ad2a12" # gobo:sha256 macos-arm64
   end
 
   on_linux do
     # Same reasoning: the Linux connector is built on ubuntu-latest, x86_64.
     depends_on arch: :x86_64
 
-    url "https://github.com/nicholaspjm/gobo-dmx-live-code/releases/download/v0.11.0/gobo-connector-linux-x86_64.tar.gz" # gobo:url linux-x86_64
-    sha256 "62c4bd65ecf407d46dd09746754f6bf5cae1428068ac8dc59cce3a5ccf38a466" # gobo:sha256 linux-x86_64
+    url "https://github.com/nicholaspjm/gobo-dmx-live-code/releases/download/v0.12.0/gobo-connector-linux-x86_64.tar.gz" # gobo:url linux-x86_64
+    sha256 "ce2807d20c787cd5e18694b1b72d61298428c3dfd59dbfc2d59ea3f26a8de5f4" # gobo:sha256 linux-x86_64
   end
 
   def install
