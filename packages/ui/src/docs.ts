@@ -1093,7 +1093,7 @@ export const DOCS: DocSection[] = [
         name: 'picking a slot',
         signature: "head.color('red')",
         description:
-          'The setter takes a slot name as well as a level. Names match regardless of case, spaces, hyphens and underscores. A name the channel does not have throws and lists the ones it does. A raw DMX number still works if you want one.',
+          'The setter takes a slot name as well as a level. Names match regardless of case, spaces, hyphens and underscores. A name the channel does not have throws and lists the ones it does. A raw DMX number still works if you want one. On a light whose only colour is a wheel, .color(red) and .color(1, 0, 0) pick the slot named for the nearest colour, so one line can colour a row of wheels and LED pars together.',
         example:
           "head.color('red')\nhead.gobo('dots')\nhead.prism('3-facet')\nconsole.log(head.slots('color'))   // list them",
       },

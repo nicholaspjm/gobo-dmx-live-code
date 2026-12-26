@@ -15,3 +15,4 @@ export * from './fixture-validator.js';
 export * from './pattern-viz.js';
 export * from './screen.js';
 export * from './controls.js';
+export { wheelColourAt } from './wheel.js';

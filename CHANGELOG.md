@@ -23,6 +23,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   when it is dimmed up, unless the scene runs the shutter. A definition of your own
   says where with `open`.
 
+- **Colour wheels take a colour.** `.color(red)` on a head with a wheel picks the
+  nearest slot, so one line can colour a mixed row, and the drawn light shows it.
+
 ### Changed
 
 - **Two tabs on one rig no longer fight.** The one run last has the lights, and the

@@ -54,6 +54,7 @@ import {
   type Color,
   type ColorComponent,
 } from './colors.js';
+import { wheelSlotFor } from './wheel.js';
 
 // ─── Fixture definition types ─────────────────────────────────────────────────
 
@@ -674,7 +675,8 @@ export interface SimFixture {
   movement?: SimMovement;
   render:
     | ({ kind: 'globe-rgbw'; dim?: number } & ColourLayout)
-    | { kind: 'globe-dim';  dim: number }
+    /** `wheel` is the light's colour wheel, for the colour to draw it in. */
+    | { kind: 'globe-dim';  dim: number; wheel?: { offset: number; slots: readonly ChannelSlot[] } }
     | { kind: 'strip-rgb';  pixelCount: number; grid?: SimGrid }
     | { kind: 'strip-rgbw'; pixelCount: number; grid?: SimGrid }
     | { kind: 'strip-mono'; pixelCount: number; grid?: SimGrid };
@@ -1876,9 +1878,8 @@ export function fixture(
 
   // A channel named `color` that has slots is a colour wheel, and .color()
   // dispatches a slot name to it. Resolved once, here, rather than per call.
-  const slotChannel = def.channels.find(
-    (c) => c.name === 'color' && c.slots !== undefined && c.slots.length > 0,
-  )?.name;
+  const wheel = def.channels.find((c) => c.name === 'color' && c.slots !== undefined && c.slots.length > 0);
+  const slotChannel = wheel?.name;
 
   const flags = flagsOf(def);
   /** Put one component of a mix on every scalar channel that carries it. */
@@ -2071,6 +2072,19 @@ export function fixture(
       // A fixture with no colour channels at all cannot honour this, and
       // returning quietly would leave the scene looking correct and the light
       // unchanged.
+      if (painted === 0 && wheel !== undefined) {
+        // Its colour is a wheel, so the mix goes to the slot that is nearest.
+        const mix = [r, g, b].map((v) => (typeof v === 'number' ? (v > 1 ? v / 255 : v) : NaN));
+        const slot = wheelSlotFor(wheel.slots!, [mix[0], mix[1], mix[2]]);
+        if (slot !== null) {
+          inst.set(wheel.name, slot);
+          return;
+        }
+        throw new Error(
+          `Fixture "${def.name}".color(): this light has a colour wheel, and no slot on it is that colour. ` +
+          `Name one in quotes, as in .color('${wheel.slots![0].name}'). Its slots: ${wheel.slots!.map((s) => s.name).join(', ')}.`,
+        );
+      }
       if (painted === 0) {
         throw new Error(
           `Fixture "${def.name}".color(): this fixture has no red/green/blue channels. ` +
@@ -2259,7 +2273,7 @@ export function fixture(
         fixtureId,
         commands: fixtureCommands(def),
         movement,
-        render: { kind: 'globe-dim', dim: dimOffset },
+        render: { kind: 'globe-dim', dim: dimOffset, ...(wheel === undefined ? {} : { wheel: { offset: wheel.offset, slots: wheel.slots! } }) },
       });
     }
     // else: nothing visible to render (no colour, no dim), so nothing is

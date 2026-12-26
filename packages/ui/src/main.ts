@@ -48,6 +48,7 @@ import {
   getConnectorNetworks,
   getConnectorProblems,
   getHeldUniverses,
+  wheelColourAt,
   getDirectUrl,
   isDirectConnected,
   onDirectStatusChange,
@@ -1998,7 +1999,11 @@ setInterval(() => {
     if (render.kind === 'globe-rgbw') {
       updateGlobeRGB(r.mainEl, ...mixedLight(buf, base, render, render.dim));
     } else if (render.kind === 'globe-dim') {
-      updateGlobeDim(r.mainEl, buf[base + render.dim] ?? 0);
+      const dim = buf[base + render.dim] ?? 0;
+      const { wheel } = render;
+      const colour = wheel === undefined ? null : wheelColourAt(wheel.slots, buf[base + wheel.offset] ?? 0);
+      if (colour === null) updateGlobeDim(r.mainEl, dim);
+      else updateGlobeRGB(r.mainEl, ...(colour.map((c) => Math.round(c * dim)) as [number, number, number]));
     } else if (render.kind === 'strip-rgb' || render.kind === 'strip-rgbw' || render.kind === 'strip-mono') {
       // A master dimmer over the fixture dims its pixels on the rig, so it has
       // to dim them here. Otherwise a wash whose master is at zero, emitting
