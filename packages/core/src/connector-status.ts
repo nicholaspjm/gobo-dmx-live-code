@@ -45,3 +45,19 @@ export function parseConnectorStatus(raw: unknown): ConnectorProblem[] | null {
   }
   return out;
 }
+
+/** The universes another page has while this one sends to them too, or null for
+ *  any other message. */
+export function parseHeld(raw: unknown): number[] | null {
+  if (typeof raw !== 'string') return null;
+  let msg: unknown;
+  try {
+    msg = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof msg !== 'object' || msg === null || (msg as { type?: unknown }).type !== 'held') return null;
+  const { universes } = msg as { universes?: unknown };
+  if (!Array.isArray(universes)) return null;
+  return universes.filter((u): u is number => Number.isInteger(u) && (u as number) >= 0).slice(0, 64);
+}

@@ -10,12 +10,20 @@
  * where a universe has channels that point a light. Whoever darkens that
  * universe leaves those channels as they are: see darkFrame() in dmx.ts.
  *
- * The bridge replies on the same socket with its version and with what is
- * wrong with its output. See connector-version.ts and connector-status.ts.
+ * { type: "ran", page } goes with every run, so that of two pages on one rig the
+ * last one run has the lights.
+ *
+ * { type: "find-nodes" } asks which Art-Net nodes are on the network.
+ *
+ * The bridge replies on the same socket with its version, what is wrong with
+ * its output, which universes another page has, and the nodes it found. See connector-version.ts
+ * and connector-status.ts.
  */
 
-import { compareVersions, parseConnectorMessage, type ConnectorReport, type LocalNetwork } from './connector-version.js';
-import { parseConnectorStatus, type ConnectorProblem } from './connector-status.js';
+import {
+  compareVersions, parseConnectorMessage, parseNodes, type ArtnetNode, type ConnectorReport, type LocalNetwork,
+} from './connector-version.js';
+import { parseConnectorStatus, parseHeld, type ConnectorProblem } from './connector-status.js';
 import { darkFrame, getAimChannels } from './dmx.js';
 import { SCREEN_UNIVERSE } from './screen.js';
 
@@ -33,7 +41,7 @@ export {
   parseConnectorMessage,
 } from './connector-version.js';
 export type {
-  ConnectorAge, ConnectorHello, ConnectorNotice, ConnectorReport, LocalNetwork,
+  ArtnetNode, ConnectorAge, ConnectorHello, ConnectorNotice, ConnectorReport, LocalNetwork,
 } from './connector-version.js';
 
 /**
@@ -116,6 +124,13 @@ let _connectorVersion: string | null = null;
 let _connectorUpdates = false;
 let _connectorNetworks: LocalNetwork[] = [];
 let _connectorProblems: ConnectorProblem[] = [];
+let _held: number[] = [];
+let _findsNodes = false;
+let _nodeSearch: NodeSearch | null = null;
+/** When a scene was last run here, or null while none has been. */
+let _ranAt: number | null = null;
+/** So a connector knows this page again after its connection dropped. */
+const PAGE_ID = Math.random().toString(36).slice(2);
 let _connectedAt = 0;
 let _helloTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -191,7 +206,50 @@ export function getConnectorProblems(): readonly ConnectorProblem[] {
   return _connectorProblems;
 }
 
+/**
+ * The universes this page is sending to that another gobo page has: a second
+ * tab, or somebody else on the same connector. The last one run has them.
+ */
+export function getHeldUniverses(): readonly number[] {
+  return _held;
+}
+
+/** A scene has been run here, so the lights are this page's. */
+export function claimLights(): void {
+  _ranAt = Date.now();
+  _held = [];
+  if (_ws?.readyState === WebSocket.OPEN) transmit(_ws, JSON.stringify({ type: 'ran', page: PAGE_ID }));
+}
+
+/** A search for Art-Net nodes: what has answered, and whether it is still on. */
+export interface NodeSearch {
+  nodes: readonly ArtnetNode[];
+  searching: boolean;
+  problem?: string;
+}
+
+/** Whether the connector that is up can look for Art-Net nodes. */
+export function canFindNodes(): boolean {
+  return _connected && _findsNodes;
+}
+
+/** The last search, or null when none was made on this connection. */
+export function getNodeSearch(): NodeSearch | null {
+  return _nodeSearch;
+}
+
+/** Ask the connector which Art-Net nodes are on the network. The answers come
+ *  through onStatusChange, the first within a second or so. */
+export function findArtnetNodes(): void {
+  if (!canFindNodes() || !_ws || !transmit(_ws, JSON.stringify({ type: 'find-nodes' }))) return;
+  _nodeSearch = { nodes: [], searching: true };
+  announceConnector();
+}
+
 function forgetConnector(): void {
+  _held = [];
+  _findsNodes = false;
+  _nodeSearch = null;
   _connectorVersion = null;
   _connectorUpdates = false;
   _connectorNetworks = [];
@@ -241,6 +299,8 @@ export function connectBridge(url = BRIDGE_URL): void {
     }, HELLO_GRACE_MS);
     // Re-apply the scene's output config. A fresh bridge starts on whatever
     // bridge.config.json says, which is not where the scene asked to send.
+    // And when that scene was run, for a connector two pages have come back to.
+    if (_ranAt !== null) transmit(_ws!, JSON.stringify({ type: 'ran', page: PAGE_ID, ago: Math.max(1, Date.now() - _ranAt) }));
     flushConfig();
     // After the config, so the dark frame goes to the scene's own target.
     if (_bridgeLink.owesDark) blackoutLink(_bridgeLink);
@@ -258,6 +318,18 @@ export function connectBridge(url = BRIDGE_URL): void {
       announceConnector();
       return;
     }
+    const held = parseHeld(ev.data);
+    if (held) {
+      _held = held;
+      announceConnector();
+      return;
+    }
+    const search = parseNodes(ev.data);
+    if (search) {
+      _nodeSearch = { nodes: search.nodes, searching: !search.done, ...(search.problem ? { problem: search.problem } : {}) };
+      announceConnector();
+      return;
+    }
     // Unrecognised messages are dropped silently. A page that rejected unknown
     // ones would break against the first connector newer than itself.
     const msg = parseConnectorMessage(ev.data);
@@ -265,6 +337,7 @@ export function connectBridge(url = BRIDGE_URL): void {
     _connectorVersion = msg.version;
     _connectorUpdates = msg.updates;
     _connectorNetworks = msg.networks;
+    _findsNodes = msg.findsNodes === true;
     if (_helloTimer) {
       clearTimeout(_helloTimer);
       _helloTimer = null;

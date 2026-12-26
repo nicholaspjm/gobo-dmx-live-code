@@ -311,6 +311,63 @@ describe('what the connector says is wrong', () => {
   });
 });
 
+describe('two pages on one connector', () => {
+  const ran = (sock: FakeSocket) => (sock.sent as unknown as Array<{ type: string; page?: string; ago?: number }>).filter((m) => m.type === 'ran');
+
+  it('says when a scene is run, and again on a new connection', () => {
+    ws.connectBridge(); last().up();
+    ws.claimLights();
+    const [first] = ran(last());
+    expect(first).toMatchObject({ type: 'ran' });
+    expect(first.ago).toBeUndefined();
+    last().down();
+    vi.advanceTimersByTime(5000);
+    last().up();
+    // How long ago rather than when: two computers need not agree on the time.
+    expect(ran(last()).at(-1)?.page).toBe(first.page);
+    expect(ran(last()).at(-1)?.ago).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('knows which universes another page has, until it runs or the connection goes', () => {
+    ws.connectBridge(); last().up();
+    const held = (universes: unknown): void => { last().onmessage?.({ data: JSON.stringify({ type: 'held', universes }) }); };
+    held([0, 3]);
+    expect(ws.getHeldUniverses()).toEqual([0, 3]);
+    held('all');
+    expect(ws.getHeldUniverses()).toEqual([0, 3]);
+    ws.claimLights();
+    expect(ws.getHeldUniverses()).toEqual([]);
+    held([1]);
+    last().down();
+    expect(ws.getHeldUniverses()).toEqual([]);
+  });
+});
+
+describe('looking for Art-Net nodes', () => {
+  const say = (message: object): void => { last().onmessage?.({ data: JSON.stringify(message) }); };
+
+  it('asks a connector that can, and keeps what it answers', () => {
+    ws.connectBridge(); last().up();
+    say({ type: 'hello', version: '0.9.0' });
+    expect(ws.canFindNodes()).toBe(false);
+    ws.findArtnetNodes();
+    expect(ws.getNodeSearch()).toBeNull();
+
+    say({ type: 'hello', version: '0.10.0', findsNodes: true });
+    expect(ws.canFindNodes()).toBe(true);
+    ws.findArtnetNodes();
+    expect(last().sent.at(-1)).toEqual({ type: 'find-nodes' });
+    expect(ws.getNodeSearch()).toEqual({ nodes: [], searching: true });
+    const node = { ip: '10.0.0.9', name: 'Node 4', universes: [0, 1] };
+    say({ type: 'nodes', nodes: [node, { ip: 'javascript:alert(1)' }, null], done: false });
+    expect(ws.getNodeSearch()).toEqual({ nodes: [node], searching: true });
+    say({ type: 'nodes', nodes: [], done: true, problem: 'no network' });
+    expect(ws.getNodeSearch()).toEqual({ nodes: [], searching: false, problem: 'no network' });
+    last().down();
+    expect(ws.getNodeSearch()).toBeNull();
+  });
+});
+
 describe('stop, to a connector that takes it for an ordinary frame', () => {
   const stopped = (version: string): FakeSocket => {
     dmx.markAimChannel(0, 2);

@@ -113,6 +113,26 @@ describe('the connector', () => {
     expect(a.levels.at(-1)).toBe(0);
   }, 30_000);
 
+  it('gives the lights to the page that ran last, and tells the other', async () => {
+    const rig = await connector();
+    const a = await node();
+    const [one, two] = [await rig.page(), await rig.page()];
+    one.artnet(a.port);
+    one.ws.send(JSON.stringify({ type: 'ran', page: 'one' }));
+    one.dmx(100);
+    await until(() => a.levels.includes(100), 'the first page');
+    two.ws.send(JSON.stringify({ type: 'ran', page: 'two' }));
+    two.dmx(200);
+    await until(() => a.levels.includes(200), 'the second page');
+    one.dmx(101);
+    await until(() => one.heard.some((m) => m.type === 'held'), 'the first page to be told');
+    expect(one.heard.at(-1)).toEqual({ type: 'held', universes: [0] });
+    two.ws.close();
+    await until(() => a.levels.at(-1) === 101, 'the first page to have them back');
+    expect(one.heard.at(-1)).toEqual({ type: 'held', universes: [] });
+    expect(a.levels).not.toContain(0);
+  }, 30_000);
+
   it('leaves a head pointing where it was when the page closes', async () => {
     const rig = await connector();
     const a = await node();

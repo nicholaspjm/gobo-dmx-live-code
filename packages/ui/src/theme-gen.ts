@@ -182,6 +182,25 @@ export function tuned(hue: Hue, bg: string, target: number): string {
   return contrast(out, bg) >= target ? out : dark ? '#ffffff' : '#000000';
 }
 
+/** The hue and saturation of a colour. */
+function hueOf(hex: string): Hue {
+  const [r, g, b] = rgbOf(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  if (d === 0) return [0, 0];
+  const l = (max + min) / 2;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, Math.min(1, s)];
+}
+
+/** `hex` if it can be read on `ground`, or the same hue moved away from the
+ *  ground until it can. */
+export function readable(hex: string, ground: string, target: number): string {
+  return contrast(hex, ground) >= target ? hex : tuned(hueOf(hex), ground, target);
+}
+
 /** `over` on `base` at `alpha`, opaque. */
 function mix(base: string, over: string, alpha: number): string {
   const a = rgbOf(base);

@@ -31,10 +31,16 @@ import {
   isConnected,
   isDirectConnected,
   getConnectorProblems,
+  getHeldUniverses,
+  canFindNodes,
+  findArtnetNodes,
+  getNodeSearch,
   isUsbConnected,
   isUsbNamed,
   isUsbDmxSupported,
+  type ArtnetNode,
   type ConnectorNotice,
+  type NodeSearch,
 } from '@gobo/core';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { BLOCKED_BY_BROWSER, browserBlocksConnector, servedLocally } from './browser-access.js';
@@ -437,6 +443,14 @@ function resolveConnection(): ConnectionSummary {
   if (direct && isDirectConnected()) live.push('td');
   if (config && isBridgeConnected()) live.push('connector');
 
+  if (live.length === 1 && live[0] === 'connector' && getHeldUniverses().length > 0) {
+    return {
+      state: 'ready',
+      label: 'another tab has the lights',
+      title: 'Two gobo tabs are running on this rig, and the last one run has the lights. '
+        + 'Run the scene here to take them back.',
+    };
+  }
   if (live.length > 0) {
     return {
       state: 'connected',
@@ -497,6 +511,29 @@ export function blockedOutputMessage(output: string): string {
     ? 'Run the connector, then run the scene again.'
     : `The gobo app for ${appFor()} can. So can the connector, beside this page.`} `
     + 'For a USB DMX box instead, open the outputs panel and pick usb.';
+}
+
+// ─── Art-Net nodes ───────────────────────────────────────────────────────────
+
+/** What a node is called and which universes come out of it. */
+export function describeNode({ name, universes }: ArtnetNode): string {
+  if (universes.length === 0) return name;
+  const first = universes[0];
+  const run = universes.every((u, i) => u === first + i);
+  const list = universes.length > 2 && run ? `${first} to ${universes[universes.length - 1]}` : universes.join(', ');
+  return `${name} · universe${universes.length === 1 ? '' : 's'} ${list}`
+    // Lights go to universe 0 unless the scene says otherwise, so a node set
+    // to another one stays dark with everything else right.
+    + (universes.includes(0) ? '' : `. Patch its lights there: fixture(1, 'rgb', ${first})`);
+}
+
+/** What to say under the list, or null when the list says it. */
+export function nodeSearchLine(search: NodeSearch | null): string | null {
+  if (search === null || search.searching) return null;
+  if (search.problem) return `The search did not work: ${search.problem}.`;
+  return search.nodes.length > 0 ? null
+    : 'No node answered. Check that it is on, and that this computer is on the same network. Some nodes do not '
+      + 'answer a search and still take light.';
 }
 
 // ─── Where Art-Net is going ──────────────────────────────────────────────────
@@ -753,7 +790,46 @@ export function mountOutputsPanel(opts: {
       if (onUseCode && host !== n.broadcast) line.appendChild(useButton(code));
       wrap.appendChild(line);
     }
+    if (canFindNodes()) wrap.appendChild(renderNodeSearch(host));
     return wrap;
+  }
+
+  /** Which nodes are out there, asked for with a button: it is a question put
+   *  to everything on the network, so it is not put unasked. */
+  function renderNodeSearch(host: string | null): HTMLElement {
+    const search = getNodeSearch();
+    const box = document.createElement('div');
+    box.className = 'artnet-nodes';
+    for (const node of search?.nodes ?? []) {
+      const code = `artnet('${node.ip}')`;
+      const line = document.createElement('div');
+      line.className = 'artnet-target';
+      const pre = document.createElement('code');
+      pre.className = 'connector-how-code';
+      pre.textContent = code;
+      const about = document.createElement('span');
+      about.className = 'artnet-target-me';
+      about.textContent = describeNode(node);
+      line.append(pre, about);
+      if (onUseCode && host !== node.ip) line.appendChild(useButton(code));
+      box.appendChild(line);
+    }
+    const said = nodeSearchLine(search);
+    if (said !== null) {
+      const p = document.createElement('p');
+      p.className = 'output-reason';
+      p.setAttribute('role', 'status');
+      p.textContent = said;
+      box.appendChild(p);
+    }
+    const ask = document.createElement('button');
+    ask.type = 'button';
+    ask.className = 'scene-action';
+    ask.textContent = search?.searching ? 'searching…' : search === null ? 'find art-net nodes' : 'search again';
+    ask.disabled = search?.searching === true;
+    ask.addEventListener('click', () => findArtnetNodes());
+    box.appendChild(ask);
+    return box;
   }
 
   // Redrawn from scratch each time it comes into view, because every badge

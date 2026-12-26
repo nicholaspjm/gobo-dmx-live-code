@@ -2173,9 +2173,14 @@ export const DOCS: DocSection[] = [
         description: 'Format the buffer.',
       },
       {
-        name: 'T',
-        signature: 'T',
-        description: 'Tap tempo. Ignored while typing in the editor or in any input.',
+        name: 'Alt+T',
+        signature: 'Alt+T  ·  T outside the editor',
+        description: 'Tap tempo. Tap along with the music, two taps or more. Works while you are typing.',
+      },
+      {
+        name: 'Alt+S',
+        signature: 'Alt+S',
+        description: 'Sync: the cycle count goes back to one and the tempo stays. Press it on the first beat of a bar.',
       },
       {
         name: 'hover a name',

@@ -1772,6 +1772,9 @@ html[data-panel='bottom'] .panel.open {
 .artnet-target .connector-how-code {
   margin-top: 0;
 }
+.artnet-nodes {
+  margin-top: 6px;
+}
 .artnet-target-me {
   font-size: 10px;
   color: var(--text-muted);

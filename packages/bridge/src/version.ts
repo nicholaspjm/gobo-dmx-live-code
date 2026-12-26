@@ -37,7 +37,8 @@ export const CONNECTOR_VERSION = '0.9.0';
  * What the connector says to a page the moment it connects.
  *
  * Sent again when the computer's networks change. The only other message from
- * this end is the status in status.ts. `type` is the discriminator, the same
+ * this end are the status in status.ts, which universes another page has, and
+ * the nodes a search found. `type` is the discriminator, the same
  * field the page's own messages use, so a further message is a new value rather
  * than a new shape. The page ignores values it does not know, which makes
  * adding one safe.
@@ -49,8 +50,10 @@ export interface ConnectorHello {
   updates: boolean;
   /** The IPv4 networks this computer is on (networks.ts), for the outputs panel. */
   networks: LocalNetwork[];
+  /** It answers "find-nodes" (discover.ts). */
+  findsNodes: true;
 }
 
 export function connectorHello(updates = false, networks: LocalNetwork[] = []): ConnectorHello {
-  return { type: 'hello', version: CONNECTOR_VERSION, updates, networks };
+  return { type: 'hello', version: CONNECTOR_VERSION, updates, networks, findsNodes: true };
 }

@@ -29,6 +29,7 @@ import {
   applyConfig, describeTarget, mayShareReceiver, readConfigFile, sacnBaseProblem, targetOf,
   type BridgeConfig, type Target,
 } from './config.js';
+import { findNodes } from './discover.js';
 import { createFrameRouter } from './frames.js';
 import { createHeartbeat, PING_EVERY_MS } from './heartbeat.js';
 import { dropLoginItem, ensureLoginItem, loginItemPath, type LoginItemSystem } from './login-item.js';
@@ -402,6 +403,7 @@ const _router = createFrameRouter<Target>({
   // drives the same universe. OSC holds its values and mock only logs.
   keepsAlive: (target, lit) => target.mode === 'sacn' || (lit && target.mode === 'artnet'),
   onDriving: (driving) => { for (const fn of _drivingListeners) fn(driving); },
+  onHeld: (client) => tellPage(client as WebSocket, { type: 'held', universes: _router.heldFrom(client) }),
 });
 
 function ownNetworks(): ReturnType<typeof localNetworks> {
@@ -649,6 +651,29 @@ function tellPages(message: object): void {
   }
 }
 
+function tellPage(ws: WebSocket, message: object): void {
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message), () => { /* gone */ });
+}
+
+/** Pages waiting for the search that is running. */
+const _searchers = new Set<WebSocket>();
+
+/** Look for Art-Net nodes, because a page asked. One search serves everybody. */
+function searchForNodes(ws: WebSocket): void {
+  const running = _searchers.size > 0;
+  _searchers.add(ws);
+  if (running) return;
+  const tell = (message: object): void => { for (const page of _searchers) tellPage(page, { type: 'nodes', ...message }); };
+  console.log('[bridge] looking for Art-Net nodes');
+  findNodes({ networks: ownNetworks(), onFound: (nodes) => tell({ nodes, done: false }) }).then((nodes) => {
+    console.log(`[bridge] ${nodes.length === 0 ? 'no Art-Net node answered' : `found ${nodes.map((n) => `${n.name} at ${n.ip}`).join(', ')}`}`);
+    tell({ nodes, done: true });
+  }, (err: Error) => {
+    console.error(`[bridge] could not look for Art-Net nodes: ${err.message}`);
+    tell({ nodes: [], done: true, problem: err.message });
+  }).finally(() => _searchers.clear());
+}
+
 const _heartbeat = createHeartbeat<WebSocket>(() => wss.clients);
 
 const _networks = createNetworkWatch(ownNetworks, (networks) => {
@@ -712,6 +737,13 @@ wss.on('connection', (ws: WebSocket) => {
         );
       } else if (msg.type === 'config') {
         handleConfigMessage(msg);
+      } else if (msg.type === 'find-nodes') {
+        searchForNodes(ws);
+      } else if (msg.type === 'ran') {
+        _router.took(
+          ws, typeof msg.ago === 'number' && msg.ago > 0 ? msg.ago : 0,
+          typeof msg.page === 'string' ? msg.page.slice(0, 64) : undefined,
+        );
       } else {
         console.log(`[bridge] unknown message type: ${msg.type}`);
       }

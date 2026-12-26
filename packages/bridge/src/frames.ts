@@ -15,6 +15,11 @@
  * It also remembers which page lit which universe, so a page that goes away
  * takes its light with it even while another page is still connected.
  *
+ * Two pages on one universe would flicker between their looks, so the one that
+ * ran a scene last has it. The other is told, and has it back when its own
+ * scene is run again or the first page goes. A page from before took() existed
+ * never says when it ran, and gives way to one that does.
+ *
  * Dark means no light, not all zeros. The page names the channels that aim a
  * moving head, and those keep their value, because zeros there would swing the
  * head to the end of its travel.
@@ -60,6 +65,8 @@ export interface FrameRouterOpts<T> {
   keepsAlive?: (target: T, lit: boolean) => boolean;
   /** Called when the first universe lights, and when the last one goes dark. */
   onDriving?: (driving: boolean) => void;
+  /** Called when what heldFrom() answers for this client has changed. */
+  onHeld?: (client: unknown) => void;
   /** Injected so tests do not wait in real time. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -77,6 +84,14 @@ export interface FrameRouter<T> {
    * its heads left where they point.
    */
   blackout(universe: number, client?: unknown, channels?: readonly number[]): void;
+  /**
+   * `client` has run a scene, `ago` milliseconds ago, so its light comes ahead
+   * of every page that ran one before that. `page` is the same for a page that
+   * comes back on a new connection, so it is not kept out by its old one.
+   */
+  took(client: unknown, ago?: number, page?: string): void;
+  /** The universes `client` is lighting and another page has. */
+  heldFrom(client: unknown): number[];
   /**
    * A page has gone. Darkens the universes that nobody else is driving, and
    * returns them.
@@ -119,6 +134,14 @@ interface UniverseState {
   source: unknown;
   /** Every connected client that has used this universe, lit or not. */
   users: Set<unknown>;
+  /** Whose turn it is: the client whose light or stop went out last. */
+  holder: unknown;
+  /** When that client ran its scene. Nobody who ran one earlier is let in. */
+  turn: number;
+  /** The holder pressed stop, and it stays dark until somebody runs a scene. */
+  stopped: boolean;
+  /** Clients with light for this universe that is not going out. */
+  waiting: Set<unknown>;
   sentAt: number;
   darkSince: number;
 }
@@ -151,6 +174,10 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
   /** Every universe that has passed through. Nothing else knows which are in
    *  play: the bridge holds no scene, only what has been sent to it. */
   const universes = new Map<number, UniverseState>();
+  /** When each client last ran a scene. One that never said is not in here. */
+  const turns = new Map<unknown, number>();
+  const pages = new Map<unknown, string>();
+  let lastTurn = 0;
   /** Blackouts still repeating. Each keeps the target it was meant for, so an
    *  output that changes in between cannot receive the tail of one. */
   let repeating: Pending<T>[] = [];
@@ -160,11 +187,35 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     if (!st) {
       st = {
         lit: false, frame: DARK, aim: NONE, lastLit: undefined, drivers: new Map(), source: undefined,
-        users: new Set(), sentAt: 0, darkSince: 0,
+        users: new Set(), holder: undefined, turn: 0, stopped: false, waiting: new Set(), sentAt: 0, darkSince: 0,
       };
       universes.set(universe, st);
     }
     return st;
+  }
+
+  function setTurn(client: unknown, ago: number): number {
+    // Never the same number twice, or two pages would both be the last.
+    const turn = ago > 0 ? now() - ago : Math.max(now(), lastTurn + 1);
+    lastTurn = Math.max(lastTurn, turn);
+    turns.set(client, turn);
+    return turn;
+  }
+
+  /** Whether what `client` sends to this universe goes out. */
+  function has(st: UniverseState, client: unknown): boolean {
+    if (st.holder === undefined || st.holder === client) return true;
+    if (pages.has(client) && pages.get(client) === pages.get(st.holder)) return true;
+    const turn = turns.get(client);
+    // A page that cannot say it ran a scene could never get past a stop.
+    return turn === undefined ? st.turn === 0 || st.stopped : turn >= st.turn;
+  }
+
+  function wait(st: UniverseState, client: unknown, waits: boolean): void {
+    if (st.waiting.has(client) === waits) return;
+    if (waits) st.waiting.add(client);
+    else st.waiting.delete(client);
+    opts.onHeld?.(client);
   }
 
   function put(universe: number, st: UniverseState, channels: readonly number[], previous: readonly number[] | undefined): void {
@@ -264,9 +315,21 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     handle(universe, channels, client, aim = NONE) {
       const st = stateOf(universe);
       st.users.add(client);
-      if (channels.some((v) => v > 0)) {
+      const lights = channels.some((v) => v > 0);
+      if (!has(st, client)) {
+        // Kept, so that it is there to go back to when the other page goes.
+        if (lights) st.drivers.set(client, { channels, aim });
+        else st.drivers.delete(client);
+        if (lights) wait(st, client, true);
+        return;
+      }
+      wait(st, client, false);
+      if (lights) {
         const look = { channels, aim };
         st.drivers.set(client, look);
+        st.holder = client;
+        st.turn = turns.get(client) ?? 0;
+        st.stopped = false;
         light(universe, st, look, client);
         return;
       }
@@ -280,15 +343,42 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
     blackout(universe, client, channels) {
       const st = stateOf(universe);
       st.users.add(client);
+      // A stop is somebody's hand on the rig as much as a run is. Without a
+      // turn of its own, the page it was not pressed on would light the rig
+      // again a frame later.
+      if (turns.has(client)) {
+        st.turn = setTurn(client, 0);
+        st.holder = client;
+        st.stopped = true;
+      }
+      wait(st, client, false);
       goDark(universe, st, channels);
+    },
+
+    took(client, ago = 0, page) {
+      setTurn(client, ago);
+      if (page !== undefined) pages.set(client, page);
+      // Its next frame says where it stands.
+      for (const st of universes.values()) wait(st, client, false);
+    },
+
+    heldFrom(client) {
+      return [...universes].filter(([, st]) => st.waiting.has(client)).map(([universe]) => universe);
     },
 
     clientGone(client) {
       const darkened: number[] = [];
       for (const [universe, st] of universes) {
         st.users.delete(client);
+        st.waiting.delete(client);
+        // Let go of, unless it was stopped: closing the page that stopped the
+        // rig must not light it again.
+        if (st.holder === client && !st.stopped) {
+          st.holder = undefined;
+          st.turn = 0;
+        }
         if (!st.drivers.delete(client) || !st.lit) continue;
-        const others = [...st.drivers];
+        const others = [...st.drivers].sort(([a], [b]) => (turns.get(a) ?? 0) - (turns.get(b) ?? 0));
         if (others.length === 0) {
           goDark(universe, st);
           darkened.push(universe);
@@ -297,9 +387,14 @@ export function createFrameRouter<T = undefined>(opts: FrameRouterOpts<T>): Fram
           // the one still here last asked for, in case it is holding a look
           // and has nothing new to send.
           const [other, look] = others[others.length - 1];
+          st.holder = other;
+          st.turn = turns.get(other) ?? 0;
           light(universe, st, look, other);
+          wait(st, other, false);
         }
       }
+      turns.delete(client);
+      pages.delete(client);
       return darkened;
     },
 

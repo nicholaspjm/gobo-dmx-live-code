@@ -20,6 +20,12 @@ export interface Links {
   networks: readonly LocalNetwork[];
   /** What the connector says is wrong with its output. */
   problems: readonly ConnectorProblem[];
+  /** The universes another gobo page has the use of. See getHeldUniverses(). */
+  held?: readonly number[];
+  /** The universes the scene drives. */
+  universes?: readonly number[];
+  /** What runs the scene here, which takes them back. */
+  runKeys?: string;
   usb: {
     connected: boolean;
     /** The scene calls usb(), as opposed to a box that is only plugged in. */
@@ -114,6 +120,13 @@ export function runningStatus(
   const problems = links.connector ? links.problems : [];
   const failing = problems.find((p) => p.level === 'error');
   if (failing) return { kind: 'error', msg: `${running}, but ${failing.text}` };
+
+  const held = links.connector ? links.held ?? [] : [];
+  if (held.length > 0) {
+    const all = (links.universes ?? held).every((u) => held.includes(u));
+    const what = all ? 'the lights' : `universe ${held.join(', ')}`;
+    return { kind: '', msg: `${running}, but another gobo tab has ${what} · ${links.runKeys ?? 'run'} takes ${held.length > 1 || all ? 'them' : 'it'} back` };
+  }
 
   const full = [note, ...problems.map((p) => p.text)].filter((n) => n !== null).join(' ');
   const where = `${out ? ` · ${out.text}` : ''}${full === '' ? '' : ' · ⚠ see log'}`;

@@ -35,6 +35,15 @@ describe('the status line of a running scene', () => {
     expect(lost.msg).toMatch(/^the last scene is running, but artnet\(\) is not getting through/);
   });
 
+  it('says when another tab has the lights, and what takes them back', () => {
+    const two = { connector: artnet, universes: [0, 1], runKeys: 'ctrl+enter' };
+    expect(line({ ...two, held: [] }).kind).toBe('ok');
+    expect(line({ ...two, held: [0, 1] })).toEqual({ kind: '', msg: 'running, but another gobo tab has the lights · ctrl+enter takes them back' });
+    expect(line({ ...two, held: [1] }).msg).toBe('running, but another gobo tab has universe 1 · ctrl+enter takes it back');
+    // Nothing to do with a scene that is not using the connector.
+    expect(line({ ...two, connector: null, held: [0] }).kind).toBe('ok');
+  });
+
   it('turns red when the usb interface is unplugged', () => {
     const lost = { connected: false, named: true, lost: true };
     expect(line({ usb: lost })).toMatchObject({ kind: 'error', msg: expect.stringMatching(/unplugged/) });

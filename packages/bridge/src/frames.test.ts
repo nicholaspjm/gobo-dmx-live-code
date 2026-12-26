@@ -221,6 +221,102 @@ describe('which page lit what', () => {
     expect(h.take()).toEqual([]);
   });
 
+  describe('two pages that both ran a scene', () => {
+    /** Two pages lighting universe 0, the second one run last. */
+    function two() {
+      const h = wire();
+      h.router.took('one', 0, 'p1');
+      h.router.handle(0, level(100), 'one');
+      h.advance(10);
+      h.router.took('two', 0, 'p2');
+      h.router.handle(0, level(200), 'two');
+      h.router.handle(0, level(100), 'one');
+      return h;
+    }
+
+    it('gives the universe to the last one run, and says who is waiting', () => {
+      const h = two();
+      expect(h.take()).toEqual(['A0=100', 'A0=200']);
+      expect(h.router.heldFrom('one')).toEqual([0]);
+      expect(h.router.heldFrom('two')).toEqual([]);
+      // Elsewhere there is nothing to give way to.
+      h.router.handle(1, level(50), 'one');
+      expect(h.take()).toEqual(['A1=50']);
+    });
+
+    it('does not let the other one in while the look is dark', () => {
+      const h = two();
+      h.router.handle(0, dark, 'two');
+      h.take();
+      h.router.handle(0, level(100), 'one');
+      expect(h.take()).toEqual([]);
+      h.router.handle(0, level(200), 'two');
+      expect(h.take()).toEqual(['A0=200']);
+    });
+
+    it('gives it back when the scene is run again', () => {
+      const h = two();
+      h.router.took('one', 0, 'p1');
+      expect(h.router.heldFrom('one')).toEqual([]);
+      h.take();
+      h.router.handle(0, level(100), 'one');
+      h.router.handle(0, level(200), 'two');
+      expect(h.take()).toEqual(['A0=100']);
+      expect(h.router.heldFrom('two')).toEqual([0]);
+    });
+
+    it('gives it back when the other page closes', () => {
+      const h = two();
+      h.take();
+      expect(h.router.clientGone('two')).toEqual([]);
+      expect(h.take()).toEqual(['A0=100']);
+      expect(h.router.heldFrom('one')).toEqual([]);
+    });
+
+    it('stays dark after a stop on either page, until one is run', () => {
+      for (const stopper of ['one', 'two'] as const) {
+        const h = two();
+        h.router.blackout(0, stopper);
+        h.advance(200);
+        h.take();
+        const other = stopper === 'one' ? 'two' : 'one';
+        h.router.handle(0, level(77), other);
+        expect(h.take()).toEqual([]);
+        expect(h.router.heldFrom(other)).toEqual([0]);
+        // Closing the page that stopped it is not a run either.
+        h.router.clientGone(stopper);
+        h.router.handle(0, level(77), other);
+        expect(h.take()).toEqual([]);
+        h.router.took(other);
+        h.router.handle(0, level(77), other);
+        expect(h.take()).toEqual(['A0=77']);
+      }
+    });
+
+    it('knows a page that comes back on a new connection', () => {
+      const h = two();
+      h.take();
+      // The old socket is still open, and by the clock it ran a moment later.
+      h.router.took('two again', 3, 'p2');
+      h.router.handle(0, level(200), 'two again');
+      expect(h.take()).toEqual(['A0=200']);
+      expect(h.router.clientGone('two')).toEqual([]);
+      h.router.handle(0, level(100), 'one');
+      expect(h.take()).toEqual([]);
+    });
+
+    it('lets a page that cannot say it ran light a rig that was stopped', () => {
+      const h = two();
+      h.router.handle(0, level(30), 'old page');
+      expect(h.router.heldFrom('old page')).toEqual([0]);
+      h.router.blackout(0, 'two');
+      h.advance(200);
+      h.take();
+      h.router.handle(0, level(30), 'old page');
+      expect(h.take()).toEqual(['A0=30']);
+    });
+  });
+
   it('keeps the light of a page that reconnected before its old socket closed', () => {
     const h = wire();
     h.router.handle(0, level(255), 'old socket');

@@ -98,6 +98,7 @@ async function loadHarness(opts: HarnessOptions = {}): Promise<Harness> {
   const sends: BridgeConfig[] = [];
   let sendHook: (() => void) | null = null;
   vi.doMock('./websocket.js', () => ({
+    claimLights: (): void => {},
     sendConfig: (config: BridgeConfig): void => {
       sends.push(config);
       sendHook?.();

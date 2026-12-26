@@ -1,5 +1,5 @@
 /**
- * Which key presses mean run, stop, save and open.
+ * Which key presses mean run, stop, tap, sync, save and open.
  *
  * Kept apart from the listeners in main.ts so the rules can be tested: they
  * decide whether a rig goes dark, and they differ by platform and layout.
@@ -52,6 +52,24 @@ export function isMetaStop(e: KeyPress): boolean {
  */
 export function isHeldRunKey(e: KeyPress): boolean {
   return e.repeat && (runKey(e) !== null || isMetaStop(e));
+}
+
+/** What a US Mac types for option and the letters below. */
+const US_MAC_OPTION: Readonly<Record<string, string>> = { '†': 't', 'ß': 's' };
+
+/**
+ * Alt+T taps the tempo and alt+S puts the count back to one.
+ *
+ * Alt, because the hands are in the editor when the music changes and a bare
+ * letter is typed there. Never with ctrl, which is how Windows sends AltGr.
+ * A Latin letter is taken as typed, so Dvorak keeps its own T. Anything else,
+ * which is what option makes on a Mac, is read by its place on the keyboard.
+ */
+export function tempoKey(e: KeyPress & { shiftKey: boolean }): 'tap' | 'sync' | null {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  const latin = /^[a-z]$/i.test(e.key);
+  const letter = latin ? e.key.toLowerCase() : US_MAC_OPTION[e.key] ?? e.code.replace(/^Key/, '').toLowerCase();
+  return letter === 't' ? 'tap' : letter === 's' ? 'sync' : null;
 }
 
 /**

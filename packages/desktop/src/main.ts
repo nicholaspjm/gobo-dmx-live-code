@@ -225,6 +225,9 @@ async function showFailure(heading: string, paragraphs: string[]): Promise<void>
   win.show();
 }
 
+/** Set once the process has been told to end, when there is nobody to ask. */
+let stoppedFromOutside = false;
+
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
     // Room for the editor and the console beside a stage, and small enough for
@@ -254,6 +257,23 @@ function createWindow(): BrowserWindow {
 
   w.once('ready-to-show', () => w.show());
   w.on('closed', () => { win = null; });
+
+  // The page asks before it closes while a scene is lighting a rig. A browser
+  // puts the question itself; here nobody does, and the window would only
+  // refuse to close.
+  w.webContents.on('will-prevent-unload', (event) => {
+    if (stoppedFromOutside) { event.preventDefault(); return; }
+    const choice = dialog.showMessageBoxSync(w, {
+      type: 'question',
+      message: 'The lights are running',
+      detail: 'They go dark when gobo closes.',
+      buttons: ['Close gobo', 'Keep running'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    // Preventing this event is what lets the window close.
+    if (choice === 0) event.preventDefault();
+  });
 
   // Links in the app (docs, the repository) open in the user's browser, since
   // this window has no address bar and no way back.
@@ -456,6 +476,11 @@ app.on('will-quit', (event) => {
 });
 
 // Told to stop from outside: the same way out as Quit.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit());
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    stoppedFromOutside = true;
+    app.quit();
+  });
+}
 
 void main();

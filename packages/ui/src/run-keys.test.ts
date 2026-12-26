@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { fileKey, isHeldRunKey, isMetaStop, runKey, type KeyPress } from './run-keys.js';
+import { fileKey, isHeldRunKey, isMetaStop, runKey, type KeyPress, tempoKey } from './run-keys.js';
 
 const press = (over: Partial<KeyPress>): KeyPress => ({
   key: '', code: '', ctrlKey: false, altKey: false, metaKey: false, repeat: false, ...over,
@@ -46,6 +46,38 @@ describe('isHeldRunKey', () => {
   it('knows cmd+. as a stop', () => {
     expect(isMetaStop(press({ key: '.', metaKey: true }))).toBe(true);
     expect(isMetaStop(press({ key: 's', metaKey: true }))).toBe(false);
+  });
+});
+
+describe('tempoKey', () => {
+  const key = (over: Partial<KeyPress & { shiftKey: boolean }>) =>
+    tempoKey({ ...press({ altKey: true, ...over }), shiftKey: over.shiftKey ?? false });
+
+  it('taps on alt+T and syncs on alt+S', () => {
+    expect(key({ key: 't', code: 'KeyT' })).toBe('tap');
+    expect(key({ key: 's', code: 'KeyS' })).toBe('sync');
+    expect(key({ key: 'T', code: 'KeyT' })).toBe('tap');
+  });
+
+  it('knows what option types on a Mac', () => {
+    expect(key({ key: '†', code: 'KeyT' })).toBe('tap');
+    expect(key({ key: 'ß', code: 'KeyS' })).toBe('sync');
+    // A German Mac types something else on the same key, and Dvorak's T is
+    // where a US keyboard has K.
+    expect(key({ key: '‚', code: 'KeyS' })).toBe('sync');
+    expect(key({ key: '†', code: 'KeyK' })).toBe('tap');
+  });
+
+  it('goes by the letter where there is one', () => {
+    expect(key({ key: 'o', code: 'KeyS' })).toBeNull();
+    expect(key({ key: 't', code: 'KeyK' })).toBe('tap');
+  });
+
+  it('leaves typing, AltGr and the other chords alone', () => {
+    expect(key({ key: 't', altKey: false })).toBeNull();
+    expect(key({ key: 't', ctrlKey: true })).toBeNull();
+    expect(key({ key: 't', metaKey: true })).toBeNull();
+    expect(key({ key: 't', shiftKey: true })).toBeNull();
   });
 });
 

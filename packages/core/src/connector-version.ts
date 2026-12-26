@@ -63,6 +63,8 @@ export interface ConnectorHello {
    * 0.5.3, which do not send it.
    */
   networks: LocalNetwork[];
+  /** Whether it can look for Art-Net nodes. Absent before 0.10.0. */
+  findsNodes?: boolean;
 }
 
 export interface LocalNetwork {
@@ -87,6 +89,39 @@ function readNetworks(raw: unknown): LocalNetwork[] {
     out.push({ address, netmask, broadcast });
   }
   return out;
+}
+
+/** An Art-Net node that answered a search. */
+export interface ArtnetNode {
+  ip: string;
+  /** What it calls itself, plain text. Never put it in as HTML. */
+  name: string;
+  /** The universes its outputs are set to. */
+  universes: number[];
+}
+
+/** How a search for nodes is going, from the connector's message, or null for
+ *  any other message. */
+export function parseNodes(raw: unknown): { nodes: ArtnetNode[]; done: boolean; problem?: string } | null {
+  if (typeof raw !== 'string') return null;
+  let msg: Record<string, unknown> | null;
+  try {
+    msg = JSON.parse(raw) as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+  if (typeof msg !== 'object' || msg === null || msg.type !== 'nodes' || !Array.isArray(msg.nodes)) return null;
+  const nodes: ArtnetNode[] = [];
+  for (const n of msg.nodes.slice(0, 64)) {
+    const { ip, name, universes } = (n ?? {}) as Record<string, unknown>;
+    if (typeof ip !== 'string' || !IPV4.test(ip)) continue;
+    nodes.push({
+      ip,
+      name: typeof name === 'string' ? name.slice(0, 64) : '',
+      universes: Array.isArray(universes) ? universes.filter((u): u is number => Number.isInteger(u)).slice(0, 64) : [],
+    });
+  }
+  return { nodes, done: msg.done === true, ...(typeof msg.problem === 'string' ? { problem: msg.problem.slice(0, 200) } : {}) };
 }
 
 /** Whether `host` is an address on `net`. */
@@ -129,6 +164,7 @@ export function parseConnectorMessage(raw: unknown): ConnectorHello | null {
     version: msg.version.trim(),
     updates: msg.updates === true,
     networks: readNetworks(msg.networks),
+    ...(msg.findsNodes === true ? { findsNodes: true } : {}),
   };
 }
 

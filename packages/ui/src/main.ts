@@ -47,6 +47,7 @@ import {
   getOutputConfig,
   getConnectorNetworks,
   getConnectorProblems,
+  getHeldUniverses,
   getDirectUrl,
   isDirectConnected,
   onDirectStatusChange,
@@ -98,7 +99,7 @@ import { getRig, readRig, RIG_KEY, withRig } from './rig.js';
 import { mountRigBox } from './rig-box.js';
 import { ago, RECENT_KEY, recentName, RecentScenes } from './recent-scenes.js';
 import { keepsNothing, RunSession } from './run-session.js';
-import { fileKey, isHeldRunKey, isMetaStop, runKey } from './run-keys.js';
+import { fileKey, isHeldRunKey, isMetaStop, runKey, tempoKey } from './run-keys.js';
 import { showPending } from './pending-marks.js';
 import { showErrorLine } from './error-mark.js';
 import type { EditorView } from '@codemirror/view';
@@ -521,6 +522,9 @@ function outputLinks(): Links {
     connector: getOutputConfig(),
     networks: getConnectorNetworks(),
     problems: getConnectorProblems(),
+    held: getHeldUniverses(),
+    universes: getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE),
+    runKeys: runKeys(),
     usb: { connected: isUsbConnected(), named: isUsbNamed(), lost: isUsbLost() },
   };
 }
@@ -1520,6 +1524,48 @@ function resync(): void {
 }
 
 bpmResyncEl.addEventListener('click', resync);
+
+// Both from inside the editor, where the hands are when the music changes.
+document.addEventListener('keydown', (e) => {
+  const what = tempoKey(e);
+  if (what === null) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (what === 'tap') tap(e.timeStamp);
+  else resync();
+});
+
+// ─── Closing with the lights on ──────────────────────────────────────────────
+
+/**
+ * Closing this tab takes the lights down with it, and ctrl+W is one key away
+ * from ctrl+E. So it asks first, but only while a scene here is what lights a
+ * rig: a page that always asks is one people learn to click through.
+ *
+ * The listener is there only for that long. One that is always there keeps the
+ * browser from bringing the page back as it was.
+ */
+function lightsAreOurs(): boolean {
+  if (!isRunning() || !isAnythingLit()) return false;
+  if (isUsbConnected() || isDirectConnected()) return true;
+  const out = getOutputConfig();
+  return out !== null && out.delivered && out.config.mode !== 'mock'
+    && getActiveUniverses().some((u) => u !== SCREEN_UNIVERSE && !getHeldUniverses().includes(u));
+}
+
+function askBeforeClosing(e: BeforeUnloadEvent): void {
+  if (lightsAreOurs()) e.preventDefault();
+}
+
+let _asking = false;
+function watchForClosing(): void {
+  const ask = isRunning();
+  if (ask === _asking) return;
+  _asking = ask;
+  if (ask) window.addEventListener('beforeunload', askBeforeClosing);
+  else window.removeEventListener('beforeunload', askBeforeClosing);
+}
+setInterval(watchForClosing, 1000);
 
 // ─── Bridge connection ───────────────────────────────────────────────────────
 

@@ -87,7 +87,7 @@ import {
   groupCommands,
 } from './fixtures.js';
 import {
-  sendConfig, releaseConnector, connectDirect, disconnectDirect, getOutputConfig, isBlockedAsMixedContent, isConnected,
+  claimLights, sendConfig, releaseConnector, connectDirect, disconnectDirect, getOutputConfig, isBlockedAsMixedContent, isConnected,
 } from './websocket.js';
 import { isUsbConnected, isUsbDmxSupported, setUsbUniverse } from './usb-dmx.js';
 import { midiCC, midiPad, midiPads } from './midi-in.js';
@@ -2509,6 +2509,7 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
       // one synchronous turn, so no tick can land inside it; the order is for
       // the bridge, which never sees an output config for a scene whose
       // channel definitions are not live yet.
+      claimLights();
       commitStaging();
       flushSideEffects(sideEffects);
       // The scene is live either way; this only says whether anything is

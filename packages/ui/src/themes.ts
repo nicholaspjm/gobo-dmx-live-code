@@ -21,7 +21,7 @@
  * into a fail.
  */
 
-import { CVD_HUES, STANDARD_HUES, TRITAN_HUES, WARM_HUES, generateTheme, luminance, monoHues } from './theme-gen.js';
+import { CVD_HUES, STANDARD_HUES, TRITAN_HUES, WARM_HUES, generateTheme, luminance, monoHues, readable } from './theme-gen.js';
 
 export type ThemeId =
   | 'tungsten'
@@ -933,6 +933,9 @@ export const LEGACY_THEME_IDS: Record<string, ThemeId> = {
   puredata: 'patchbay',
 };
 
+/** Small text has to clear this against whatever it is on. */
+const LEGIBLE = 4.5;
+
 /**
  * Concrete colour values for the active theme. Mutable, so canvas
  * consumers (the visualizer) can hold a stable reference and re-read it
@@ -940,7 +943,7 @@ export const LEGACY_THEME_IDS: Record<string, ThemeId> = {
  * variables for code that can't use them: a canvas 2D context accepts
  * hex/rgb but not `var()` references.
  */
-export const COLORS: ThemeVars = { ...THEMES.tungsten.vars, ...derived(THEMES.tungsten.vars) };
+export const COLORS: ThemeVars = themeVars('tungsten');
 
 /** One channel of a hex colour, as a number. */
 function channel(hex: string, at: number): number {
@@ -989,26 +992,46 @@ function derived(vars: ThemeBase): Pick<ThemeVars, DerivedVar> {
     surface: blend(bg, text, 0.04),
     border: blend(bg, text, 0.12),
     lineHighlight: blend(bg, text, 0.04),
-    codeBg: blend(bg, text, 0.1),
+    codeBg: blend(bg, text, 0.08),
   };
 }
 
-/** Write a theme's variables onto `:root` so all `var(--...)` lookups
- *  pick them up, and refresh the shared COLORS object for canvas/JS
- *  consumers. Idempotent. */
-export function applyTheme(id: ThemeId, opts: { black?: boolean } = {}): void {
+/**
+ * Every variable of a theme, ready to be read.
+ *
+ * A theme's colours are picked against its page, and most small text is on
+ * something a step closer to it: a panel, the line the cursor is on, a block
+ * of code in the docs. On a dim screen in a dark room that step is the
+ * difference between reading a label and guessing it, so a colour that falls
+ * short there keeps its hue and moves just far enough.
+ */
+export function themeVars(id: ThemeId, opts: { black?: boolean } = {}): ThemeVars {
   const t = THEMES[id] ?? THEMES.tungsten;
-  const root = document.documentElement;
   // The black background setting: the page on true black under any dark
   // theme. Every colour in a dark theme is lighter than its ground, so going
   // darker only adds contrast. A light theme is left as it is, since its dark
   // text would vanish on black. The screen lights draw their own colours and
   // are not touched.
   const base: ThemeBase = opts.black && luminance(t.vars.bg) < 0.18 ? { ...t.vars, bg: '#000000' } : t.vars;
+  const vars: ThemeVars = { ...base, ...derived(base) };
+  for (const key of ['textMuted', 'accent', 'accent2', 'sage', 'error'] as const) {
+    vars[key] = readable(vars[key], vars.surface, LEGIBLE);
+  }
+  for (const key of Object.keys(vars).filter((k) => k.startsWith('syn')) as Array<Extract<keyof ThemeVars, `syn${string}`>>) {
+    vars[key] = readable(vars[key], vars.codeBg, LEGIBLE);
+  }
+  return vars;
+}
+
+/** Write a theme's variables onto `:root` so all `var(--...)` lookups
+ *  pick them up, and refresh the shared COLORS object for canvas/JS
+ *  consumers. Idempotent. */
+export function applyTheme(id: ThemeId, opts: { black?: boolean } = {}): void {
+  const root = document.documentElement;
   // Map camelCase → kebab-case so the CSS variable names stay readable
   // (--text-muted, not --textMuted; --syn-fixture-decl, not
   // --synFixtureDecl).
-  const vars: ThemeVars = { ...base, ...derived(base) };
+  const vars = themeVars(id, opts);
   for (const [key, value] of Object.entries(vars)) {
     const cssName = '--' + key.replace(/([A-Z])/g, '-$1').toLowerCase();
     root.style.setProperty(cssName, value);
