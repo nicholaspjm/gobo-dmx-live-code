@@ -81,6 +81,23 @@ describe('the config file', () => {
   });
 });
 
+describe('which network sACN goes out on', () => {
+  const working: BridgeConfig = { mode: 'mock' };
+  const send = (sacn: Record<string, unknown>, from = working) => applyConfig(from, { mode: 'sacn', sacn });
+
+  it('is the one the line names, and only while it does', () => {
+    const named = send({ universe: 1, network: ' 2.0.0.10 ' });
+    expect(targetOf(named.config)).toEqual({ mode: 'sacn', base: 1, priority: 100, network: '2.0.0.10' });
+    expect(targetOf(send({ universe: 1 }, named.config).config)).toEqual({ mode: 'sacn', base: 1, priority: 100 });
+  });
+
+  it('has to be an address', () => {
+    const sent = send({ universe: 1, network: 'en0' });
+    expect(sent.refused).toContain("sacn(1, 100, '2.0.0.10')");
+    expect(sent.config).toEqual(working);
+  });
+});
+
 describe('whether one box may hear two targets', () => {
   const art = (host: string, port = 6454): Target => ({ mode: 'artnet', host, port });
   const sacn: Target = { mode: 'sacn', base: 1, priority: 100 };
@@ -93,6 +110,7 @@ describe('whether one box may hear two targets', () => {
     ['a name, which could be anything', art('node.local'), art('2.0.0.2'), true],
     ['Art-Net and sACN', art('2.0.0.1'), sacn, true],
     ['sACN on another base', sacn, { ...sacn, base: 5 }, false],
+    ['sACN on another network', sacn, { ...sacn, network: '2.0.0.10' }, true],
     ['Art-Net and OSC', art('2.255.255.255'), osc, false],
     ['anything and mock', art('2.255.255.255'), { mode: 'mock' }, false],
   ])('%s', (_name, a, b, expected) => {

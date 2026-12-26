@@ -36,6 +36,7 @@ export const DOCS_PAGES: DocsPage[] = [
   { slug: 'first-ten-minutes', file: 'first-ten-minutes.md', label: 'first ten minutes', about: 'Learn to live-code stage lights in ten minutes, in the browser, with no lights needed.' },
   { slug: 'faq', file: 'faq.md', label: 'questions', about: 'What gobo runs on, which DMX interfaces it works with, following music, and where scenes are kept.' },
   { slug: 'reference', file: null, label: 'reference', about: 'Every function, pattern method, fixture and output in gobo, with examples.' },
+  { slug: 'download', file: 'download.md', label: 'download', about: 'gobo as an app for Mac and Windows. It sends Art-Net, sACN and OSC straight to your lights.' },
   { slug: 'touchdesigner', file: 'touchdesigner.md', label: 'touchdesigner', about: 'Drive TouchDesigner from live-coded DMX patterns, over OSC or a WebSocket.' },
 ];
 
@@ -43,7 +44,9 @@ const escape = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The path of a page on the site. */
-export const pathOf = (slug: string): string => (slug === '' ? '/docs/' : `/docs/${slug}/`);
+export const pathOf = (slug: string): string =>
+  // Short enough to say out loud.
+  slug === '' ? '/docs/' : slug === 'download' ? '/download/' : `/docs/${slug}/`;
 
 /** GitHub's own rule for a heading's anchor, so one link works in both places. */
 export const headingId = (text: string): string =>
@@ -197,7 +200,7 @@ export function docsPages(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const path = (req.url ?? '').split(/[?#]/)[0];
-        if (!/^\/docs\/(?:[\w-]+\/)?$/.test(path)) { next(); return; }
+        if (!DOCS_PAGES.some((p) => pathOf(p.slug) === path)) { next(); return; }
         // Made afresh each time, so an edit shows on a refresh.
         buildDocs().then((pages) => {
           const html = pages[`${path.slice(1)}index.html`];

@@ -4,6 +4,37 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **An app for Mac and Windows**, at [gobolive.cc/download](https://gobolive.cc/download/).
+  It is the editor in its own window. It sends Art-Net, sACN and OSC straight out
+  of the network port and works without the internet. If the connector is already
+  running, the app sends through it and takes over if it stops.
+- **Pads.** `pad(36)` is lit while a MIDI pad is held, fades out with `{ fade: 2 }`
+  and becomes a switch with `{ toggle: true }`. `pads(36, 37)` is the one hit
+  last, so a row of pads can choose a look in `cue()`.
+- **MIDI fills itself in.** Leave the cursor inside `midi()` or `pad()` and touch
+  the control. The outputs page lists every one you have touched, with its level.
+- **One search** at the top of the panel, over the functions, fixtures, scenes,
+  outputs and settings.
+- **Font and panel position** in settings. Four fonts come with gobo and work
+  offline, one of them made for easier reading. The panel opens from the right,
+  the left or the bottom.
+- **sACN by the network you choose.** `sacn(1, 100, '2.0.0.10')` goes out of the
+  port that address is on, for a computer with wifi and a lighting cable.
+
+### Changed
+
+- **Scenes have their own tab** in the panel, next to the docs. The docs fit on
+  one row of tabs, and long pages start with a list of their sections.
+- **The code makes room for the panel** on a wide window, so the ends of the
+  lines stay in view.
+- **MIDI turns on by itself** when a scene that uses it runs.
+- **`midi(74)` listens on every channel** unless you name one. It was channel 1.
+  Write `midi(74, { channel: 1 })` for that.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
@@ -1299,6 +1330,7 @@ First public release. There was never a published 0.1.0. Everything below landed
 - The sim panel was hard-coded to one scene's channel layout and showed ghost fixtures after a scene switch. It is now rebuilt from the fixtures registered during the last eval. Its "off" state also reads the theme background instead of a hardcoded colour, so blackout looks dark on every theme.
 - The `ultratronics 11` template called `spot.dim()` on an RGBW fixture that has no dimmer channel, throwing on every run. The instrument palette was remapped onto discrete colour channels. The fixed version is the one in the **examples** menu; a copy you saved under the old scene model still holds the broken call, so re-load the example if you kept one.
 
+[Unreleased]: https://github.com/nicholaspjm/gobo-dmx-live-code/compare/v0.8.0...HEAD
 [0.8.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.8.0
 [0.7.5]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.7.5
 [0.7.4]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.7.4

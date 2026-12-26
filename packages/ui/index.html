@@ -142,11 +142,14 @@
             <!-- The bundled scenes live under the panel's scenes tab,
                  next to the reference that explains them. -->
           </div>
+          <!-- The app for Mac and Windows. Hidden where it makes no sense: in the
+               app itself, in a copy run from this computer, and on a phone. -->
+          <a class="docs-toggle get-app" id="get-app" href="/download/" target="_blank" rel="noopener" title="gobo as an app for Mac and Windows, which sends to network lights directly">download</a>
           <!-- Choosing a USB interface is in the outputs panel, next to the
                other five outputs, reached by clicking the connection light. -->
           <button type="button" class="docs-toggle" id="zen-toggle" title="minimal view: only the code, with the bars shown on hover (alt+m, or click the mark on the left)" aria-pressed="false">minimal<span class="zen-toggle-more"> view</span></button>
-          <!-- Opens the panel: docs, scenes, fixtures, outputs, settings and log, as
-               five tabs. -->
+          <!-- Opens the panel: docs, scenes, fixtures, outputs, settings and
+               log. -->
           <button type="button" class="docs-toggle panel-toggle" id="panel-toggle" title="docs, scenes, fixtures, outputs, settings and log" aria-label="panel" aria-expanded="false" aria-controls="panel">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M3 6h18"></path><path d="M3 12h18"></path><path d="M3 18h18"></path>
@@ -166,7 +169,7 @@
         <span class="share-banner-icon" aria-hidden="true">⚠</span>
         <span class="share-banner-text" id="connector-banner-text"></span>
         <button type="button" class="scene-action" id="connector-banner-more">other outputs</button>
-        <a class="scene-action" id="connector-banner-link" href="#" target="_blank" rel="noopener">download</a>
+        <a class="scene-action" id="connector-banner-link" href="#" target="_blank" rel="noopener">get the app</a>
         <button type="button" class="scene-action" id="connector-banner-dismiss">dismiss</button>
       </div>
 

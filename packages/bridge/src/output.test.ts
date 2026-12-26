@@ -46,6 +46,17 @@ describe('sACN output', () => {
     expect(h.packets.map((p) => [p.host, p.port])).toEqual([['239.255.1.44', 5568]]);
   });
 
+  it('uses the socket for the network the line names', () => {
+    const asked: Array<string | undefined> = [];
+    const output = createOutput({
+      socket: (network) => { asked.push(network); return { send: (_m, _p, _h, done) => done(null) }; },
+      onSendError: () => {}, onProblem: () => {}, log: () => {},
+    });
+    output.send(0, [255], { mode: 'sacn', base: 1, priority: 100, network: '2.0.0.10' });
+    output.send(0, [255], sacnTo(1));
+    expect(new Set(asked)).toEqual(new Set(['2.0.0.10', undefined]));
+  });
+
   it('ends its streams when the output changes, after one dark frame', () => {
     const h = harness(sacnTo(1));
     h.router.handle(0, [255]);

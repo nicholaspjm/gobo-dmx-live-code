@@ -126,7 +126,7 @@ Click the connection light, top right. It opens the list of things gobo can send
 |---|---|---|
 | A USB box, the Enttec DMX USB Pro type | `usb()` | Chrome or Edge |
 | TouchDesigner on this computer | `td()` | nothing else |
-| An Art-Net or sACN node on the network | `artnet()` or `sacn()` | the connector, a small program you run once |
+| An Art-Net or sACN node on the network | `artnet()` or `sacn()` | [the app](download.md), for Mac and Windows |
 
 Add the line to the top of the scene and run it. Then make the number in `fixture(1, …)` match the address on the back of the light. The word after it has to match the light too: the fixtures page behind the ☰ button lists the ones gobo knows, and lets you add your own.
 
@@ -136,6 +136,6 @@ Once the addresses are right, copy them into **my rig** on that same page. Every
 
 ## Where to go next
 
-- The **examples** tab behind the ☰ button has short scenes, one idea each, and a full set.
+- The **scenes** tab behind the ☰ button has short scenes, one idea each, and a full set.
 - [Every word gobo knows](https://gobolive.cc/docs/reference/)
 - [Questions](faq.md)

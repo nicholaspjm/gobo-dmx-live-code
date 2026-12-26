@@ -164,11 +164,11 @@ import {
   connectionSummary,
   needsConnectorUnlock,
   blockedOutputMessage,
-  connectorFileName,
+  appFor,
+  DOWNLOAD_PAGE,
   connectorDownloadUrl,
   hasSeenConnector,
   rememberConnector,
-  RELEASES_URL,
   currentOutputId,
   isDesktopBuild,
   OUTPUTS,
@@ -3054,6 +3054,8 @@ registerPublicFixtures();
 
 // Nothing updates the desktop app automatically, so it asks GitHub whether a
 // newer release is out and says so in the top bar. See app-update.ts.
+document.getElementById('get-app')!.hidden = isDesktopBuild() || servedLocally() || isHandheld();
+
 if (isDesktopBuild()) {
   const desktopVersion = (globalThis as { gobo?: { version?: string } }).gobo?.version ?? 'unknown';
   void mountAppUpdate({
@@ -3218,10 +3220,9 @@ async function handleUsbButton(): Promise<void> {
 // A browser cannot open a UDP socket, so Art-Net and sACN need a native helper.
 // Someone running from a checkout has one command for that. Someone on the
 // hosted site has no repository to run anything from, and an npm command is no
-// use to them, so they get the download instead.
+// use to them, so they get the app, or the connector where there is no app.
 
-// RELEASES_URL, connectorFileName(), hasSeenConnector() and rememberConnector()
-// come from outputs.ts, which the panel reads from too, so the banner and the
+// appFor(), hasSeenConnector() and rememberConnector() come from outputs.ts, which the panel reads from too, so the banner and the
 // panel cannot drift apart on what to offer or whom to offer it to.
 
 /**
@@ -3271,7 +3272,8 @@ function showConnectorBanner(target: string): void {
 }
 
 function renderConnectorBanner(target: string): void {
-  connectorBannerLinkEl.href = connectorDownloadUrl();
+  connectorBannerLinkEl.href = appFor() === null ? connectorDownloadUrl() : DOWNLOAD_PAGE;
+  connectorBannerLinkEl.textContent = appFor() === null ? 'get the connector' : 'get the app';
 
   if (isHandheld()) {
     connectorBannerTextEl.textContent = blockedOutputMessage(target);
@@ -3303,12 +3305,12 @@ function renderConnectorBanner(target: string): void {
   if (servedLocally()) {
     connectorBannerTextEl.textContent =
       `Nothing is listening for DMX, so ${target} is going nowhere. Run npm start, `
-      + 'which serves this page and sends the output from one process. Or download the connector.';
+      + 'which serves this page and sends the output from one process.';
+    connectorBannerLinkEl.hidden = true;
   } else {
     // Same sentence the outputs panel gives for this output, so the banner and
     // the panel agree.
-    connectorBannerTextEl.textContent =
-      `${blockedOutputMessage(target)} The file to download is ${connectorFileName()}.`;
+    connectorBannerTextEl.textContent = blockedOutputMessage(target);
   }
   setConnectorBannerOpen(true);
 }

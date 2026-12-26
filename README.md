@@ -22,7 +22,7 @@ The pattern engine is [@strudel/core](https://strudel.cc): the same waveform and
 
 New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one light to two looks. There are [answers to common questions](docs/faq.md), and [every word gobo knows](https://gobolive.cc/docs/reference/) on one page.
 
-> The web version runs the full editor and visualizer. A USB DMX interface and TouchDesigner are driven from the page with nothing installed; Art-Net, sACN and OSC need the connector running on your machine. Both routes are below.
+> The web version runs the full editor and visualizer. A USB DMX interface and TouchDesigner are driven from the page with nothing installed; Art-Net, sACN and OSC need [the app for Mac or Windows](https://gobolive.cc/download/), or the connector running beside the page. All of them are below.
 
 ---
 
@@ -39,14 +39,15 @@ New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one lig
 - Output to Art-Net 4, sACN (E1.31), OSC, a USB DMX interface over WebSerial with nothing installed, TouchDesigner directly, or mock
 - One working scene, autosaved to the browser as you type, and a list of the last forty
 - "My rig": your lights patched once, on the fixtures tab, for every scene to use
+- Faders, knobs and pads on a MIDI controller: `midi(74)`, `pad(36)`, `pads(36, 37)`. Touch the control and its number fills itself in
 - Follows a MIDI clock from a DJ mixer, Ableton, a drum machine or a Strudel tab
 - Opens with no internet in a browser that has opened it before
 - A share link that holds the whole scene, with no server involved
-- Fifteen bundled scenes, on the examples tab of the docs, from two lines to a full set on a real rig
+- Fifteen bundled scenes, on the scenes tab, from two lines to a full set on a real rig
 - Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to scene button on any of them writes the `fixture()` lines for as many as you own, at the next free address
 - The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, and says when a scene sends somewhere the rig cannot hear
 - Errors name their line and tint it, and a misspelt name gets a "did you mean"
-- One panel behind the ☰ button (docs, fixtures, log, outputs, settings), plus hover help and autocomplete in the editor
+- One panel behind the ☰ button (docs, scenes, fixtures, outputs, settings, log) with one search over all of it, plus hover help and autocomplete in the editor
 - 39 themes in five groups: gobo's own thirteen, named after the lights they look like (`tungsten`, warm charcoal and terracotta, by default), plus basics, monochrome (including red night, which keeps a booth's night vision), accessibility (high contrast at 7:1, colour-blind safe, no blue light) and performance (a dim booth theme, projector, daylight). Every one holds text and syntax colours to at least 4.5:1, and a black background setting puts any dark theme on true black
 - Semantic highlighting: fixtures, patterns, colour channels, movement, pixel methods and output config each get their own colour
 
@@ -58,16 +59,23 @@ gobo is a web page, and for most of what it does the page is all you need. Netwo
 is the exception: Art-Net, sACN and OSC leave as UDP packets, which no browser lets a web page
 send, so something native has to run on your computer.
 
-|  | The website | The website + connector | Run it from a checkout |
-|---|---|---|---|
-| Install | nothing | one small program that runs in the background | Node, then `npm start` |
-| Editor, sim, share links | ✓ | ✓ | ✓ |
-| USB DMX box, TouchDesigner | ✓ | ✓ | ✓ |
-| Art-Net, sACN, OSC | | ✓ | ✓ |
-| The browser asks permission | | once, in Chrome | never |
+|  | The website | The app | The website + connector | From a checkout |
+|---|---|---|---|---|
+| Install | nothing | Mac or Windows app | one small program that runs in the background | Node, then `npm start` |
+| Editor, sim, share links | ✓ | ✓ | ✓ | ✓ |
+| USB DMX box, TouchDesigner | ✓ | ✓ | ✓ | ✓ |
+| Art-Net, sACN, OSC | | ✓ | ✓ | ✓ |
+| The browser asks permission | | never | once, in Chrome | never |
 
-For a network rig, add the connector: you install it once and keep using the website. For a
-venue with no internet, open the website there once beforehand, and it opens again without one.
+For a network rig, get the app. The website opens without the internet too, in a browser that
+has opened it before.
+
+### The app
+
+**[Download it for Mac or Windows](https://gobolive.cc/download/)**. It is the same editor in its
+own window, and it sends Art-Net, sACN and OSC straight out of the network port. That page has the
+steps for the first time you open it, because the app is not signed with a certificate yet. On a
+computer where the connector is already running, the app sends through it.
 
 ### The website
 
@@ -82,7 +90,7 @@ real fixtures from the page as it stands:
 
 ### Website and connector
 
-The connector sends what the hosted page gives it. Download the one for your system from
+This is the way to stay in the browser, and the way to reach a network on Linux. The connector sends what the hosted page gives it. Download the one for your system from
 [Releases](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest) and run it once. It
 sets itself to start when you log in, and `--uninstall` undoes that. If you move the file, run it
 once from its new place and the login item follows. Then open the app and press

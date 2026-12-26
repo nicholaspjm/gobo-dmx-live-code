@@ -806,14 +806,12 @@ const OUTPUT_NEEDS_CONNECTOR: Record<string, string> = {
  * What to do about it. One shared tail so the four messages stay identical
  * where they say the same thing.
  *
- * Names only routes core can be sure of: the connector binary, and a checkout's
- * `npm start`, which serves the page and speaks UDP from one process. Both end
- * in the same place, a bridge on this machine, which is what isConnected()
+ * Names the app and the connector. Both end in the same place, a bridge on this machine, which is what isConnected()
  * below reports on.
  */
 const CONNECTOR_FIX =
-  'Nothing is listening on this machine right now, so run the connector (or start gobo from a checkout with '
-  + 'npm start) and press ctrl+enter again. For a USB DMX box instead, open the outputs panel from the connection light and pick usb, '
+  'Nothing is listening on this machine right now. The gobo app for Mac and Windows sends it by itself (gobolive.cc/download). '
+  + 'Or run the connector and press ctrl+enter again. For a USB DMX box instead, open the outputs panel from the connection light and pick usb, '
   + 'which needs nothing installed.';
 
 /**

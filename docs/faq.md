@@ -12,7 +12,7 @@ No. gobo draws the lights you patch and shows every channel. A scene made that w
 
 - **A USB DMX box** of the Enttec DMX USB Pro type, straight from the page in Chrome or Edge.
 - **TouchDesigner**, straight from the page, when it runs on the same computer.
-- **Art-Net, sACN and OSC**, through the connector. That is a small program that runs beside the browser, because a web page is not allowed to send those itself.
+- **Art-Net, sACN and OSC**, from [the app](download.md) for Mac and Windows. A web page is not allowed to send those itself. You can also stay in the browser and add the connector, a small program that does the sending.
 
 The cheapest USB cables, the ones sold as "open DMX", don't work. They leave the timing of every frame to the computer, and gobo has no way to do that from a page.
 
@@ -31,6 +31,10 @@ If you know what its channels are, from the manual or the sticker on the back, y
 3. Does the address in the scene match the one on the light, and is the light in the DMX mode with that many channels?
 4. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one.
 
+## Can I play it from a MIDI controller?
+
+Yes, with faders, knobs and pads. Write `wash.dim(midi())`, leave the cursor between the brackets and move a fader, and its number fills itself in. `pad(36)` lights something while a pad is held, and `cue(verse, chorus, pads(36, 37))` switches looks. The browser asks once whether gobo may use MIDI. It works in Chrome, Edge, Firefox and the app.
+
 ## Can it follow the music?
 
 It can follow a MIDI clock, which a DJ mixer, Ableton, most drum machines and Strudel can send. Click the connection light, go to **inputs**, turn on MIDI and choose **follow the clock**. If the bar starts in the wrong place, press `sync` at the top on the one.
@@ -39,7 +43,7 @@ Without a clock, press `tap` in time. gobo does not listen to sound.
 
 ## Where do my scenes go?
 
-They stay in your browser. There are no accounts and nothing is uploaded. The one you are writing is saved as you type, and the last forty are on the examples tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
+They stay in your browser. There are no accounts and nothing is uploaded. The one you are writing is saved as you type, and the last forty are on the scenes tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
 
 A share link holds the whole scene in the address itself. Whoever has the link has the scene.
 
@@ -49,7 +53,7 @@ Read it first. A scene is code and it can do what the page can do, so gobo never
 
 ## Does it work without the internet?
 
-Yes, in a browser that has opened it before. Open it once at home, and it opens at the venue. The connector needs no internet either.
+Yes. [The app](download.md) never needs it. The website opens without it in a browser that has opened it before, so open it once at home.
 
 ## What does it have to do with Strudel?
 

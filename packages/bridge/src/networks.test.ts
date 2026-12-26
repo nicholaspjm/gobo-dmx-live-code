@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import type { NetworkInterfaceInfo } from 'os';
 
-import { createNetworkWatch, localNetworks, type LocalNetwork } from './networks.js';
+import { createNetworkWatch, localNetworks, ownAddressOn, type LocalNetwork } from './networks.js';
 
 function v4(address: string, netmask: string, internal = false): NetworkInterfaceInfo {
   return { address, netmask, family: 'IPv4', mac: '00:00:00:00:00:00', internal, cidr: null };
@@ -22,6 +22,18 @@ describe('the networks this computer is on', () => {
       { address: '192.168.1.23', netmask: '255.255.255.0', broadcast: '192.168.1.255' },
       { address: '2.0.0.10', netmask: '255.0.0.0', broadcast: '2.255.255.255' },
     ]);
+  });
+
+  it("finds this computer's address on the network another one is on", () => {
+    const nets = localNetworks({
+      en0: [v4('192.168.1.23', '255.255.255.0')],
+      en5: [v4('2.0.0.10', '255.0.0.0')],
+    });
+    expect(ownAddressOn('2.0.0.10', nets)).toBe('2.0.0.10');
+    expect(ownAddressOn('2.40.1.7', nets)).toBe('2.0.0.10');
+    expect(ownAddressOn('192.168.1.255', nets)).toBe('192.168.1.23');
+    expect(ownAddressOn('10.0.0.5', nets)).toBeNull();
+    expect(ownAddressOn('node.local', nets)).toBeNull();
   });
 
   it('leaves out loopback, IPv6 and a point-to-point address', () => {

@@ -63,6 +63,18 @@ pre {
   background: var(--raised);
   overflow-x: auto;
 }
+/* The app itself, on the download page. */
+a[href$='.dmg'], a[href$='gobo-windows.exe'] {
+  display: inline-block;
+  margin: .25rem .5rem .25rem 0;
+  padding: .7rem 1.3rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+a[href$='.dmg']:hover, a[href$='gobo-windows.exe']:hover { filter: brightness(1.1); }
 .open { display: inline-block; margin-top: .35rem; font: 13px var(--mono); }
 blockquote { padding: .8rem 1.1rem; border-radius: 6px; background: var(--raised); }
 blockquote p:last-child { margin: 0; }

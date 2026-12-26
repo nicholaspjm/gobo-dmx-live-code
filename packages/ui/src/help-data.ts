@@ -508,8 +508,8 @@ export const HELP_ENTRIES: HelpEntry[] = [
   },
   {
     label: 'sacn',
-    signature: 'sacn(universe = 1, priority = 100)',
-    description: 'Multicast sACN / E1.31 packets.',
+    signature: "sacn(universe = 1, priority = 100, network = '')",
+    description: 'Multicast sACN / E1.31 packets. With two networks on, give any address on the lighting one last: sacn(1, 100, \'2.0.0.10\').',
     example: 'sacn(1, 100)',
     context: 'command',
     kind: 'function',
@@ -1317,8 +1317,26 @@ spot.white(mini('1 - - -').punch())`,
     label: 'midi',
     signature: 'midi(cc, opts?)',
     description:
-      'Reads a hardware fader: MIDI continuous controller cc, read live at query time and scaled to 0..1. opts: { channel = 1, start = 0 }. Turn on midi in under inputs in the outputs panel first.',
+      'A fader or a knob on a MIDI controller, from 0 to 1. Leave the cursor between the brackets and move the fader to fill in its number. opts: { channel, start = 0 }. Any channel unless you name one.',
     example: "const level = midi(74)\nspot.dim(level)",
+    context: 'command',
+    kind: 'function',
+  },
+  {
+    label: 'pad',
+    signature: 'pad(note, opts?)',
+    description:
+      'A pad or a key on a MIDI controller: on while it is held, as bright as it was hit. opts: { toggle, fade, channel }. toggle: true makes it a switch, and fade is how many seconds it takes to go out. Leave the cursor between the brackets and hit the pad to fill in its number.',
+    example: "strb.strobe(pad(36))\nwash.dim(pad(37, { fade: 2 }))",
+    context: 'command',
+    kind: 'function',
+  },
+  {
+    label: 'pads',
+    signature: 'pads(...notes)',
+    description:
+      'Which of these pads was hit last, counting from 0. Use it to choose a look or a colour by hand.',
+    example: "verse: {\n  wash.color(blue)\n}\nchorus: {\n  wash.color(red)\n}\ncue(verse, chorus, pads(36, 37))",
     context: 'command',
     kind: 'function',
   },

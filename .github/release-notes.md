@@ -11,18 +11,17 @@ runs the editor, the simulator and share links with nothing
 installed, and drives a USB DMX interface (Chrome or Edge) and
 TouchDesigner from the page.
 
-**For Art-Net, sACN or OSC, run gobo locally.** A web page cannot
-send network packets, so something native has to. The desktop app
-is the editor and the sender in one window: nothing to connect, and
-nothing for the browser to allow.
+**For Art-Net, sACN or OSC, get the app.** A web page cannot send
+network packets. The app is the editor and the sender in one window:
+nothing to connect, and nothing for the browser to allow.
 
-| System | Desktop app |
+| System | App |
 |---|---|
-| macOS, Apple Silicon | the `.dmg` |
-| Windows | the `Setup` `.exe` |
-| Linux | the `.AppImage`, or the `.deb` on Debian and Ubuntu |
+| macOS, Apple Silicon and Intel | `gobo-mac.dmg` |
+| Windows, 64-bit | `gobo-windows.exe` |
 
-From a copy of the repository, `npm start` is the same thing.
+[gobolive.cc/download](https://gobolive.cc/download/) has the steps
+for the first time you open it.
 
 **Or keep using the website and add the connector**, one small
 program that starts with your computer and sends what the page

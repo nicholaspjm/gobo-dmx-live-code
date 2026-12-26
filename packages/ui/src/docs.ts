@@ -183,7 +183,7 @@ export const DOCS: DocSection[] = [
     category: 'output',
     title: 'output',
     blurb:
-      'Pick where DMX data goes. Call exactly one of these at the top of your code. Switching while running reconfigures on the fly and leaves the old output dark; a run that names none keeps the one it had. Two of the six work in a plain browser with nothing installed, usb() and td(); artnet(), sacn(), osc() and mock() need something on this machine to send them: gobo run locally, or the connector.',
+      'Pick where DMX data goes. Call exactly one of these at the top of your code. Switching while running reconfigures on the fly and leaves the old output dark; a run that names none keeps the one it had. Two of the six work in a plain browser with nothing installed, usb() and td(); artnet(), sacn(), osc() and mock() need something on this machine to send them: the gobo app, or the connector.',
     entries: [
       {
         name: 'artnet',
@@ -201,10 +201,10 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'sacn',
-        signature: 'sacn(universe=1, priority=100)',
+        signature: "sacn(universe=1, priority=100, network='')",
         description:
-          'Needs the connector, for the same reason as Art-Net. Multicast sACN (E1.31) packets through it. Priority 1-200, universe 1-63999.',
-        example: 'sacn(1, 100)',
+          'Needs the connector, for the same reason as Art-Net. Multicast sACN (E1.31) packets through it. Priority 0-200, universe 1-63999. With two networks on, wifi and a cable say, the computer picks which one it leaves by. To choose, give any address on the lighting network last: this computer\'s, or the node\'s.',
+        example: "sacn(1, 100)\n\n// out of the port that is on 2.x\nsacn(1, 100, '2.0.0.10')",
       },
       {
         name: 'td',
@@ -236,7 +236,7 @@ export const DOCS: DocSection[] = [
     category: 'output',
     title: 'browser limits',
     blurb:
-      'Art-Net, sACN and OSC go out as network packets, and every browser stops a web page from sending those by itself; gobo cannot turn that off. A program on this machine has to do the sending, and there are two ways to set that up. The usual one keeps this page and adds the connector, a small program that starts with your computer; Chrome asks whether the page may reach it. The other runs gobo from a checkout with npm start: one program serves the app and sends the packets. Either way, artnet(), sacn(), osc() and mock() all work. Without either, usb() and td() still reach lights from the page alone, because a browser may open a serial port, and a WebSocket to TouchDesigner, which sends the Art-Net for you.',
+      'Art-Net, sACN and OSC go out as network packets, and every browser stops a web page from sending those by itself; gobo cannot turn that off. A program on this machine has to do the sending. The simplest is the gobo app for Mac and Windows, from gobolive.cc/download, which is this editor and the sender in one. Or keep this page and add the connector, a small program that starts with your computer; Chrome asks whether the page may reach it. Either way, artnet(), sacn(), osc() and mock() all work. Without either, usb() and td() still reach lights from the page alone, because a browser may open a serial port, and a WebSocket to TouchDesigner, which sends the Art-Net for you.',
     entries: [],
   },
 
@@ -712,7 +712,7 @@ export const DOCS: DocSection[] = [
         name: 'cue',
         signature: 'cue(verse, chorus, breakdown)',
         description:
-          "A look is a block with a name, the way a desk has a cue: everything inside it is what the rig does while that look is up. cue() offers the looks it is given and runs whichever one is selected, with a chip for each under the editor, alt+1…9, or a MIDI program change. The chip reads the block's name, so the label and the code cannot drift apart. An underscore in front of a name (_verse:) mutes the block, as in Strudel, without commenting it out. Returns the name it ran.",
+          "A look is a block with a name, the way a desk has a cue: everything inside it is what the rig does while that look is up. cue() offers the looks it is given and runs whichever one is selected, with a chip for each under the editor, alt+1…9, or a MIDI program change (for pads that send notes, see pads()). The chip reads the block's name, so the label and the code cannot drift apart. An underscore in front of a name (_verse:) mutes the block, as in Strudel, without commenting it out. Returns the name it ran.",
         example:
           "const wash = rgbStrip(1, 8)\n\nverse: {\n  wash.color(blue)\n}\nchorus: {\n  wash.color(red)\n}\nbreakdown: {\n  wash.mono(pulse(4))\n}\n\ncue(verse, chorus, breakdown)",
       },
@@ -889,11 +889,27 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'midi',
-        signature: 'midi(cc, { channel = 1, start = 0 })',
+        signature: 'midi(cc, { channel, start = 0 })',
         description:
-          'A hardware fader as a value. midi(74) is continuous controller 74 on channel 1, read live at query time, so the fader moves the light on the next tick rather than on the next run. Values arrive 0..127 and are handed on as 0..1. Continuous controllers only. Turn it on under inputs in the outputs panel first, where the browser asks permission once. That panel then names each controller as you move it, which is how you find out what your box sends.',
+          'A fader or a knob on a MIDI controller. To find its number, write midi(), leave the cursor between the brackets and move the fader: the number fills itself in. Run the scene and the light follows the fader from then on. It goes from 0 to 1, on any MIDI channel unless you name one, and sits at start until the fader has moved. The first scene that uses MIDI turns it on, and the browser asks once. Everything you touch is also listed under inputs on the outputs page, and a click there writes it into the scene.',
         example:
           "const level = midi(74)\nspot.dim(level)\n\nconst warmth = midi(1, { channel: 2, start: 0.5 })\nwash.red(warmth)",
+      },
+      {
+        name: 'pad',
+        signature: 'pad(note, { toggle, fade, channel })',
+        description:
+          'A pad or a key on a MIDI controller. The light is on while the pad is held, as bright as it was hit. fade: 2 lets it go out over two seconds after you let go. toggle: true makes it a switch: one hit on, the next one off. The number fills itself in when you hit the pad with the cursor between the brackets. A pad held as its controller is unplugged lets go.',
+        example:
+          "strb.strobe(pad(36))\nwash.dim(pad(37, { fade: 2 }))\nspot.dim(pad(38, { toggle: true }))",
+      },
+      {
+        name: 'pads',
+        signature: 'pads(...notes)',
+        description:
+          'Which of these pads was hit last, counting from 0. It chooses for whatever takes a number, so a row of pads can switch the looks in cue(), or the colours in pick().',
+        example:
+          "verse: {\n  wash.color(blue)\n}\nchorus: {\n  wash.color(red)\n}\ncue(verse, chorus, pads(36, 37))",
       },
       {
         name: 'midi clock',

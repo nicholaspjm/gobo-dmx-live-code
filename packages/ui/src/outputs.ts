@@ -160,22 +160,14 @@ export function isBridgeConnected(): boolean {
   return isConnected();
 }
 
-/**
- * A released desktop build, or null while none exists.
- *
- * Data rather than markup, so a panel never offers a download that no release
- * provides. While this is null the panel says "there is no desktop download
- * yet", so it has to be set when a desktop build ships.
- */
-export interface DesktopRelease {
-  label: string;
-  url: string;
-}
+/** The page with the app for Mac and Windows, and how to open it the first time. */
+export const DOWNLOAD_PAGE = 'https://gobolive.cc/download/';
 
-export const DESKTOP_RELEASE: DesktopRelease | null = {
-  label: 'download the desktop app',
-  url: 'https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest',
-};
+/** Which app there is for this computer, or null when there is none (Linux). */
+export function appFor(ua = navigator.userAgent): 'Mac' | 'Windows' | null {
+  if (/Windows/i.test(ua)) return 'Windows';
+  return /Mac OS X|Macintosh/i.test(ua) ? 'Mac' : null;
+}
 
 /** Where the connector binaries live. */
 export const RELEASES_URL = 'https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest';
@@ -480,9 +472,8 @@ export function panelIntro(can: { serial: boolean; handheld: boolean }): string 
       + 'computer: the other outputs need a USB port or a program running beside the page.';
   }
   return `${can.serial ? 'usb() and td() work in this browser.' : 'td() works in this browser. usb() needs Chrome or Edge.'}`
-    + ' The other outputs send network packets, which a page cannot do, so they need a program running '
-    + 'on this computer: the connector, or gobo itself run locally. For a venue with no internet, use '
-    + 'the desktop app or npm start, which need none.';
+    + ' The other outputs send network packets, which a page cannot do. The gobo app does it by itself, '
+    + 'with or without the internet. Or stay on this page and add the connector, a small program beside it.';
 }
 
 /** Why a connector that is running may still not be reached. */
@@ -493,15 +484,17 @@ export const SAFARI_MAY_BLOCK =
 const HANDHELD_CANNOT =
   'A phone or tablet cannot run the program that sends this. Open gobo on a computer to use it.';
 
-export const DESKTOP_PITCH =
-  'The desktop version has the connector built in. Art-Net, sACN, OSC and the dry run work '
-  + 'as soon as it opens.';
+export const APP_PITCH =
+  'The app is gobo in its own window. It sends Art-Net, sACN and OSC straight to your lights, with '
+  + 'nothing else to start and no internet needed.';
 
 /** Message for a scene whose output the page cannot carry on its own. */
 export function blockedOutputMessage(output: string): string {
   if (isHandheld()) return `${output} is going nowhere. ${HANDHELD_CANNOT}`;
-  return `${output} sends network packets, which a page cannot do. Run the connector, then run `
-    + 'the scene again. For a USB DMX box instead, open the outputs panel and pick usb.';
+  return `${output} sends network packets, which a page cannot do. ${appFor() === null
+    ? 'Run the connector, then run the scene again.'
+    : `The gobo app for ${appFor()} can. So can the connector, beside this page.`} `
+    + 'For a USB DMX box instead, open the outputs panel and pick usb.';
 }
 
 // ─── Where Art-Net is going ──────────────────────────────────────────────────
@@ -835,9 +828,36 @@ export function mountOutputsPanel(opts: {
     }
 
     // When it is not running, the next question is how to start it. Folded
-    // into a details element, because there are four routes and each person
+    // into a details element, because there are three routes and each person
     // needs only one.
     if (!up) box.appendChild(renderHowToStart());
+    return box;
+  }
+
+  /**
+   * The app, offered where people find out that a page cannot send to a
+   * network. Not inside the app or on a page served from this computer (both
+   * send for themselves), nor while a connector is up, where a download under
+   * a green light suggests the running one is the wrong one.
+   */
+  function renderGetApp(): HTMLElement | null {
+    const system = appFor();
+    if (system === null || isHandheld() || isDesktopBuild() || servedLocally() || isBridgeConnected()) return null;
+    const box = document.createElement('div');
+    box.className = 'connector-status get-app-box';
+    const head = document.createElement('div');
+    head.className = 'connector-status-name';
+    head.textContent = `gobo for ${system}`;
+    const what = document.createElement('p');
+    what.className = 'connector-status-what';
+    what.textContent = APP_PITCH;
+    const go = document.createElement('a');
+    go.className = 'scene-action';
+    go.href = DOWNLOAD_PAGE;
+    go.target = '_blank';
+    go.rel = 'noopener';
+    go.textContent = `download the app for ${system}`;
+    box.append(head, what, go);
     return box;
   }
 
@@ -845,10 +865,9 @@ export function mountOutputsPanel(opts: {
    * How to start the connector, in a details element the panel opens on
    * demand.
    *
-   * Four routes: the packaged connector most people download, Homebrew, the
-   * npm package, and the desktop app with the connector built in. Each says
-   * what you end up with, so nobody follows the wrong one and wonders why
-   * there is no window.
+   * Three routes: the packaged connector most people download, Homebrew and the
+   * npm package. Each says what you end up with, so nobody follows the wrong
+   * one and wonders why there is no window. The app is offered above them.
    */
   function renderHowToStart(): HTMLElement {
     const wrap = document.createElement('details');
@@ -899,13 +918,6 @@ export function mountOutputsPanel(opts: {
         title: 'Node',
         body: 'Runs the latest version without installing anything. It stops when you close the terminal.',
         code: 'npx gobo-connector@latest',
-      },
-      {
-        title: 'desktop app',
-        body:
-          'This same app with the connector built in, so there is nothing to start and nothing for '
-          + 'the browser to allow.',
-        link: { href: RELEASES_URL, label: 'download the desktop app' },
       },
     ];
 
@@ -960,6 +972,8 @@ export function mountOutputsPanel(opts: {
     bodyEl.appendChild(intro);
 
     // A phone gets no downloads it cannot open.
+    const app = renderGetApp();
+    if (app !== null) bodyEl.appendChild(app);
     if (!isHandheld() || isBridgeConnected()) bodyEl.appendChild(renderConnectorStatus());
 
     const current = currentOutputId();
@@ -1048,52 +1062,6 @@ export function mountOutputsPanel(opts: {
     why.className = 'outputs-why';
     why.textContent = WHY_BROWSER_CANNOT;
     foot.appendChild(why);
-
-    // No download offers inside the desktop build (the sender is in the app),
-    // on a page served from this computer (npm start and npm run dev run the
-    // sender alongside), or while a connector is up, where a download offer
-    // under a green light suggests the running one is the wrong one.
-    if (!isDesktopBuild() && !servedLocally() && !isBridgeConnected()) {
-      const note = document.createElement('p');
-      note.className = 'outputs-note';
-      note.textContent = hasSeenConnector()
-        ? 'The connector has run on this computer before. If Art-Net or sACN output is not '
-          + 'arriving, it is not running right now. It normally starts when you log in.'
-        : `The connector is one file, ${connectorFileName()}. Run it and leave it running; the `
-          + 'page finds it automatically.';
-      foot.appendChild(note);
-
-      const actions = document.createElement('div');
-      actions.className = 'outputs-actions';
-
-      const dl = document.createElement('a');
-      dl.className = 'scene-action';
-      dl.href = connectorDownloadUrl();
-      dl.target = '_blank';
-      dl.rel = 'noopener';
-      dl.textContent = 'download the connector';
-      actions.appendChild(dl);
-
-      if (DESKTOP_RELEASE) {
-        const desktop = document.createElement('a');
-        desktop.className = 'scene-action';
-        desktop.href = DESKTOP_RELEASE.url;
-        desktop.target = '_blank';
-        desktop.rel = 'noopener';
-        desktop.textContent = DESKTOP_RELEASE.label;
-        actions.appendChild(desktop);
-      }
-
-      foot.appendChild(actions);
-
-      const desktopLine = document.createElement('p');
-      desktopLine.className = 'outputs-note';
-      // Mention the desktop version only when a release exists to download.
-      desktopLine.textContent = DESKTOP_RELEASE
-        ? DESKTOP_PITCH
-        : 'There is no desktop download yet, so Art-Net, sACN and OSC need the connector.';
-      foot.appendChild(desktopLine);
-    }
 
     bodyEl.appendChild(foot);
     if (readingHow) bodyEl.querySelector<HTMLElement>('.connector-how-summary')?.focus();

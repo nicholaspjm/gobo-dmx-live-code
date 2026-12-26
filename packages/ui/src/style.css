@@ -165,8 +165,13 @@ html.no-animations *::after {
 
    Both numbers are measured: the row needs 864px with the whole mark,
    813px for the ramp alone and 750px for neither, and the breakpoints
-   sit just above each. Below 750 the bar is out of room whatever the
+   sit just above each. The download link, which the outputs panel has too,
+   goes before either. Below 750 the bar is out of room whatever the
    mark does. */
+@media (max-width: 960px) {
+  .get-app { display: none; }
+}
+
 @media (max-width: 880px) {
   .wordmark-word { display: none; }
   .topbar-right { gap: 14px; }
@@ -1284,6 +1289,13 @@ button:focus-visible,
   color: var(--text);
 }
 
+.get-app {
+  text-decoration: none;
+}
+.get-app[hidden] {
+  display: none;
+}
+
 .docs-toggle.active {
   color: var(--accent);
 }
@@ -1473,6 +1485,17 @@ html[data-panel='bottom'] .panel.open {
   padding: 10px 12px;
   margin-bottom: 4px;
 }
+.get-app-box {
+  margin-bottom: 10px;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.get-app-box .scene-action {
+  display: inline-block;
+  margin-top: 4px;
+  margin-left: -8px;
+  color: var(--accent);
+  text-decoration: none;
+}
 .connector-status.up {
   border-color: color-mix(in srgb, var(--sage) 45%, var(--border));
 }
@@ -1503,7 +1526,7 @@ html[data-panel='bottom'] .panel.open {
   color: var(--text-muted);
 }
 /* "starting the connector", shown only when the connector is down.
-   Folded away, because there are four routes and each reader needs
+   Folded away, because there are three routes and each reader needs
    one. */
 /* Colour picker: a swatch beside the pick() that made it. */
 .gobo-picker {
@@ -1760,17 +1783,7 @@ html[data-panel='bottom'] .panel.open {
 }
 
 .outputs-why,
-.outputs-note {
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
 
-.outputs-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 
 /* Settings rows */
 .settings-list {
