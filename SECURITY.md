@@ -237,9 +237,9 @@ controller.
 
 ## Unsigned installers
 
-The connector binaries, the desktop app and the installers on the releases page are built by
-the release workflow and are not signed by an Apple or Microsoft certificate. macOS and
-Windows will say they cannot verify the developer the first time you open one, and the
+Everything on the releases page is built by the release workflow. The Mac app is signed with an
+Apple Developer ID and notarised. The connector binaries and the Windows app are not signed by
+an Apple or Microsoft certificate. macOS and Windows will say they cannot verify the developer the first time you open one, and the
 README says how to proceed. Homebrew installs the connector without that step. If you would
 rather not run an unsigned binary, `npm start` from a checkout is the same program built from
 source you can read.

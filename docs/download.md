@@ -19,18 +19,15 @@ A web page isn't allowed to send Art-Net, sACN or OSC, in any browser. That is t
 
 ## The first time you open it
 
-The app isn't signed with an Apple or Microsoft certificate yet, so your computer warns you once.
-
 **On a Mac**
 
 1. Open the file you downloaded and drag gobo to Applications.
-2. Open gobo. The Mac refuses. Close that message.
-3. Go to System Settings, then Privacy & Security. Scroll down and press **Open Anyway**.
-4. The first time it sends to the network, allow it to find devices on your local network.
+2. Open gobo. The Mac asks whether to open an app from the internet. Press **Open**.
+3. The first time it sends to the network, allow it to find devices on your local network.
 
 **On Windows**
 
-1. Open the file. If you see "Windows protected your PC", press **More info**, then **Run anyway**.
+1. Open the file. The app isn't signed with a Microsoft certificate yet, so you may see "Windows protected your PC". Press **More info**, then **Run anyway**.
 2. If the firewall asks about gobo, allow it on private networks.
 
 ## Plug in the lights

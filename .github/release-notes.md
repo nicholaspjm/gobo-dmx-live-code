@@ -49,13 +49,14 @@ in the app says so and how to change it.
 
 ## The first time you open a download
 
-Nothing here is signed with an Apple or Microsoft certificate, so
-your system will say it cannot check who made it.
+The Mac app is signed and checked by Apple, so it opens like any
+other. The connector and the Windows app are not signed, so your
+system will say it cannot check who made them.
 
-- **macOS:** open it once and let it be refused, then go to System
-  Settings, Privacy & Security, and choose Open Anyway. For the
-  connector, a browser download also loses the execute bit:
-  `chmod +x gobo-connector-macos` first. If Open Anyway does not
+- **macOS connector:** a browser download loses the execute bit, so
+  run `chmod +x gobo-connector-macos` first. Open it once and let it
+  be refused, then go to System Settings, Privacy & Security, and
+  choose Open Anyway. If Open Anyway does not
   appear for it, `xattr -d com.apple.quarantine gobo-connector-macos`
   clears the flag the browser set, or use Homebrew.
 - **Windows:** SmartScreen says "Windows protected your PC". Choose

@@ -62,8 +62,11 @@ mac:
   # which it does the first time Art-Net or sACN goes out.
   extendInfo:
     NSLocalNetworkUsageDescription: gobo sends DMX to the lighting equipment on your network.
-  # Ad-hoc signed: a signature with no certificate behind it. There is no Apple
-  # Developer ID here, and without one electron-builder skips signing entirely,
+  # Releases are signed with a Developer ID and notarised: release.yml overrides
+  # the last two lines. These are for a build on a computer without one.
+  #
+  # Ad-hoc signed: a signature with no certificate behind it. Without a
+  # Developer ID electron-builder skips signing entirely,
   # which on Apple Silicon is worse than it sounds. It modifies the Electron
   # binary it starts from, so that binary's own seal no longer matches, and
   # codesign --verify fails with "code has no resources but signature indicates

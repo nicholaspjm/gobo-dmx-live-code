@@ -6,7 +6,7 @@
  * twice a day, and when there is a newer version it puts one quiet link in the
  * top bar that goes to the download. It never downloads anything itself: an
  * app that replaced itself would need signing to do it safely, which the
- * installers do not have yet.
+ * Windows installer does not have yet.
  *
  * Only the desktop build asks. The website has nothing to update, and a copy
  * run from a checkout is updated with git.

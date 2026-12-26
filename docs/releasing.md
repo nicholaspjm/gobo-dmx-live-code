@@ -19,6 +19,11 @@ reaches rigs without anyone choosing it.
 6. With a real light: run a scene, stop it, close the page, quit the program.
    The light should be out after each of the last three.
 
+The Mac app is signed and notarised with five repository secrets: `MAC_CERT_P12`
+(the Developer ID certificate, base64), `MAC_CERT_PASSWORD`, and an App Store
+Connect key as `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER`. A tag stops if
+the certificate is there and the key is not.
+
 ## The release
 
 Merge to `main` and push. That deploys the site. Then:

@@ -74,7 +74,7 @@ has opened it before.
 
 **[Download it for Mac or Windows](https://gobolive.cc/download/)**. It is the same editor in its
 own window, and it sends Art-Net, sACN and OSC straight out of the network port. That page has the
-steps for the first time you open it, because the app is not signed with a certificate yet. On a
+steps for the first time you open it. On a
 computer where the connector is already running, the app sends through it.
 
 ### The website
@@ -152,12 +152,12 @@ and the connector alongside it.
 
 ### Unsigned downloads
 
-Nothing gobo ships is signed with an Apple or Microsoft certificate, so your system will say it
-cannot check who made it.
+The Mac app is signed and checked by Apple. The connector and the Windows app are not signed, so
+your system will say it cannot check who made them.
 
-- **macOS:** open it once and let it be refused, then go to System Settings, Privacy &
-  Security, and choose Open Anyway. A browser download of the connector also loses its execute
-  bit, so `chmod +x gobo-connector-macos` first; if Open Anyway does not appear for it,
+- **macOS connector:** open it once and let it be refused, then go to System Settings, Privacy &
+  Security, and choose Open Anyway. A browser download also loses its execute bit, so
+  `chmod +x gobo-connector-macos` first; if Open Anyway does not appear for it,
   `xattr -d com.apple.quarantine gobo-connector-macos` clears the flag the browser set. Or use
   Homebrew, above.
 - **Windows:** SmartScreen says "Windows protected your PC". Choose More info, then Run anyway.
