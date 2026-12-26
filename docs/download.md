@@ -7,7 +7,9 @@ The app is gobo in a window of its own. It sends Art-Net, sACN and OSC straight 
 
 The Mac one runs on Apple Silicon and Intel. The Windows one is for a 64-bit PC with Windows 10 or later. Both are free.
 
-How they are built and signed is in the [code signing policy](code-signing.md).
+## Code signing policy
+
+The Mac app is signed with an Apple Developer ID. The Windows app is being put forward for free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Who builds and approves each download, and what gobo sends over the network, is in the [code signing policy](code-signing.md).
 
 ## Do I need it?
 
