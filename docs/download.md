@@ -7,10 +7,6 @@ The app is gobo in a window of its own. It sends Art-Net, sACN and OSC straight 
 
 The Mac one runs on Apple Silicon and Intel. The Windows one is for a 64-bit PC with Windows 10 or later. Both are free.
 
-## Code signing policy
-
-The Mac app is signed with an Apple Developer ID. The Windows app is being put forward for free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Who builds and approves each download, and what gobo sends over the network, is in the [code signing policy](code-signing.md).
-
 ## Do I need it?
 
 | You want to | Use |
@@ -57,3 +53,7 @@ The connector is a small program with no window. It starts with your computer an
 - [Linux](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-linux)
 
 The [README](../README.md#website-and-connector) says how to install it with Homebrew or Node, and how to stop it. The app and the connector get along: with both on one computer, the app sends through the connector while it is running.
+
+## Code signing policy
+
+The Mac app is signed with an Apple Developer ID. The Windows app is being put forward for free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Who builds and approves each download, and what gobo sends over the network, is in the [code signing policy](code-signing.md).
