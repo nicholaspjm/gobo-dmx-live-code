@@ -19,7 +19,14 @@ The Windows app and the connector have no certificate yet, so Windows says it ca
 
 ## Privacy
 
-gobo has no accounts and collects nothing. It sends light data to the addresses a scene names and nowhere else.
+The [privacy policy](privacy.md) lists everything gobo sends about how it is used, and how to turn it off. In short:
+
+- The app sends nothing until you say yes. The Windows installer shows this and can turn it off for good.
+- The connector never sends anything about how it is used.
+- The website sends anonymous counts, with no cookie and no ID. Details are sent only if you say yes.
+- Your code, names you made up and network addresses are never sent.
+
+Light data goes to the addresses a scene names and nowhere else.
 
 The app and the connector ask GitHub for the number of the newest version, at most a few times a day. The connector downloads that version when there is one, and `--no-update` stops it. The app only shows a link. These requests carry nothing about you or your scenes, and [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers them.
 

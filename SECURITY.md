@@ -21,8 +21,8 @@ other websites.
 
 gobo assumes one operator, on a machine they trust, on a network they trust: a laptop
 running the editor and the connector, wired to a lighting rig or a dedicated Art-Net VLAN.
-It is not multi-tenant, has no accounts, no roles and no server-side state, and nothing it
-stores is secret. Everything lives in the browser (`localStorage`, under the `gobo-*-v1`
+It is not multi-tenant, has no accounts and no roles, and nothing it stores is secret. The
+only thing kept on a server is usage data, which holds no code and no addresses (`docs/privacy.md`). Everything lives in the browser (`localStorage`, under the `gobo-*-v1`
 keys: the working scene buffer, saved fixtures, settings; the settings blob and the fixture
 library adopt their pre-rename `lumen-*-v1` values on first load, and the old multi-scene
 store `gobo-scenes-v1` is read but never written) and in a local Node process that speaks
@@ -58,8 +58,8 @@ to escape. Reports demonstrating that user code can call `fetch` or reach `windo
 closed with a link to this section.
 
 The desktop app does not widen this. Its window runs with `contextIsolation`, `sandbox` and
-no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding a
-flag and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
+no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding two
+flags and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
 access as in a browser tab, and no access to Node.
 
 ## Share links carry someone else's code into your browser
@@ -280,6 +280,8 @@ Things that break an expectation gobo sets:
   wedges it, or makes it emit traffic to a destination the operator never configured
   (without going through the documented `config` message) is a bug. A crash matters more
   here than usual: receivers hold their last frame, so the rig stays lit on it.
+- Usage data carrying something `docs/privacy.md` says is never sent, or being sent when it
+  was turned off.
 - Dependency vulnerabilities with a plausible path here: `ws`, Vite, Strudel, Electron
   and their transitives. An advisory in a code path gobo never executes is still useful to
   hear about, at lower priority.

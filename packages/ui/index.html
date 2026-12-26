@@ -173,6 +173,15 @@
         <button type="button" class="scene-action" id="connector-banner-dismiss">dismiss</button>
       </div>
 
+      <!-- Asks once in a while whether gobo may say how it is used. Never while
+           lights are running, and it covers nothing. See usage-ask.ts. -->
+      <div class="share-banner" id="usage-ask" role="region" aria-label="usage data" aria-hidden="true">
+        <span class="share-banner-text" id="usage-ask-text"></span>
+        <a class="scene-action" href="https://gobolive.cc/docs/privacy/" target="_blank" rel="noopener">what is sent</a>
+        <button type="button" class="scene-action" id="usage-ask-no">no thanks</button>
+        <button type="button" class="scene-action" id="usage-ask-yes">allow</button>
+      </div>
+
       <!-- One panel with a row of tabs. Every page is read beside the code, so
            a tab strip gives mutual exclusion without each page carrying its own
            close, its own Escape handler and its own "shut the others first".

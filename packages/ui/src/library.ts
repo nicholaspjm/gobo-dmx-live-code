@@ -34,10 +34,11 @@ import {
   type FixtureDef,
 } from '@gobo/core';
 import { ask } from './ask.js';
-import { FIXTURE_FILE_TYPES, readFixtureFile } from './fixture-files.js';
+import { FIXTURE_FILE_TYPES, readFixtureFile, type FixtureFormat } from './fixture-files.js';
 import { findLights, libraryIfLoaded, loadLibrary, useLight, type LibraryLight } from './light-library.js';
 import { getPublicFixtures } from './public-fixtures.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
+import { usage } from './usage-live.js';
 import { HELP_ENTRIES } from './help-data.js';
 import { baseName, namesInUse, nextFreeAddress, planPatch } from './patch-builder.js';
 
@@ -312,6 +313,7 @@ export function mountLibraryPanel(opts: {
   }
 
   function handleSave(id: string): void {
+    usage.count('use', 'save-light');
     const def = getCustomFixtures()[id];
     if (!def) {
       flashBanner(`No fixture named "${id}" in this session.`, 'error');
@@ -394,14 +396,17 @@ export function mountLibraryPanel(opts: {
 
   async function importFile(file: File): Promise<void> {
     let read: Awaited<ReturnType<typeof readFixtureFile>>;
+    let format: FixtureFormat = 'unknown';
     try {
-      read = await readFixtureFile(file);
+      read = await readFixtureFile(file, (is) => { format = is; });
       // Register in runtime immediately, then persist.
       for (const { id, def } of read.fixtures) defineFixture(id, def);
     } catch (err) {
       flashBanner(`${file.name}: ${(err as Error).message}`, 'error');
+      usage.count('import', format, 'failed');
       return;
     }
+    usage.count('import', format, 'ok');
     const { name, fixtures } = read;
     const what = fixtures.length === 1 ? `"${fixtures[0].id}"` : `${name}, ${fixtures.length} modes`;
     const kept = fixtures.map(({ id, def }) => saveToLibrary(id, def)).every(Boolean);

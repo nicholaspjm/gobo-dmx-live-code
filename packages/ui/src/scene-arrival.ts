@@ -13,6 +13,8 @@ export type Arrival =
   | { kind: 'example'; id: string }
   /** #docs=patterns, or #docs=fadeOut: a docs tab, or something to look up. */
   | { kind: 'docs'; topic: string }
+  /** #usage=off: send nothing about how gobo is used from this browser. */
+  | { kind: 'usage-off' }
   /** Anything else, which may be a scene. share.ts decides. */
   | { kind: 'maybe-scene' }
   | null;
@@ -20,6 +22,8 @@ export type Arrival =
 /** Read the hash of an address. */
 export function readArrival(hash: string): Arrival {
   if (hash === '' || hash === '#') return null;
+  // Only off. A link that turned it on would be somebody else's yes.
+  if (hash === '#usage=off') return { kind: 'usage-off' };
   const short = /^#(example|docs)=([\w.-]+)$/.exec(hash);
   if (short === null) return { kind: 'maybe-scene' };
   return short[1] === 'example'

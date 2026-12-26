@@ -16,6 +16,7 @@
 import { THEMES, THEME_LIST, THEME_GROUPS, LEGACY_THEME_IDS, type ThemeId } from './themes.js';
 import { ask } from './ask.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
+import type { Usage, UsageChoice, UsageStop } from './usage.js';
 import { migrateLegacyKey } from './storage-migration.js';
 import type { OnLoad } from './scene-loading.js';
 import { FONTS, type FontId } from './fonts.js';
@@ -320,8 +321,9 @@ export function resetSettings(): void {
  *  opening, closing and which tab is showing. */
 export function mountSettingsPanel(opts: {
   bodyEl: HTMLElement;
+  usage: Pick<Usage, 'state' | 'choose'>;
 }): { list: () => Array<{ label: string; hint: string; show: () => void }> } {
-  const { bodyEl } = opts;
+  const { bodyEl, usage } = opts;
 
   // Redrawn each time it comes into view, because a setting can change
   // elsewhere (the zen-key adoption on first read, a reset) and a stale
@@ -555,6 +557,9 @@ export function mountSettingsPanel(opts: {
           control: toggle('zenBlackBackground', s.zenBlackBackground),
         })}
 
+        ${section('privacy')}
+        ${usageRow(usage.state())}
+
         <div class="settings-footer">
           <button type="button" class="settings-reset" data-setting-action="reset">reset all to defaults</button>
         </div>
@@ -567,6 +572,10 @@ export function mountSettingsPanel(opts: {
   bodyEl.addEventListener('change', (ev) => {
     const t = ev.target as HTMLElement;
     const key = t.dataset.settingKey as keyof Settings | undefined;
+    if (t.id === 'setting-usage') {
+      usage.choose((t as HTMLSelectElement).value as UsageChoice);
+      return;
+    }
     if (!key) return;
     if (t instanceof HTMLInputElement && t.type === 'checkbox') {
       // Booleans (every toggle). Cast through unknown
@@ -635,6 +644,35 @@ function row(r: Row): string {
         ${r.control}
       </div>
       <div class="setting-hint">${escapeHtml(r.hint)}</div>
+    </div>
+  `;
+}
+
+const USAGE_STOPS: Record<UsageStop, string> = {
+  'asked-not-to': 'off, because this browser asks sites not to track it.',
+  robot: 'off, because this browser is run by a program.',
+  elsewhere: 'off, because this copy of gobo is not gobolive.cc or the app.',
+};
+
+/** What gobo may say about how it is used. Not one of the settings above, so
+ *  "reset all" leaves an answer somebody gave alone. */
+function usageRow(state: { choice: UsageChoice; stop: UsageStop | null }): string {
+  const choices: { value: UsageChoice; label: string }[] = [
+    { value: 'off', label: 'off' },
+    { value: 'counts', label: 'counts only' },
+    { value: 'details', label: 'counts and details' },
+  ];
+  const options = choices.map((o) => `<option value="${o.value}"${o.value === state.choice ? ' selected' : ''}>${o.label}</option>`).join('');
+  return `
+    <div class="setting-row">
+      <div class="setting-row-main">
+        <label class="setting-label" for="setting-usage">usage data</label>
+        <select class="setting-select" id="setting-usage" data-setting-key="usage"${state.stop === null ? '' : ' disabled'}>${options}</select>
+      </div>
+      <div class="setting-hint">${state.stop === null
+        ? 'counts say what gets used, once a day, with no ID. details add when, in what order and which functions, with a random ID. never your code, names or addresses.'
+        : USAGE_STOPS[state.stop]}
+        <a href="https://gobolive.cc/docs/privacy/" target="_blank" rel="noopener">everything that is sent</a></div>
     </div>
   `;
 }

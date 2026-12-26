@@ -68,6 +68,8 @@ export function mountPanelSearch(opts: {
   places: () => Place[];
   /** Fixture rows as HTML, at most `limit`, and how many matched. */
   fixtures: (query: string, limit: number) => { html: string; found: number };
+  /** Whether the search just drawn found anything. */
+  onSearch?: (tab: string, found: boolean) => void;
 }): (query: string, tab: string) => void {
   const { bodyEl } = opts;
   let found: Place[] = [];
@@ -109,6 +111,7 @@ export function mountPanelSearch(opts: {
       ? `<div class="doc-empty">Nothing matches “${escapeHtml(query.trim())}”. Try a shorter word.</div>`
       : `<div class="doc-results">${html}</div>`;
     bodyEl.scrollTop = 0;
+    opts.onSearch?.(tab, tab === 'fixtures' ? fixtures.found > 0 : html !== '');
   };
 
   return (query, tab) => {

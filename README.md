@@ -512,8 +512,15 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 
 ## Code signing policy
 
-What is signed, by whom, who approves a release, and what gobo sends over the
-network: [code signing policy](docs/code-signing.md).
+What is signed, by whom, and who approves a release: [code signing
+policy](docs/code-signing.md).
+
+## Privacy
+
+The website sends anonymous counts of what gets used, with no cookie and no ID. The
+app sends nothing until you say yes, and the connector and a copy you run yourself
+never do. Your code is never sent. The [privacy policy](docs/privacy.md) lists every
+field and how to turn it off.
 
 ## Licence
 

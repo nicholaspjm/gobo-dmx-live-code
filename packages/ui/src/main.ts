@@ -184,6 +184,10 @@ import { describeLinks, runningStatus, type Links, type OutputState } from './ou
 import { readBpm, showBpm, tappedBpm } from './tempo.js';
 import { keepAwake } from './wake-lock.js';
 import { controlCall, fits, learnSpot } from './midi-learn.js';
+import { beforeLeaving, startUsage, usage } from './usage-live.js';
+import { noteFailedRun, noteRun, noteSettings, OutputWatch, searchNote, whenIdle, type RunKind } from './usage-scene.js';
+import { breakage } from './usage-words.js';
+import { mountUsageAsk } from './usage-ask.js';
 
 // First, so a failure during start-up is already in the log panel when
 // someone opens it.
@@ -329,9 +333,12 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
       await lights;
     } catch (err) {
       console.warn(`[gobo] ${(err as Error).message}`);
+      usage.problem('library');
     }
     if (turn !== _runTurn) return false;
   }
+  const kind: RunKind = opts.remaining ? 'block' : opts.rig !== undefined ? 'cue'
+    : session.source === null || session.replaced ? 'new' : session.source === toRun ? 'same' : 'edited';
   let result = evalCode(tagged.code, { rig });
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
@@ -404,6 +411,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     recent.keep(editorView.state.doc.toString(), true);
     showRecent();
     turnOnMidiIfUsed(true);
+    whenIdle(() => noteRun(usage, { kind, code: toRun, theme: getSettings().theme, rig: rig.trim() !== '' }));
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
@@ -430,6 +438,7 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     console.error(`[gobo] ${message}`);
     setStatus('error', message);
     showErrorLine(editorView, message);
+    whenIdle(() => noteFailedRun(usage, kind, message, result.unread === true));
     return false;
   }
 }
@@ -481,6 +490,7 @@ let _stoppedAlready = false;
 
 function runStop(): void {
   _runTurn++;
+  if (isRunning()) usage.count('use', 'stop');
   // Under 'freeze', pressing stop again is the blackout. Read before stop().
   const panic = _stoppedAlready || getSettings().stopAction === 'blackout';
   stop();
@@ -631,6 +641,7 @@ async function formatBuffer(opts: { silent?: boolean } = {}): Promise<string | n
 /** Manual Ctrl+Shift+F handler. Surfaces format errors and "already
  *  formatted" in the status bar. */
 async function handleFormat(): Promise<void> {
+  usage.count('use', 'format');
   await formatBuffer();
 }
 
@@ -696,6 +707,7 @@ const saver = new BufferSaver({
   write: saveBuffer,
   read: () => editorView.state.doc.toString(),
   onFailing: () => {
+    usage.problem('storage');
     console.error('[gobo] this browser refused to store the scene: its storage is full or switched off for this site');
     setStatus('error', isTouchOnly()
       ? 'this browser is not saving your scene · use share to keep a copy'
@@ -821,6 +833,7 @@ function writeSlider(name: string, at: number): void {
   const changes = session.write(anchor, number.from, number.to, text);
   if (changes === null) return;
   controlWritten(name, Number(text));
+  usage.count('use', 'slider');
   _writingSlider = true;
   try {
     editorView.dispatch({
@@ -1355,7 +1368,7 @@ function commitBpmEdit(): void {
   // decimals, so writing it back would move a tempo that has more.
   if (text !== _bpmBeforeEdit && !tempoIsTheirs()) {
     const bpm = readBpm(text);
-    if (bpm !== null) setBPM(bpm);
+    if (bpm !== null) { setBPM(bpm); usage.count('use', 'bpm'); }
   }
   // Back to the tempo in force, which is the old one if the text was no use.
   bpmValEl.textContent = shownBpm();
@@ -1414,6 +1427,7 @@ bpmValEl.addEventListener('keydown', (e) => {
 function scaleBpm(factor: number): void {
   if (tempoIsTheirs()) return;
   setBPM(getBPM() * factor);
+  usage.count('use', 'bpm');
   // Painted now rather than on the next 100ms status tick: a button that takes
   // a tenth of a second to show anything reads as a button that missed the
   // click.
@@ -1443,7 +1457,7 @@ function tap(now: number): void {
   if (_taps.length > TAP_BUFFER) _taps.shift();
 
   const bpm = tappedBpm(_taps);
-  if (bpm !== null) setBPM(bpm);
+  if (bpm !== null) { setBPM(bpm); usage.count('use', 'tap'); }
 
   // 100ms flash on the button as feedback for the tap.
   bpmTapEl.classList.add('flash');
@@ -1530,6 +1544,7 @@ function resync(): void {
     return;
   }
   resetPhase();
+  usage.count('use', 'sync');
   // The message includes the tempo to show that resync left it alone.
   setStatus('ok', `resynced · cycle back to 1 · ${shownBpm()} bpm`);
 }
@@ -2301,6 +2316,7 @@ function useOutputCode(code: string): void {
  * lines are selected so they are easy to see and to undo.
  */
 function insertPatch(code: string, summary: string): void {
+  usage.count('use', 'add-light');
   const doc = editorView.state.doc;
   const line = patchInsertLine(doc.toString());
   let from: number;
@@ -2333,6 +2349,7 @@ function tryExample(example: string): void {
     setStatus('error', plan.error);
     return;
   }
+  usage.count('use', 'docs-example');
   const line = patchInsertLine(text);
   const atEnd = line >= doc.lines;
   const changes = [];
@@ -2466,6 +2483,7 @@ async function handleNewScene(): Promise<void> {
     return;
   }
   replaceBuffer('', 'new scene', 'new');
+  usage.count('use', 'new-scene');
   editorView.focus();
 }
 
@@ -2482,6 +2500,7 @@ async function openRecent(id: string): Promise<void> {
     return;
   }
   replaceBuffer(scene.code, `opened "${name}"`, 'recent');
+  usage.count('use', 'recent-scene');
 }
 
 /** The scene being opened is the one on screen. If it is also what is playing,
@@ -2506,6 +2525,7 @@ async function placeFile(opened: OpenedScene): Promise<void> {
     return;
   }
   replaceBuffer(opened.code, `opened ${file}`, 'file', opened.name);
+  usage.count('use', 'open-file');
 }
 
 /** Open what `read` comes back with, or say why it could not be opened. */
@@ -2563,6 +2583,7 @@ async function handleSaveFile(ask = false): Promise<void> {
   if (editorView.state.doc.eq(doc)) markSaved();
   const file = shortFilename(saved.filename);
   setStatus('ok', saved.file === null ? `downloading ${file}` : `✓ saved ${file}`);
+  usage.count('use', 'save-file');
 }
 
 // A scene file dropped anywhere on the page opens. Left alone, the editor would
@@ -2653,6 +2674,7 @@ const shareCodeEl = document.getElementById('share-code') as HTMLButtonElement;
  * second click inside a modal spends that gesture on opening the modal.
  */
 async function handleShare(): Promise<void> {
+  usage.count('use', 'share');
   const { code, added, clash } = withRig(editorView.state.doc.toString(), getRig());
   let url: string;
   try {
@@ -2744,6 +2766,7 @@ async function loadExample(ex: Example, source: 'example' | 'link' = 'example'):
     return;
   }
   replaceBuffer(ex.code, `example: ${ex.label}`, source);
+  usage.count('example', ex.id);
 }
 
 // ─── Shared scenes ───────────────────────────────────────────────────────────
@@ -2792,6 +2815,14 @@ async function handleArrival(loading: boolean): Promise<void> {
     return;
   }
 
+  if (arrival.kind === 'usage-off') {
+    clearShareFromLocation();
+    _openedFromLink = true;
+    usage.choose('off');
+    setStatus('ok', 'usage data is off in this browser · settings turns it back on');
+    return;
+  }
+
   // Read before the decode, which takes a moment.
   const own = isOwnHash();
   const shared = await decodeShareFromLocation();
@@ -2801,6 +2832,7 @@ async function handleArrival(loading: boolean): Promise<void> {
     if (hasSharePayload()) {
       clearShareFromLocation();
       _openedFromLink = true;
+      usage.problem('link');
       setStatus('error', 'this share link could not be read: it was probably cut short or changed when it was copied. Your scene is untouched.');
     }
     return;
@@ -2830,6 +2862,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   // replace the scene with itself.
   clearShareFromLocation();
   replaceBuffer(shared.code, 'shared scene · read it first', 'link');
+  usage.count('use', 'shared-scene');
 }
 
 // ─── Legacy scenes notice ────────────────────────────────────────────────────
@@ -3012,10 +3045,10 @@ mountConsolePanel({
   bodyEl: logBodyEl,
   isOpen: pageIsOpen('log'),
   // In the desktop app this new window is handed to the system browser.
-  onReport: () => { window.open(reportUrl(currentEnvironment()), '_blank', 'noopener'); },
+  onReport: () => { usage.count('use', 'report-problem'); window.open(reportUrl(currentEnvironment()), '_blank', 'noopener'); },
 });
 
-const settingsPanel = mountSettingsPanel({ bodyEl: settingsBodyEl });
+const settingsPanel = mountSettingsPanel({ bodyEl: settingsBodyEl, usage });
 
 // Kept in _outputsPanel so the connection listeners can repaint it.
 _outputsPanel = mountOutputsPanel({
@@ -3027,6 +3060,11 @@ _outputsPanel = mountOutputsPanel({
   onUseCode: useOutputCode,
   onUseControl: useControl,
 });
+
+const PANEL_PAGES = new Map<HTMLElement, string>([
+  [docsBodyEl, 'docs'], [scenesBodyEl, 'scenes'], [libraryBodyEl, 'fixtures'],
+  [outputsBodyEl, 'outputs'], [settingsBodyEl, 'settings'], [logBodyEl, 'log'],
+]);
 
 _panel = mountPanel({
   // On a touch screen the caret would bring the keyboard up over the scene.
@@ -3052,8 +3090,15 @@ _panel = mountPanel({
     inputEl: document.getElementById('panel-search') as HTMLInputElement,
     clearEl: document.getElementById('panel-search-clear') as HTMLButtonElement,
     resultsEl: searchBodyEl,
-    render: mountPanelSearch({ bodyEl: searchBodyEl, places: panelPlaces, fixtures: libraryPanel.search }),
+    render: mountPanelSearch({
+      bodyEl: searchBodyEl, places: panelPlaces, fixtures: libraryPanel.search, onSearch: searchNote(usage),
+    }),
   },
+});
+
+panelEl.addEventListener(PANEL_OPEN_EVENT, (ev) => {
+  const id = PANEL_PAGES.get(ev.target as HTMLElement);
+  if (id !== undefined) usage.count('panel', id);
 });
 
 /** Everywhere the panel's search can go that is not an entry of the docs. */
@@ -3099,7 +3144,10 @@ evalStatusEl.addEventListener('click', () => {
 // Re-apply the theme whenever the setting changes. Other settings are read at
 // the point of use and need no subscription; themes need one because they
 // write CSS variables onto :root to take effect.
+let _settingsBefore = getSettings();
 onSettingsChange((s) => {
+  noteSettings(usage, _settingsBefore, s);
+  _settingsBefore = s;
   applyTheme(s.theme, { black: s.blackBackground });
   applyFontSize(s.fontSize);
   applyFont(s.font);
@@ -3166,6 +3214,7 @@ function setZenMode(on: boolean): void {
   // it is the way out, so forgetting the key does not strand anyone.
   zenExitEl.hidden = !on;
   if (!on) return;
+  usage.count('use', 'minimal-view');
   // A panel left open would sit over the code this view is for. It is a
   // hover away: the button that opens it is in the tucked-away top bar.
   _panel?.close();
@@ -3236,10 +3285,35 @@ mountLegacyNotice();
 // before the first run. Nothing is fetched for a scene that names none.
 void lightsFor(`${getRig()}\n${editorView.state.doc.toString()}`)?.catch(() => { /* the run says so */ });
 
+// Before the hash is read and taken away: a link to a scene is where a visit
+// came from.
+const _arrivedBy = readArrival(globalThis.location?.hash ?? '');
+const _sharedVisit = _arrivedBy?.kind === 'example' || (_arrivedBy?.kind === 'maybe-scene' && !isOwnHash());
+
 // A scene may have arrived in the URL hash. Handled after the editor and the
 // stop above exist, so the incoming code lands in a halted app. It is loaded
 // for the user to read, never started for them.
 void handleArrival(true);
+
+// After the hash, which may be the one that turns it off.
+startUsage('editor', APP_VERSION, _sharedVisit);
+const outputWatch = new OutputWatch(usage);
+const usageAsk = mountUsageAsk(usage, isDesktopBuild());
+beforeLeaving(() => outputWatch.leave(performance.now()));
+
+/** Off the clock that runs the lights, and seldom. */
+setInterval(() => whenIdle(() => {
+  usageAsk.look(isRunning());
+  if (!usage.on) return;
+  outputWatch.look({
+    running: isRunning(),
+    id: currentOutputId(),
+    delivered: describeOutput()?.delivered ?? false,
+    failing: getConnectorProblems().some((p) => p.level === 'error'),
+  }, performance.now());
+  if (isFollowingClock()) usage.count('use', 'midi-clock');
+  if (_queryFailureMsg !== null) usage.problem('scene-running');
+}), 5_000);
 
 // A link pasted into a tab that already has gobo open changes only the hash,
 // which is a same-document navigation: nothing reloads, so the boot handler
@@ -3259,6 +3333,7 @@ _engine = initStrudel().finally(() => { _engineSettled = true; }).then(() => {
   // and leave it there.
   if (!isStrudelReady()) {
     setStatus('error', `pattern engine failed to load: ${getStrudelError() ?? 'unknown error'}`);
+    usage.problem('engine', { message: breakage(new Error(getStrudelError() ?? '')) });
     return;
   }
   console.log('[gobo] ready');
@@ -3308,12 +3383,13 @@ void restoreMidi();
 function turnOnMidiIfUsed(sayIfOn: boolean): void {
   if (!midiAskedFor() || isMidiEnabled()) return;
   void enableMidi().then(
-    () => { if (sayIfOn) setStatus('ok', 'midi is on · the scene is listening for your faders and pads'); },
+    () => { usage.count('use', 'midi'); if (sayIfOn) setStatus('ok', 'midi is on · the scene is listening for your faders and pads'); },
     (err: unknown) => {
       const why = (err as Error).name === 'NotAllowedError' || (err as Error).name === 'SecurityError'
         ? 'The browser is not letting this page use MIDI. Allow it from the icon beside the address, then run again.'
         : (err as Error).message;
       console.warn(`[gobo] midi: ${why}`);
+      usage.problem('midi');
       if (sayIfOn) setStatus('error', why);
     },
   );
@@ -3343,6 +3419,7 @@ function useControl(control: MidiControl): void {
 
 function writeControl(insert: string, from: number, to: number, control: MidiControl): void {
   editorView.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true });
+  usage.count('use', 'midi-learn');
   setStatus('', `${control.kind} ${control.number} is in the scene · ${runKeys()} to run it`);
 }
 
@@ -3365,7 +3442,10 @@ async function handleUsbButton(): Promise<void> {
     // Cancelling the chooser is the common case and is not an error.
     const msg = err instanceof Error ? err.message : String(err);
     if (/No port selected|cancell?ed/i.test(msg)) setStatus('', 'no interface chosen');
-    else setStatus('error', `could not open the interface: ${msg}`);
+    else {
+      usage.problem('usb');
+      setStatus('error', `could not open the interface: ${msg}`);
+    }
   }
 }
 
@@ -3438,6 +3518,7 @@ function renderConnectorBanner(target: string): void {
   }
 
   if (browserBlocksConnector()) {
+    usage.problem('blocked');
     // Offering the download here would send someone to fetch a program they
     // may have running already. The browser's permission is what is missing.
     connectorBannerTextEl.textContent = `${target} is going nowhere. ${BLOCKED_BY_BROWSER}`;
@@ -3446,6 +3527,7 @@ function renderConnectorBanner(target: string): void {
     return;
   }
 
+  usage.problem('no-connector');
   if (hasSeenConnector()) {
     // The connector is installed here but not running.
     connectorBannerTextEl.textContent =
@@ -3506,6 +3588,7 @@ onStatusChange((connected) => {
   if (!connected) return;
   // Seeing one is proof they have it, so never offer the download again.
   rememberConnector();
+  if (!isDesktopBuild()) usage.count('use', 'connector');
   if (_connectorPromptTimer) {
     clearTimeout(_connectorPromptTimer);
     _connectorPromptTimer = null;

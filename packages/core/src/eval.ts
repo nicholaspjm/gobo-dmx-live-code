@@ -1182,6 +1182,8 @@ const _registered = new Map<string, unknown>();
 export interface EvalResult {
   success: boolean;
   error?: string;
+  /** The scene could not be read, so none of it ran. */
+  unread?: boolean;
   /**
    * Set on a run that succeeded but whose output is reaching nothing, with the
    * reason and the fix in plain language. Separate from `error` because the
@@ -2473,7 +2475,7 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
     ) as (...args: unknown[]) => (...args: unknown[]) => unknown;
     fn = outer(...Object.values(optional));
   } catch (err) {
-    return { success: false, error: syntaxMessage(errorMessage(err), code, keys) };
+    return { success: false, unread: true, error: syntaxMessage(errorMessage(err), code, keys) };
   }
 
   // The code parses, so it is worth building a scene from. Channel writes go to

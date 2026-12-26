@@ -2,9 +2,10 @@
  * The docs on the site: gobolive.cc/docs/.
  *
  * The app needs JavaScript and shows one scene, so a search engine finds one
- * page with nothing on it. These are plain pages with no script: the markdown
- * in docs/, which also reads well on the repository, and the reference out of
- * the app's own docs panel.
+ * page with nothing on it. These are plain pages that need no script: the
+ * markdown in docs/, which also reads well on the repository, and the reference
+ * out of the app's own docs panel. The one script on them counts the visit. See
+ * privacy.md.
  *
  * A block of code marked `js scene` gets a link that opens it in gobo.
  */
@@ -38,6 +39,7 @@ export const DOCS_PAGES: DocsPage[] = [
   { slug: 'reference', file: null, label: 'reference', about: 'Every function, pattern method, fixture and output in gobo, with examples.' },
   { slug: 'download', file: 'download.md', label: 'download', about: 'gobo as an app for Mac and Windows. It sends Art-Net, sACN and OSC straight to your lights.' },
   { slug: 'touchdesigner', file: 'touchdesigner.md', label: 'touchdesigner', about: 'Drive TouchDesigner from live-coded DMX patterns, over OSC or a WebSocket.' },
+  { slug: 'privacy', file: 'privacy.md', label: 'privacy', about: 'What gobo sends about how it is used, what it never sends, and how to turn it off.' },
 ];
 
 const escape = (s: string): string =>
@@ -96,8 +98,11 @@ export async function renderMarkdown(text: string, openLink: (code: string) => P
   return md.parse(text);
 }
 
-/** A whole page. The colours are gobo's own opening theme. */
-export function pageHtml(page: DocsPage, body: string): string {
+/** What usage-contract.json calls a page. */
+const countedAs = (page: DocsPage): string => page.slug === '' ? 'docs' : page.slug;
+
+/** A whole page. The colours are gobo's own opening theme. `script` is the file that counts the visit. */
+export function pageHtml(page: DocsPage, body: string, script = ''): string {
   const heading = plain(/<h1[^>]*>(.*?)<\/h1>/.exec(body)?.[1] ?? 'docs');
   const title = page.slug === '' ? heading : `${heading} · gobo`;
   const url = SITE + pathOf(page.slug);
@@ -120,9 +125,10 @@ export function pageHtml(page: DocsPage, body: string): string {
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#1a1714" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="/docs/docs.css" />
+    <link rel="stylesheet" href="/docs/docs.css" />${script === '' ? '' : `
+    <script type="module" src="/${script}"></script>`}
   </head>
-  <body>
+  <body data-page="${countedAs(page)}">
     <header>
       <a class="mark" href="/"><span aria-hidden="true">█▓▒░</span> gobo</a>
       <nav>
@@ -139,7 +145,7 @@ ${body}
 }
 
 /** Every page, by the file it is served from. */
-export async function buildDocs(): Promise<Record<string, string>> {
+export async function buildDocs(script = ''): Promise<Record<string, string>> {
   // The app's modules look at the browser they are in as they load, and there
   // is none here. Taken away again, so nothing else in the build sees it.
   const stand: unknown = new Proxy(function () {}, {
@@ -169,7 +175,7 @@ export async function buildDocs(): Promise<Record<string, string>> {
       const body = page.file === null
         ? referenceHtml()
         : await renderMarkdown(readFileSync(join(DOCS_DIR, page.file), 'utf8'), open);
-      out[`${pathOf(page.slug).slice(1)}index.html`] = pageHtml(page, body);
+      out[`${pathOf(page.slug).slice(1)}index.html`] = pageHtml(page, body, script);
     }
     return out;
   } finally {
@@ -189,10 +195,17 @@ ${urls.map((u) => `  <url><loc>${SITE}${u}</loc></url>`).join('\n')}
 
 /** Serves the pages in development and writes them out in a build. */
 export function docsPages(): Plugin {
+  let building = false;
+  let script = '';
   return {
     name: 'gobo-docs-pages',
+    configResolved(config) { building = config.command === 'build'; },
+    // Only in a build: nothing is counted on a development server.
+    buildStart() {
+      if (building) script = this.emitFile({ type: 'chunk', id: join(HERE, 'src/usage-page.ts'), name: 'usage-page' });
+    },
     async generateBundle() {
-      for (const [fileName, source] of Object.entries(await buildDocs())) {
+      for (const [fileName, source] of Object.entries(await buildDocs(this.getFileName(script)))) {
         this.emitFile({ type: 'asset', fileName, source });
       }
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap() });

@@ -74,9 +74,13 @@ Without a clock, press `tap` in time, or `Alt+T` without leaving the code. A tap
 
 ## Where do my scenes go?
 
-They stay in your browser. There are no accounts and nothing is uploaded. The one you are writing is saved as you type, and the last forty are on the scenes tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
+They stay in your browser. There are no accounts and your scenes are never uploaded. The one you are writing is saved as you type, and the last forty are on the scenes tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
 
 A share link holds the whole scene in the address itself. Whoever has the link has the scene.
+
+## Does gobo track me?
+
+It counts what gets used, with no cookie and no ID, and never sends your code or names you made up. The app sends nothing until you say yes. [Privacy](privacy.md) lists all of it, and **usage data** in the settings turns it off.
 
 ## Can I have two tabs open?
 

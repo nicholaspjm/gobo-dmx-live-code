@@ -43,6 +43,7 @@ import {
   type NodeSearch,
 } from '@gobo/core';
 import { PANEL_OPEN_EVENT } from './panel.js';
+import { usage } from './usage-live.js';
 import { BLOCKED_BY_BROWSER, browserBlocksConnector, servedLocally } from './browser-access.js';
 import { isHandheld, isMacSafari } from './platform.js';
 import { artnetTargetProblem, isLoopbackHost } from './artnet-target.js';
@@ -853,7 +854,7 @@ export function mountOutputsPanel(opts: {
     ask.className = 'scene-action';
     ask.textContent = search?.searching ? 'searching…' : search === null ? 'find art-net nodes' : 'search again';
     ask.disabled = search?.searching === true;
-    ask.addEventListener('click', () => findArtnetNodes());
+    ask.addEventListener('click', () => { usage.count('use', 'find-nodes'); findArtnetNodes(); });
     box.appendChild(ask);
     return box;
   }

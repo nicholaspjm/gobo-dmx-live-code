@@ -1,0 +1,122 @@
+{
+  "about": "Every name gobo may send about how it is used. docs/privacy.md says what each means and when it is sent. The server drops anything that is not in here.",
+  "address": "https://usage.gobolive.cc",
+  "routes": ["web", "app"],
+  "browsers": ["chrome", "edge", "firefox", "safari", "opera", "brave", "other"],
+  "systems": ["mac", "windows", "linux", "ios", "android", "other"],
+  "limits": {
+    "countBody": 16384,
+    "counts": 100,
+    "eventsBody": 131072,
+    "events": 400,
+    "smallBody": 1024,
+    "message": 200,
+    "place": 80,
+    "daysBack": 3,
+    "daysAhead": 1,
+    "seconds": 86400
+  },
+  "counts": {
+    "visit": {
+      "names": [
+        "direct", "scene-link", "google", "bing", "duckduckgo", "search", "github", "npm",
+        "youtube", "instagram", "tiktok", "facebook", "reddit", "x", "bluesky", "mastodon",
+        "discord", "linkedin", "hacker-news", "toplap", "strudel", "touchdesigner", "portfolio",
+        "patreon", "assistant", "other"
+      ],
+      "values": ["new", "back"]
+    },
+    "first": { "names": ["week", "month"] },
+    "page": {
+      "names": ["editor", "docs", "first-ten-minutes", "faq", "reference", "download", "touchdesigner", "privacy"]
+    },
+    "stay": {
+      "names": ["editor", "docs", "first-ten-minutes", "faq", "reference", "download", "touchdesigner", "privacy"],
+      "values": ["10s", "1m", "5m", "30m", "2h", "longer"]
+    },
+    "step": {
+      "names": ["ran", "edited", "output", "sent", "returned"],
+      "values": ["first-day", "first-week", "later"]
+    },
+    "panel": { "names": ["docs", "scenes", "fixtures", "outputs", "settings", "log"] },
+    "use": {
+      "names": [
+        "run", "run-block", "stop", "cue", "tap", "sync", "bpm", "midi", "midi-learn", "midi-clock",
+        "slider", "my-rig", "add-light", "save-light", "new-scene", "open-file", "save-file",
+        "recent-scene", "shared-scene", "share", "format", "minimal-view", "docs-example",
+        "find-nodes", "connector", "report-problem", "get-app", "get-mac", "get-windows",
+        "get-connector"
+      ]
+    },
+    "output": { "names": ["artnet", "sacn", "osc", "usb", "td", "mock"], "values": ["sent", "waiting"] },
+    "example": {
+      "names": [
+        "hello", "rhythm", "colours", "fades", "chase", "strip", "grid", "heads", "looks", "page",
+        "small-rig", "starter", "four-color-bar", "light-show", "showcase"
+      ]
+    },
+    "import": { "names": ["gdtf", "qlcplus", "ofl", "gobo", "unknown"], "values": ["ok", "failed"] },
+    "search": { "names": ["lights", "everything"], "values": ["found", "empty"] },
+    "theme": {
+      "names": [
+        "tungsten", "moonbox", "greenroom", "blacklight", "bastardAmber", "blackout", "glowtape",
+        "safelight", "patchbay", "cyclorama", "surprisePink", "worklight", "followspot", "monoGrey",
+        "monoPaper", "greenPhosphor", "amberPhosphor", "cyanotype", "redNight", "sepia",
+        "contrastDark", "contrastLight", "colourSafeDark", "colourSafeLight", "tritanSafe",
+        "noBlue", "lowGlare", "booth", "pureBlack", "projector", "daylight", "houseLights", "haze",
+        "solarDark", "solarLight", "fjord", "lavenderGel", "sodium", "neonSign"
+      ]
+    }
+  },
+  "problems": {
+    "names": [
+      "scene-syntax", "scene-name", "scene-method", "scene-light", "scene-value", "scene-other",
+      "scene-running", "crash", "engine", "library", "no-connector", "blocked", "output", "usb",
+      "midi", "link", "storage"
+    ],
+    "described": ["crash", "engine"]
+  },
+  "events": {
+    "session": { "names": ["open", "close"], "seconds": {"open": "none", "close": "needed"} },
+    "run": { "names": ["new", "edited", "same", "block", "cue"], "values": ["ok", "error"] },
+    "function": {
+      "names": [
+        "adsr", "all", "amber", "arrange", "artnet", "blue", "brand", "brandBy", "cat", "ch",
+        "choose", "chooseCycles", "close", "coral", "cosine", "cue", "cyan", "defineFixture", "dim",
+        "fastcat", "fixture", "flash", "flicker", "gold", "green", "group", "hue", "hush", "indigo",
+        "irand", "isaw", "lavender", "lime", "listFixtures", "m", "magenta", "midi", "mini", "mint",
+        "mix", "mock", "monoStrip", "mouseX", "mouseY", "open", "orange", "osc", "pad", "pads",
+        "peach", "perlin", "pick", "pink", "pm", "polymeter", "polyrhythm", "pr", "pulse", "pure",
+        "purple", "rand", "randcat", "red", "register", "rgb", "rgbStrip", "rgbwStrip", "rose",
+        "run", "sacn", "saw", "screen", "seq", "sequence", "setBPM", "setcpm", "setcps", "silence",
+        "sine", "sky", "slider", "slowcat", "smooth", "square", "stack", "stepcat", "strobe", "td",
+        "teal", "timeCat", "tri", "uni", "usb", "violet", "wchoose", "white", "wrandcat", "xfade",
+        "yellow", ".across", ".add", ".blue", ".channelCount", ".channels", ".chase", ".chunk",
+        ".clip", ".color", ".column", ".degradeBy", ".dim", ".each", ".eachXY", ".early",
+        ".echoWith", ".euclid", ".euclidRot", ".every", ".fadeIn", ".fadeOut", ".fan", ".fast",
+        ".fill", ".flash", ".flux", ".full", ".glow", ".green", ".height", ".iter", ".jux", ".late",
+        ".legato", ".linger", ".log", ".mask", ".mono", ".mul", ".off", ".palette", ".palindrome",
+        ".pan", ".pick", ".pickRestart", ".pickSqueeze", ".pickmod", ".pixel", ".pixelCount",
+        ".pixelGrid", ".pixelXY", ".pixels", ".ply", ".punchcard", ".rainbowChase", ".range",
+        ".rangex", ".red", ".rev", ".roll", ".row", ".scramble", ".segment", ".set", ".settle",
+        ".shuffle", ".slots", ".slow", ".smooth", ".solo", ".sometimesBy", ".spectrum", ".spiral",
+        ".squeeze", ".startChannel", ".strobe", ".struct", ".stut", ".superimpose", ".swingBy",
+        ".temp", ".tilt", ".universe", ".viz", ".wave", ".when", ".white", ".width"
+      ]
+    },
+    "setting": {
+      "choices": {
+        "font": ["default", "other"],
+        "font-size": ["11", "13", "15", "18", "21", "24"],
+        "panel": ["right", "left", "bottom"],
+        "stop": ["blackout", "freeze"],
+        "loading": ["keep", "run", "stop"],
+        "format-on-run": ["on", "off"],
+        "block-on-enter": ["on", "off"],
+        "autosave": ["on", "off"],
+        "black-background": ["on", "off"],
+        "animations": ["on", "off"]
+      }
+    }
+  }
+}

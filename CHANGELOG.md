@@ -4,6 +4,17 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Usage data, with a switch.** The website now sends anonymous counts of what gets
+  used and what goes wrong, with no cookie and no ID. Details are sent only after a
+  yes. The app sends nothing until you say yes, and the connector never does. Your
+  code, names you made up and network addresses are never sent. Turn it off under
+  **usage data** in the settings, or with Do Not Track. Everything that is sent is on
+  the [privacy page](https://gobolive.cc/docs/privacy/).
+
 ## [0.11.0] - 2026-12-26
 
 ### Added
