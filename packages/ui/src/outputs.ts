@@ -305,15 +305,17 @@ export function outputVerdict(id: OutputId): OutputVerdict {
     return {
       ready: false,
       badge: 'starting up',
-      reason: 'The desktop version sends this itself, and its sender has not connected yet.',
+      reason: 'The app sends this itself, and its sender has not connected yet.',
     };
   }
   return {
     ready: false,
-    badge: 'needs the connector',
+    badge: appFor() === null ? 'needs the connector' : 'needs the app or connector',
     reason: id === 'mock'
       ? 'The connector prints the channels, so it has to be running.'
-      : 'Nothing is listening yet. Run the connector, then run the scene again.',
+      : appFor() === null
+        ? 'Nothing is listening yet. Run the connector, then run the scene again.'
+        : 'Nothing is listening yet. Use the app, or run the connector and run the scene again.',
   };
 }
 

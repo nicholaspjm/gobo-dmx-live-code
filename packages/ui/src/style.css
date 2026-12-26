@@ -164,31 +164,34 @@ html.no-animations *::after {
    word and the ramp take about fifty pixels each.
 
    Both numbers are measured: the row needs 864px with the whole mark,
-   813px for the ramp alone and 750px for neither, and the breakpoints
+   813px for the ramp alone and 765px for neither, and the breakpoints
    sit just above each. The download link, which the outputs panel has too,
-   goes before either. Below 750 the bar is out of room whatever the
+   goes before either. Below 770 the bar is out of room whatever the
    mark does. */
+@media (max-width: 1020px) {
+  .topbar-right { gap: 14px; }
+}
+
 @media (max-width: 960px) {
   .get-app { display: none; }
 }
 
 @media (max-width: 880px) {
   .wordmark-word { display: none; }
-  .topbar-right { gap: 14px; }
 }
 
 @media (max-width: 830px) {
   .wordmark { display: none; }
 }
 
-/* A phone. Below 750px the row stops fitting, and the bar clips instead
+/* A phone. Below 770px the row stops fitting, and the bar clips instead
    of wrapping, which would cut off share, minimal view and the menu (the
    only button that reaches the docs, the settings and the log). So what
    a phone can do without goes first: the tempo nudges, the cycle bar,
    the connection light's words and the "view" in "minimal view". Run,
    stop, the tempo itself, share, minimal and the menu stay. The light
    keeps its dot, and tapping it still opens the outputs tab. */
-@media (max-width: 749px) {
+@media (max-width: 769px) {
   .topbar { padding: 0 10px; }
   .topbar-right { gap: 8px; }
   .topbar .scene-action { padding: 3px 5px; }
@@ -936,7 +939,7 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-@media (max-width: 749px) {
+@media (max-width: 769px) {
   /* 512 bars need the whole width of a phone. */
   .viz-strip {
     flex-direction: column;

@@ -217,7 +217,9 @@ function failurePage(heading: string, paragraphs: string[]): string {
 }
 
 async function showFailure(heading: string, paragraphs: string[]): Promise<void> {
-  if (!win) return;
+  // Closing the window while the editor loads is a failed load too, with nobody
+  // left to tell.
+  if (!win || win.isDestroyed()) return;
   const html = failurePage(heading, paragraphs);
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   win.show();
