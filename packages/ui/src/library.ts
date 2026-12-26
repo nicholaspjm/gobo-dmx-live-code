@@ -10,10 +10,8 @@
  * the opening and closing. This module renders into the page and is told when
  * it comes into view.
  *
- * A search field in the toolbar filters every tier at once, ranked by
- * rankFixtures() at the bottom of this file. It shares only the look of the
- * input with the docs panel's search, because it searches fixture definitions
- * and answers a different question.
+ * The panel's search shows rows from here too, out of every tier at once and
+ * ranked by rankFixtures() at the bottom of this file.
  *
  * Every row carries a tag saying which of the four tiers its fixture came
  * from. The class names are shared with the docs panel and the colours behind
@@ -96,73 +94,36 @@ export function provenanceTag(tier: RowTier): string {
  *  opened and closed; this wires up what happens when it comes into view. */
 export function mountLibraryPanel(opts: {
   bodyEl: HTMLElement;
+  /** Where the panel's search draws the rows it is given. */
+  resultsEl?: HTMLElement;
   /** The scene as it stands, for the next free address and the names in use. */
   getDoc?: () => string;
   /** Put patch lines into the scene. `summary` is for the status line. */
   onPatch?: (code: string, summary: string) => void;
-}): { refresh: () => void } {
+}): {
+  refresh: () => void;
+  /** Rows for the fixtures a query finds, at most `limit`, and how many did. */
+  search: (query: string, limit: number) => { html: string; found: number };
+} {
   const { bodyEl, getDoc, onPatch } = opts;
 
-  // The panel's fixed furniture: the toolbar (import button and search
-  // field), the banner, and the container everything else renders into.
-  // Built once, not as part of refresh(), because a redraw mid-search would
-  // take the field, its text and the caret with it. It also means a banner
-  // survives the refresh that follows the action it is reporting on.
-  //
-  // The field uses the reference's .doc-search rules, which every page of the
-  // panel shares, so it looks like the search people already know. Three
-  // properties are set inline because that bar is a sticky full-width row and
-  // this one shares the toolbar. Only the appearance is shared; the ranking is
-  // at the bottom of this file.
+  // The banner is apart from the list, so it survives the redraw that follows
+  // the action it is reporting on.
   bodyEl.innerHTML = `
-    <div class="lib-toolbar">
-      <button type="button" class="lib-action lib-primary" data-lib-action="import">import from file…</button>
-      <div class="doc-search" style="flex: 1; padding: 0; position: static">
-        <input type="text" id="lib-search-input" placeholder="search fixtures…" autocomplete="off" spellcheck="false" />
-        <button type="button" id="lib-search-clear" class="doc-search-clear" title="clear" aria-label="clear search">×</button>
-      </div>
-    </div>
     <div class="lib-banner" id="lib-banner"></div>
     <div id="lib-list"></div>`;
 
-  const searchEl = bodyEl.querySelector<HTMLInputElement>('#lib-search-input')!;
-  const searchClearEl = bodyEl.querySelector<HTMLButtonElement>('#lib-search-clear')!;
   const bannerEl = bodyEl.querySelector<HTMLElement>('#lib-banner')!;
   const listEl = bodyEl.querySelector<HTMLElement>('#lib-list')!;
-
-  searchEl.addEventListener('input', () => {
-    searchClearEl.classList.toggle('visible', searchEl.value.trim() !== '');
-    refresh();
-  });
-  // Escape empties the search first; only an empty one lets it close the panel.
-  searchEl.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || searchEl.value === '') return;
-    e.preventDefault();
-    searchClearEl.click();
-  });
-  searchClearEl.addEventListener('click', () => {
-    searchEl.value = '';
-    searchClearEl.classList.remove('visible');
-    refresh();
-    searchEl.focus();
-  });
 
   bodyEl.addEventListener(PANEL_OPEN_EVENT, () => {
     // A fixture may have been defined by a run since this was last drawn.
     refresh();
-    // Straight into the search, the way the reference does it: this page is
-    // usually opened to find one fixture. Deferred so the slide-in does not
-    // fight the focus. Any previous query is left selected, so typing replaces
-    // it and Backspace still gets you the whole list.
-    setTimeout(() => {
-      searchEl.focus();
-      searchEl.select();
-    }, 50);
   });
 
-  // Body-level click delegation. Buttons are rebuilt on every refresh, so
-  // the action is read off the clicked element's data attributes.
-  bodyEl.addEventListener('click', (ev) => {
+  // Click delegation. Buttons are rebuilt on every refresh, so the action is
+  // read off the clicked element's data attributes.
+  const onClick = (ev: MouseEvent): void => {
     // The template's copy button, which is not a lib-action: it touches no
     // library state and only copies the code, to paste into a scene. It says
     // "copied" on itself, the way the share button does, because a clipboard
@@ -191,7 +152,9 @@ export function mountLibraryPanel(opts: {
       case 'import':    openFilePicker();       break;
       case 'share':     void handleShare(id);   break;
     }
-  });
+  };
+  bodyEl.addEventListener('click', onClick);
+  opts.resultsEl?.addEventListener('click', onClick);
 
   // File input lives outside the panel body (hidden) so its click doesn't
   // race the body's delegated listener. Re-used for every import.
@@ -495,9 +458,9 @@ export function mountLibraryPanel(opts: {
             <span class="lib-row-name">${escapeText(entry.def.name)}</span>${tags}
           </div>
           <div class="lib-row-sub">${escapeText(channelSummary(entry.def))} · ${escapeText(channelNamesSummary(entry.def))}</div>
-          <pre class="lib-row-usage">${escapeText(usageExample(entry.id, entry.def))}</pre>
           <details class="lib-row-template">
-            <summary class="lib-row-template-summary">definition</summary>
+            <summary class="lib-row-template-summary">example and definition</summary>
+            <pre class="lib-row-usage">${escapeText(usageExample(entry.id, entry.def))}</pre>
             <pre class="lib-row-template-code">${escapeText(defineFixtureSource(entry.id, entry.def))}</pre>
             <button type="button" class="scene-action lib-template-copy" data-copy-id="${escapeText(entry.id)}">copy</button>
           </details>
@@ -552,7 +515,8 @@ export function mountLibraryPanel(opts: {
     return lines.join('\n');
   }
 
-  function refresh(): void {
+  /** What there is, by where it came from. */
+  function tiers() {
     const publicFixtures = getPublicFixtures();
     const saved = getLibraryFixtures();
     // Built-ins straight from the core registry. Session entries that
@@ -572,22 +536,26 @@ export function mountLibraryPanel(opts: {
       )
       .sort((a, b) => a.id.localeCompare(b.id));
 
-    // One flat list of everything on show, tagged with the block it belongs
-    // to. The search runs over this, so a query reaches all four tiers at
-    // once.
+    return { publicFixtures, saved, builtIns, runtime };
+  }
+
+  function search(query: string, limit: number): { html: string; found: number } {
+    const { publicFixtures, saved, builtIns, runtime } = tiers();
     const all: Array<{ id: string; def: FixtureDef; tier: RowTier }> = [
       ...builtIns.map((e) => ({ ...e, tier: 'builtin' as const })),
       ...publicFixtures.map((e) => ({ ...e, tier: 'public' as const })),
       ...saved.map((e) => ({ ...e, tier: 'saved' as const })),
       ...runtime.map((e) => ({ ...e, tier: 'session' as const })),
     ];
+    const hits = rankFixtures(all, query);
+    return {
+      html: hits.slice(0, limit).map((h) => renderRow(h.entry, h.entry.tier, h.where)).join(''),
+      found: hits.length,
+    };
+  }
 
-    const query = searchEl.value;
-    if (query.trim() !== '') {
-      listEl.innerHTML = renderSearchResults(all, query);
-      return;
-    }
-
+  function refresh(): void {
+    const { publicFixtures, saved, builtIns, runtime } = tiers();
     const builtInBlock = builtIns.map((e) => renderRow(e, 'builtin')).join('');
 
     const publicBlock = publicFixtures.length
@@ -596,41 +564,28 @@ export function mountLibraryPanel(opts: {
 
     const savedBlock = saved.length
       ? saved.map((e) => renderRow(e, 'saved')).join('')
-      : `<div class="lib-empty">No saved fixtures. Save a session fixture or import one.</div>`;
+      : `<div class="lib-empty">None saved in this browser yet. One you write with defineFixture() shows up here once you run it.</div>`;
 
     const runtimeBlock = runtime.length
-      ? `<h3 class="lib-heading">Defined this session</h3>${runtime.map((e) => renderRow(e, 'session')).join('')}`
+      ? `<h3 class="lib-heading">In this scene</h3>${runtime.map((e) => renderRow(e, 'session')).join('')}`
       : '';
 
+    // Yours first: somebody who has made or saved a fixture is here for it.
     listEl.innerHTML = `
-      <h3 class="lib-heading">Built-in</h3>
-      <p class="lib-note">Shipped with gobo. Every fixture also has the generic helpers <code>.color(r,g,b[,w])</code>, <code>.off()</code>, <code>.full()</code> on top of its named channel setters.</p>
+      ${runtimeBlock}
+
+      <h3 class="lib-heading">Your fixtures</h3>
+      ${savedBlock}
+      <button type="button" class="lib-action lib-primary lib-import" data-lib-action="import">import a fixture file…</button>
+
+      <h3 class="lib-heading">Generic lights</h3>
+      <p class="lib-note">One of these fits most LED pars. Count the channels in the light's menu.</p>
       ${builtInBlock}
 
-      <h3 class="lib-heading">Public library</h3>
-      <p class="lib-note">Community-contributed, bundled with the app. Any of these works in a scene as it is.</p>
+      <h3 class="lib-heading">Real lights</h3>
+      <p class="lib-note">By make and model, contributed by the people who own them.</p>
       ${publicBlock}
-
-      <h3 class="lib-heading">Your library</h3>
-      <p class="lib-note">Saved in this browser and restored on reload.</p>
-      ${savedBlock}
-
-      ${runtimeBlock}
     `;
-  }
-
-  /** The search view: one ranked list across every tier, in place of the
-   *  four blocks. */
-  function renderSearchResults(
-    rows: Array<{ id: string; def: FixtureDef; tier: RowTier }>,
-    query: string,
-  ): string {
-    const hits = rankFixtures(rows, query);
-    if (hits.length === 0) {
-      return `<div class="lib-empty">Nothing matches "${escapeText(query.trim())}". Try a manufacturer, a channel count, or part of the name.</div>`;
-    }
-    const heading = `<h3 class="lib-heading">${hits.length} ${hits.length === 1 ? 'match' : 'matches'}</h3>`;
-    return heading + hits.map((h) => renderRow(h.entry, h.entry.tier, h.where)).join('');
   }
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -644,7 +599,7 @@ export function mountLibraryPanel(opts: {
     bannerTimer = setTimeout(() => { bannerEl.className = 'lib-banner'; }, 2400);
   }
 
-  return { refresh };
+  return { refresh, search };
 }
 
 function escapeText(s: string): string {
@@ -656,7 +611,7 @@ function escapeAttr(s: string): string {
 
 // ─── Searching the library ───────────────────────────────────────────────────
 //
-// This is a separate search from the docs panel's. That one looks for a name
+// This ranks apart from the reference. That one looks for a name
 // half-remembered from a scene, ranked over the prose written about an API.
 // This one looks for a fixture definition, and the person typing usually has
 // the light in front of them: they know the make on the badge, the channel

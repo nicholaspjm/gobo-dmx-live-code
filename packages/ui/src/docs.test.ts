@@ -94,10 +94,23 @@ describe('docsTarget', () => {
   it('opens a tab by its name', () => {
     expect(docsTarget('patterns')).toEqual({ tab: 'patterns' });
     expect(docsTarget('Fixtures')).toEqual({ tab: 'fixtures' });
+    expect(docsTarget('lights')).toEqual({ tab: 'fixtures' });
   });
 
   it('opens the tab that holds a section', () => {
     expect(docsTarget('about')).toEqual({ tab: 'welcome', section: 'about' });
+  });
+
+  it('still opens links to the tabs there used to be', () => {
+    expect(docsTarget('examples')).toEqual({ page: 'scenes' });
+    expect(docsTarget('recent scenes')).toEqual({ page: 'scenes' });
+    expect(docsTarget('reference')).toEqual({ tab: 'fixtures', section: 'low-level dmx' });
+  });
+
+  it('gets somewhere from every row that links to a tab or a section', () => {
+    const links = DOCS.flatMap((s) => s.entries).flatMap((e) => e.tabLink ?? []);
+    expect(links.length).toBeGreaterThan(4);
+    expect(links.filter((l) => 'search' in docsTarget(l))).toEqual([]);
   });
 
   it('looks anything else up', () => {

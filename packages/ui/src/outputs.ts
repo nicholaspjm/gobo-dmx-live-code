@@ -644,6 +644,7 @@ export function mountOutputsPanel(opts: {
     midiBars = [];
     const row = document.createElement('div');
     row.className = 'output-row';
+    row.dataset.output = 'midi';
 
     const head = document.createElement('div');
     head.className = 'output-row-head';
@@ -969,6 +970,7 @@ export function mountOutputsPanel(opts: {
       const verdict = outputVerdict(info.id);
       const row = document.createElement('div');
       row.className = 'output-row';
+      row.dataset.output = info.id;
       if (info.id === current) row.classList.add('current');
 
       const head = document.createElement('div');

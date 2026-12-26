@@ -7,7 +7,8 @@
  * shows at a time.
  *
  * This module owns the shell: which tab is showing, the tab strip itself, the
- * close button and the Escape key. It owns no content. Each page is an element
+ * search field above them all, the close button and the Escape key. It owns no
+ * content. Each page is an element
  * the caller has already filled, and the modules that fill them do not know
  * they are in a panel. They call `isOpen()` to skip work nobody can see, and
  * listen for PANEL_OPEN_EVENT on their own body to act when they come into
@@ -32,6 +33,19 @@ export interface PanelPage {
   bodyEl: HTMLElement;
   /** Tooltip on the tab, for a label that cannot say the whole thing. */
   title?: string;
+  /** People come to this page to find something, so the search field takes the
+   *  focus as it opens. */
+  find?: boolean;
+}
+
+/** The search over every page. */
+export interface PanelSearch {
+  inputEl: HTMLInputElement;
+  clearEl: HTMLButtonElement;
+  /** Shown in place of the page while there is something in the field. */
+  resultsEl: HTMLElement;
+  /** Draw what `query` finds. `tab` is the page it was typed on. */
+  render: (query: string, tab: string) => void;
 }
 
 export interface PanelHost {
@@ -43,6 +57,8 @@ export interface PanelHost {
   toggle(id: string): void;
   /** Whether the panel is open (and, given an id, showing that page). */
   isOpen(id?: string): boolean;
+  /** Look something up, as if it had been typed in the field. */
+  search(query: string): void;
 }
 
 export function mountPanel(opts: {
@@ -51,8 +67,10 @@ export function mountPanel(opts: {
   closeEl: HTMLButtonElement;
   toggleEl: HTMLButtonElement;
   pages: PanelPage[];
+  search: PanelSearch;
 }): PanelHost {
-  const { shellEl, tabsEl, closeEl, toggleEl, pages } = opts;
+  const { shellEl, tabsEl, closeEl, toggleEl, pages, search } = opts;
+  const searching = (): boolean => search.inputEl.value.trim() !== '';
 
   // The tab that opens when the button is pressed with no page in mind. It
   // survives a close, so reopening lands on the page you left.
@@ -89,15 +107,44 @@ export function mountPanel(opts: {
     if (!tabs.has(id)) return;
     current = id;
     open = true;
+    search.inputEl.value = '';
     render();
     // After render, so a listener that measures or focuses sees the page as
     // it will be shown.
     const page = pages.find((p) => p.id === id);
     page?.bodyEl.dispatchEvent(new CustomEvent(PANEL_OPEN_EVENT, { bubbles: true }));
+    // Not from under somebody moving along the tabs with the keys, and not on
+    // a phone, where it would bring the keyboard up over the page.
+    if (!page?.find || document.activeElement?.matches('.panel-tab:focus-visible')) return;
+    if (matchMedia('(pointer: coarse)').matches) return;
+    // Deferred so the slide-in does not fight the focus.
+    setTimeout(() => { if (open) search.inputEl.focus({ preventScroll: true }); }, 50);
   }
+
+  search.inputEl.addEventListener('input', () => {
+    if (searching()) search.render(search.inputEl.value, current);
+    render();
+    if (!searching()) {
+      pages.find((p) => p.id === current)?.bodyEl.dispatchEvent(new CustomEvent(PANEL_OPEN_EVENT, { bubbles: true }));
+    }
+  });
+  const clearSearch = (): void => {
+    search.inputEl.value = '';
+    search.inputEl.dispatchEvent(new Event('input'));
+    search.inputEl.focus();
+  };
+  search.clearEl.addEventListener('click', clearSearch);
+  // Escape empties the search first; only an empty one lets it close the panel.
+  search.inputEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || search.inputEl.value === '') return;
+    e.preventDefault();
+    clearSearch();
+  });
 
   function render(): void {
     shellEl.classList.toggle('open', open);
+    // The code makes room for it. See "the side panel" in style.css.
+    document.body.classList.toggle('panel-open', open);
     // Read before the panel goes inert, which drops the focus on the page.
     const hadFocus = !open && shellEl.contains(document.activeElement);
     // Closed is only slid off the edge, so without this Tab would walk
@@ -106,8 +153,11 @@ export function mountPanel(opts: {
     if (hadFocus) toggleEl.focus();
     toggleEl.classList.toggle('active', open);
     toggleEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const found = open && searching();
+    search.resultsEl.hidden = !found;
+    search.clearEl.classList.toggle('visible', found);
     for (const page of pages) {
-      const showing = open && page.id === current;
+      const showing = open && !found && page.id === current;
       // `hidden` rather than a class, so a page nobody is looking at is out of
       // the accessibility tree as well as off the screen. The panel holds the
       // whole reference; leaving it readable behind a closed panel would put
@@ -130,7 +180,12 @@ export function mountPanel(opts: {
       else show(id);
     },
     isOpen(id) {
-      return open && (id === undefined || id === current);
+      return open && (id === undefined || (id === current && !searching()));
+    },
+    search(query) {
+      show(current);
+      search.inputEl.value = query;
+      search.inputEl.dispatchEvent(new Event('input'));
     },
   };
 

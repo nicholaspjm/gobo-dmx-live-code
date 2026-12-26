@@ -11,7 +11,6 @@
 import { APP_VERSION } from '@gobo/core/connector-version';
 
 import { EXAMPLES } from './examples.js';
-import { PANEL_OPEN_EVENT } from './panel.js';
 import { canTry } from './try-example.js';
 
 /** Raised by a docs link that opens another panel page; main.ts opens it. */
@@ -64,11 +63,11 @@ export interface DocEntry {
   loadExample?: string;
   /**
    * When present, the entry renders as a compact clickable row that
-   * switches the docs panel to the named tab. Used on the welcome page so
+   * opens a tab of the docs, or a section of one. Used on the first tab so
    * each step links to its own tab instead of duplicating content here.
    */
-  tabLink?: DocCategory;
-  /** Opens a panel page instead of a docs tab (the live outputs panel). */
+  tabLink?: string;
+  /** Opens another page of the panel, such as the live outputs. */
   panelLink?: string;
   /** Does something with the scene in the editor. Announced as an event, the
    *  way loadExample is. */
@@ -93,18 +92,16 @@ interface DocSection {
  * order they appear. DEFAULT_TAB is the walkthrough, so new users do not
  * land on the reference list.
  */
-type DocCategory = 'welcome' | 'examples' | 'patterns' | 'fixtures' | 'viz' | 'output' | 'reference';
+export type DocCategory = 'welcome' | 'examples' | 'patterns' | 'fixtures' | 'controls' | 'viz' | 'output';
 
-// Tab layout: welcome · examples · patterns · fixtures · viz · output · reference.
-// The viz tab covers the inline editor decorations.
+// 'examples' is a page of the panel rather than a tab here: see renderScenes().
 export const DOC_TABS: Array<{ id: DocCategory; label: string }> = [
-  { id: 'welcome',   label: 'welcome' },
-  { id: 'examples',  label: 'examples' },
-  { id: 'patterns',  label: 'patterns' },
-  { id: 'fixtures',  label: 'fixtures' },
-  { id: 'viz',       label: 'viz' },
-  { id: 'output',    label: 'output' },
-  { id: 'reference', label: 'reference' },
+  { id: 'welcome',  label: 'start' },
+  { id: 'patterns', label: 'patterns' },
+  { id: 'fixtures', label: 'lights' },
+  { id: 'controls', label: 'controls' },
+  { id: 'viz',      label: 'viz' },
+  { id: 'output',   label: 'output' },
 ];
 
 const DEFAULT_TAB: DocCategory = 'welcome';
@@ -161,7 +158,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled demos are on the examples tab here. Putting another scene in the editor leaves the lights as they are until you run it, and the one that was there goes to recent scenes on the same tab. With gobo open in two tabs, the one edited last is what a refresh brings back.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled scenes are on the scenes tab. Putting another scene in the editor leaves the lights as they are until you run it, and the one that was there goes to recent scenes on the same tab. With gobo open in two tabs, the one edited last is what a refresh brings back.",
     entries: [],
   },
   {
@@ -169,15 +166,16 @@ export const DOCS: DocSection[] = [
     title: 'steps',
     entries: [
       { name: 'your first ten minutes', signature: 'from one light to two looks, step by step', description: '', href: 'https://gobolive.cc/docs/first-ten-minutes/' },
-      { name: 'try a scene',      signature: 'nine short ones, one idea each',         description: '', tabLink: 'examples' },
+      { name: 'try a scene',      signature: 'nine short ones, one idea each',         description: '', panelLink: 'scenes' },
       { name: 'write patterns',   signature: "sine · '1 - 1 -' · .slow · .every",       description: '', tabLink: 'patterns' },
-      { name: 'chases and fades', signature: '.each · .fadeOut · .across · all',       description: '', tabLink: 'patterns' },
-      { name: 'looks',            signature: 'verse: { … } · cue(verse, chorus)',       description: '', tabLink: 'patterns' },
+      { name: 'chases and fades', signature: '.each · .fadeOut · .across · all',       description: '', tabLink: 'chases and fades' },
+      { name: 'looks',            signature: 'verse: { … } · cue(verse, chorus)',       description: '', tabLink: 'looks' },
       { name: 'define fixtures',  signature: 'fixture · rgbStrip · defineFixture',     description: '', tabLink: 'fixtures' },
       { name: 'connect your lights', signature: 'usb · td · artnet · sacn · osc · mock', description: '', panelLink: 'outputs' },
       { name: 'output types',     signature: 'artnet() · sacn() · usb() · td()',   description: '', tabLink: 'output' },
+      { name: 'play by hand',     signature: 'slider · midi · pad · pick',            description: '', tabLink: 'controls' },
       { name: 'inline viz',       signature: ".viz · .flash · .glow · .wave",          description: '', tabLink: 'viz' },
-      { name: 'low-level DMX',    signature: 'ch · uni · dim · rgb',                   description: '', tabLink: 'reference' },
+      { name: 'low-level DMX',    signature: 'ch · uni · dim · rgb',                   description: '', tabLink: 'low-level dmx' },
     ],
   },
 
@@ -862,7 +860,7 @@ export const DOCS: DocSection[] = [
   },
 
   {
-    category: 'viz',
+    category: 'controls',
     title: 'live controls',
     blurb:
       'A value with a handle on it. Declaring one puts a slider at that point in the source. Dragging it moves the light immediately, with nothing re-evaluated, and letting go writes the new number into the code.',
@@ -1222,7 +1220,7 @@ export const DOCS: DocSection[] = [
   },
 
   {
-    category: 'reference',
+    category: 'fixtures',
     title: 'low-level dmx',
     blurb:
       "Direct channel addressing. Use these when a fixture abstraction isn't worth it.",
@@ -2141,7 +2139,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'Ctrl+S',
         signature: 'Ctrl+S  ·  Cmd+S',
-        description: 'Save the scene to a .js file. Chrome, Edge and the desktop app ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the examples tab always asks, for a second copy. Other browsers add a file to your downloads each time. A line at the top such as // @title Night drive names the browser tab, and suggests the file name.',
+        description: 'Save the scene to a .js file. Chrome, Edge and the desktop app ask what to call it and where to put it the first time, then write to the same file. "save to a file" on the scenes tab always asks, for a second copy. Other browsers add a file to your downloads each time. A line at the top such as // @title Night drive names the browser tab, and suggests the file name.',
       },
       {
         name: 'Ctrl+O',
@@ -2290,7 +2288,7 @@ function renderSection(sec: DocSection): string {
   // name ("patterns") keeps the whole group visible even if individual
   // entries don't match that exact word.
   const sectionSearch = [sec.title, sec.blurb ?? ''].join(' ').toLowerCase();
-  const category: DocCategory = sec.category ?? 'reference';
+  const category: DocCategory = sec.category ?? 'patterns';
 
   return `
     <section class="doc-section" data-search="${escapeHtml(sectionSearch)}" data-category="${category}">
@@ -2445,20 +2443,18 @@ function renderResultEntry(entry: DocEntry, section: DocSection): string {
 const MENTION_LIMIT = 8;
 
 /**
- * Populate the flat results container with entries sorted by score.
- *
- * Two groups: entries the query names, then, under a divider, entries that
- * only mention it. The second group is capped, and says how many it left out
- * rather than trimming quietly.
- *
- * Returns the number of matches shown.
+ * What a query finds in the reference, as HTML, best first: the entries it
+ * names, and apart from them the ones that only mention it. The second group is
+ * capped, and says how many it left out rather than trimming quietly.
  */
-function renderSearchResults(resultsEl: HTMLElement, query: string): number {
+export function searchDocs(query: string): { names: string; mentions: string } {
   const q = query.trim().toLowerCase();
   const prose = proseMatcher(q);
   const named: Array<{ entry: DocEntry; section: DocSection; score: number }> = [];
   const mentions: Array<{ entry: DocEntry; section: DocSection; score: number }> = [];
   for (const section of DOCS) {
+    // The scenes and the fixtures have rows of their own in the results.
+    if (section.category === 'examples' || section.title === 'built-in fixture catalogue') continue;
     for (const entry of section.entries) {
       const hit = scoreEntry(entry, section, q, prose);
       if (!hit) continue;
@@ -2478,46 +2474,33 @@ function renderSearchResults(resultsEl: HTMLElement, query: string): number {
 
   const shown = mentions.slice(0, MENTION_LIMIT);
   const hidden = mentions.length - shown.length;
-  const html = [
-    ...named.map((s) => renderResultEntry(s.entry, s.section)),
-    shown.length > 0
-      ? `<div class="doc-results-divider">${named.length > 0 ? 'also in the guide' : 'in the guide'}</div>`
-      : '',
-    ...shown.map((s) => renderResultEntry(s.entry, s.section)),
-    hidden > 0
-      ? `<div class="doc-results-more">${hidden} more ${hidden === 1 ? 'entry mentions' : 'entries mention'} it</div>`
-      : '',
-  ];
-  resultsEl.innerHTML = html.join('');
-  return named.length + shown.length;
-}
-
-/**
- * Apply the tab filter to the section view (used when no query is active).
- * Shows sections whose category matches the active tab; hides the rest.
- */
-function applyTabFilter(sectionsEl: HTMLElement, activeCategory: DocCategory): void {
-  const sections = sectionsEl.querySelectorAll<HTMLElement>('.doc-section');
-  sections.forEach((section) => {
-    const sectionCategory = (section.getAttribute('data-category') ?? 'reference') as DocCategory;
-    section.classList.toggle('hidden', sectionCategory !== activeCategory);
-    // Reveal every entry; the tab view doesn't filter within sections.
-    section
-      .querySelectorAll<HTMLElement>('.doc-entry, .doc-link')
-      .forEach((e) => e.classList.remove('hidden'));
-  });
+  return {
+    names: named.map((s) => renderResultEntry(s.entry, s.section)).join(''),
+    mentions: shown.length === 0 ? '' : [
+      '<div class="doc-results-divider">in the guide</div>',
+      ...shown.map((s) => renderResultEntry(s.entry, s.section)),
+      hidden > 0
+        ? `<div class="doc-results-more">${hidden} more ${hidden === 1 ? 'entry mentions' : 'entries mention'} it</div>`
+        : '',
+    ].join(''),
+  };
 }
 
 /**
  * What a #docs= link opens: one of the tabs, or a section such as about, by
- * the word on it. Anything else is looked up.
+ * the word on it. Anything else is looked up. Links made while the scenes and
+ * the raw channels had tabs of their own in the docs still arrive.
  */
-export function docsTarget(topic: string): { tab: DocCategory; section?: string } | { search: string } {
+export function docsTarget(topic: string):
+  { tab: DocCategory; section?: string } | { page: 'scenes' } | { search: string } {
   const word = topic.toLowerCase();
-  const tab = DOC_TABS.find((t) => t.id === word);
+  if (word === 'examples' || word === 'scenes') return { page: 'scenes' };
+  if (word === 'reference') return { tab: 'fixtures', section: 'low-level dmx' };
+  const tab = DOC_TABS.find((t) => t.id === word || t.label === word);
   if (tab) return { tab: tab.id };
   const section = DOCS.find((s) => s.title.toLowerCase() === word);
-  if (section) return { tab: section.category ?? 'reference', section: section.title };
+  if (section?.category === 'examples') return { page: 'scenes' };
+  if (section) return { tab: section.category ?? 'patterns', section: section.title };
   return { search: topic };
 }
 
@@ -2544,175 +2527,120 @@ function recentRow(r: RecentRow): string {
     </div>`;
 }
 
-export interface DocsPanel {
-  /** Fill in the recent scenes. */
-  showRecent(rows: readonly RecentRow[]): void;
-  /** Show a tab, or look a word up. The caller opens the panel. */
-  show(topic: string): void;
+/** Raised by a row that opens a page of the docs: its tab, or a section. */
+export const DOCS_TOPIC_EVENT = 'gobo:docs-topic';
+
+/**
+ * Make the rows in `el` work, wherever they are shown: on their own page or
+ * among the results of a search.
+ *
+ * Each click is announced as an event that bubbles, because what it does is
+ * not this module's business. Putting a scene in the editor, say, may have to
+ * ask about unsaved work first.
+ */
+export function wireRows(el: HTMLElement): void {
+  const say = (type: string, detail: string | undefined): void => {
+    if (detail) el.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
+  };
+  el.addEventListener('click', (ev) => {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>(
+      '[data-load-example], [data-open-recent], [data-forget-recent], [data-scene-action], [data-panel-link], [data-tab-link], .doc-try',
+    );
+    if (!row) return;
+    const d = row.dataset;
+    say('gobo:load-example', d.loadExample);
+    say('gobo:open-recent', d.openRecent);
+    say('gobo:forget-recent', d.forgetRecent);
+    say('gobo:scene-action', d.sceneAction);
+    say(OPEN_PANEL_EVENT, d.panelLink);
+    say(DOCS_TOPIC_EVENT, d.tabLink);
+    if (row.classList.contains('doc-try')) say('gobo:try-example', row.previousElementSibling?.textContent ?? undefined);
+  });
 }
 
-/** Render the docs content into the panel body. */
-export function renderDocs(body: HTMLElement): DocsPanel {
-  // Two content views: a browse view (sections grouped by tab) and a
-  // search view (flat list sorted by relevance score). Which one shows
-  // depends on whether the search field has content.
-  const searchBar = `
-    <div class="doc-search">
-      <input type="text" id="doc-search-input" placeholder="search the docs…" autocomplete="off" spellcheck="false" />
-      <button type="button" id="doc-search-clear" class="doc-search-clear" title="clear" aria-label="clear search">×</button>
-    </div>
-    <div class="doc-tabs" id="doc-tabs" role="tablist">
-      ${DOC_TABS.map(
-        (t) =>
-          `<button type="button" class="doc-tab${t.id === DEFAULT_TAB ? ' active' : ''}" data-tab="${t.id}" role="tab">${escapeHtml(t.label)}</button>`,
-      ).join('')}
-    </div>
-    <div class="doc-empty hidden" id="doc-empty">no matches, try a different word</div>
-    <div class="doc-results hidden" id="doc-results"></div>
-    <div class="doc-sections" id="doc-sections">${DOCS.map(renderSection).join('')}</div>`;
+export interface ScenesPanel {
+  /** Fill in the recent scenes. */
+  showRecent(rows: readonly RecentRow[]): void;
+}
 
-  body.innerHTML = searchBar;
-
-  const input = body.querySelector<HTMLInputElement>('#doc-search-input')!;
-  const clearBtn = body.querySelector<HTMLButtonElement>('#doc-search-clear')!;
-  const emptyMsg = body.querySelector<HTMLElement>('#doc-empty')!;
-  const tabsBar = body.querySelector<HTMLElement>('#doc-tabs')!;
-  const resultsEl = body.querySelector<HTMLElement>('#doc-results')!;
-  const sectionsEl = body.querySelector<HTMLElement>('#doc-sections')!;
-
-  let activeTab: DocCategory = DEFAULT_TAB;
-
-  const update = (): void => {
-    const query = input.value.trim();
-    const searching = query.length > 0;
-
-    clearBtn.classList.toggle('visible', searching);
-    tabsBar.classList.toggle('hidden', searching);
-
-    if (searching) {
-      // Ranked flat-list search across all tabs.
-      const hits = renderSearchResults(resultsEl, query);
-      resultsEl.classList.remove('hidden');
-      sectionsEl.classList.add('hidden');
-      emptyMsg.classList.toggle('hidden', hits > 0);
-    } else {
-      // Browse view: show sections in the current tab.
-      applyTabFilter(sectionsEl, activeTab);
-      resultsEl.classList.add('hidden');
-      sectionsEl.classList.remove('hidden');
-      emptyMsg.classList.add('hidden');
-    }
-  };
-
-  input.addEventListener('input', update);
-  clearBtn.addEventListener('click', () => {
-    input.value = '';
-    update();
-    input.focus();
-  });
-  // Escape empties the search first; only an empty one lets it close the panel.
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || input.value === '') return;
-    e.preventDefault();
-    clearBtn.click();
-  });
-
-  /** Programmatically switch to a different tab. Used both by the tab bar
-   *  and by the in-body `.doc-link` buttons on the welcome page. */
-  const switchTab = (next: DocCategory): void => {
-    if (next === activeTab) return;
-    activeTab = next;
-    tabsBar.querySelectorAll<HTMLElement>('.doc-tab').forEach((b) => {
-      b.classList.toggle('active', b.dataset.tab === next);
-    });
-    body.scrollTop = 0;
-    update();
-  };
-
-  tabsBar.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLElement>('.doc-tab');
-    if (!btn) return;
-    const next = btn.dataset.tab as DocCategory | undefined;
-    if (next) switchTab(next);
-  });
-
-  // Loading an example replaces the editor buffer, which is not this module's
-  // business. Announce the intent and let whoever owns the buffer decide,
-  // including whether to warn about unsaved work.
-  body.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-load-example]');
-    if (!btn) return;
-    const id = btn.dataset.loadExample;
-    if (!id) return;
-    body.dispatchEvent(new CustomEvent('gobo:load-example', { detail: id, bubbles: true }));
-  });
-
-  // The same for a recent scene: opened, or taken off the list.
-  body.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-open-recent], [data-forget-recent]');
-    if (!btn) return;
-    const { openRecent, forgetRecent } = btn.dataset;
-    body.dispatchEvent(new CustomEvent(openRecent ? 'gobo:open-recent' : 'gobo:forget-recent', {
-      detail: openRecent ?? forgetRecent, bubbles: true,
-    }));
-  });
-
-  // The same for a new scene, open and save.
-  body.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scene-action]');
-    const action = btn?.dataset.sceneAction as SceneAction | undefined;
-    if (action) body.dispatchEvent(new CustomEvent('gobo:scene-action', { detail: action, bubbles: true }));
-  });
-
-  body.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLElement>('.doc-try');
-    const code = btn?.previousElementSibling?.textContent;
-    if (code) body.dispatchEvent(new CustomEvent('gobo:try-example', { detail: code, bubbles: true }));
-  });
-
-  // Welcome-page link rows. Delegate on the body since they're rebuilt
-  // whenever tabs/search change visibility.
-  body.addEventListener('click', (ev) => {
-    const panelLink = (ev.target as HTMLElement).closest<HTMLElement>('.doc-link[data-panel-link]');
-    if (panelLink) {
-      body.dispatchEvent(new CustomEvent(OPEN_PANEL_EVENT, { detail: panelLink.dataset.panelLink, bubbles: true }));
-      return;
-    }
-    const link = (ev.target as HTMLElement).closest<HTMLElement>('.doc-link[data-tab-link]');
-    if (!link) return;
-    const next = link.dataset.tabLink as DocCategory | undefined;
-    if (next) switchTab(next);
-  });
-
-  // Focus search whenever this page comes into view. The panel hosts several
-  // pages, so its open state alone does not say this one is showing; the
-  // shell raises PANEL_OPEN_EVENT on the page it shows.
-  body.addEventListener(PANEL_OPEN_EVENT, () => {
-    // Not from under somebody moving along the panel's tabs with the keys.
-    if (document.activeElement?.matches('.panel-tab:focus-visible')) return;
-    // Deferred so the slide-in transition does not fight the focus.
-    setTimeout(() => input.focus({ preventScroll: true }), 50);
-  });
-
-  // Initial render
-  update();
-
+/** Render the scenes page: yours, the recent ones and the bundled ones. */
+export function renderScenes(body: HTMLElement): ScenesPanel {
+  body.innerHTML = DOCS.filter((s) => s.category === 'examples').map(renderSection).join('');
+  wireRows(body);
   return {
     showRecent(rows) {
       body.querySelector('.recent-scenes')!.innerHTML = rows.length === 0
         ? '<p class="doc-blurb">Nothing yet.</p>'
         : rows.map(recentRow).join('');
     },
-    show(topic) {
-      const target = docsTarget(topic);
-      input.value = 'search' in target ? target.search : '';
-      if ('tab' in target) switchTab(target.tab);
-      update();
-      if ('section' in target) {
-        [...sectionsEl.querySelectorAll<HTMLElement>('.doc-section-title')]
-          .find((h) => h.textContent === target.section)
-          ?.scrollIntoView();
-      }
+  };
+}
+
+export interface DocsPanel {
+  /** Show a tab, or a section of one. The caller opens the panel. */
+  show(target: { tab: DocCategory; section?: string }): void;
+}
+
+/** The sections of a tab, as links to them. A tab with a few needs none. */
+function renderIndex(tab: DocCategory): string {
+  const sections = DOCS.filter((s) => (s.category ?? 'patterns') === tab);
+  if (sections.length < 5) return '';
+  return `
+    <nav class="doc-index" data-category="${tab}" aria-label="sections">
+      ${sections.map((s) => `<button type="button" data-section="${escapeHtml(s.title)}">${escapeHtml(s.title)}</button>`).join('')}
+    </nav>`;
+}
+
+/** Render the docs content into the panel body. */
+export function renderDocs(body: HTMLElement): DocsPanel {
+  body.innerHTML = `
+    <div class="doc-tabs" id="doc-tabs" role="tablist">
+      ${DOC_TABS.map(
+        (t) =>
+          `<button type="button" class="doc-tab${t.id === DEFAULT_TAB ? ' active' : ''}" data-tab="${t.id}" role="tab">${escapeHtml(t.label)}</button>`,
+      ).join('')}
+    </div>
+    <div class="doc-sections" id="doc-sections">
+      ${DOC_TABS.map((t) => renderIndex(t.id) + DOCS.filter((s) => (s.category ?? 'patterns') === t.id).map(renderSection).join('')).join('')}
+    </div>`;
+
+  const tabsBar = body.querySelector<HTMLElement>('#doc-tabs')!;
+  const sectionsEl = body.querySelector<HTMLElement>('#doc-sections')!;
+  wireRows(body);
+
+  /** Show one tab. Used by the tab bar and by the rows that link to one. */
+  const switchTab = (next: DocCategory): void => {
+    tabsBar.querySelectorAll<HTMLElement>('.doc-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === next);
+      b.setAttribute('aria-selected', String(b.dataset.tab === next));
+    });
+    sectionsEl.querySelectorAll<HTMLElement>('[data-category]').forEach((el) => {
+      el.classList.toggle('hidden', el.dataset.category !== next);
+    });
+    body.scrollTop = 0;
+  };
+
+  const goTo = (title: string): void => {
+    [...sectionsEl.querySelectorAll<HTMLElement>('.doc-section-title')]
+      .find((h) => h.textContent === title)
+      ?.scrollIntoView();
+  };
+
+  tabsBar.addEventListener('click', (ev) => {
+    const next = (ev.target as HTMLElement).closest<HTMLElement>('.doc-tab')?.dataset.tab;
+    if (next) switchTab(next as DocCategory);
+  });
+  sectionsEl.addEventListener('click', (ev) => {
+    const title = (ev.target as HTMLElement).closest<HTMLElement>('[data-section]')?.dataset.section;
+    if (title) goTo(title);
+  });
+
+  switchTab(DEFAULT_TAB);
+
+  return {
+    show({ tab, section }) {
+      switchTab(tab);
+      if (section !== undefined) goTo(section);
     },
   };
 }

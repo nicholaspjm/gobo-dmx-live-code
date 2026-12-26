@@ -137,15 +137,19 @@ import {
   encodeShareLink, decodeShareFromLocation, clearShareFromLocation, hasSharePayload,
   isOwnHash, writeOwnHash,
 } from './share.js';
-import { exampleWithCode, getExample, type Example } from './examples.js';
+import { EXAMPLES, exampleWithCode, getExample, type Example } from './examples.js';
 import { initVisualizer, updateVisualizer } from './visualizer.js';
-import { OPEN_PANEL_EVENT, renderDocs, type SceneAction } from './docs.js';
+import {
+  DOCS_TOPIC_EVENT, OPEN_PANEL_EVENT, docsTarget, renderDocs, renderScenes, wireRows, type SceneAction,
+} from './docs.js';
+import { mountPanelSearch, type Place } from './panel-search.js';
+import { applyFont } from './fonts.js';
 import { drawDark, onSliderLetGo, refreshViz } from './inline-viz.js';
 import { sliderNumberAt, sliderText } from './slider-write.js';
 import { mountLibraryPanel } from './library.js';
 import { registerPublicFixtures } from './public-fixtures.js';
 import { formatEditor } from './formatter.js';
-import { getSettings, mountSettingsPanel, onSettingsChange } from './settings.js';
+import { getSettings, mountSettingsPanel, onSettingsChange, type PanelSide } from './settings.js';
 import type { EditorPrefs } from './editor.js';
 import { captureConsole, mountConsolePanel } from './console-log.js';
 import { tagLocations } from './mini-locations.js';
@@ -167,6 +171,7 @@ import {
   RELEASES_URL,
   currentOutputId,
   isDesktopBuild,
+  OUTPUTS,
 } from './outputs.js';
 import { describeLinks, runningStatus, type Links, type OutputState } from './output-status.js';
 import { readBpm, showBpm, tappedBpm } from './tempo.js';
@@ -196,6 +201,13 @@ function applyFontSize(px: number): void {
   document.documentElement.style.setProperty('--editor-font-size', `${px}px`);
 }
 applyFontSize(getSettings().fontSize);
+applyFont(getSettings().font);
+
+/** Which edge the panel opens from. The stylesheet does the rest. */
+function applyPanelSide(side: PanelSide): void {
+  document.documentElement.dataset.panel = side;
+}
+applyPanelSide(getSettings().panelSide);
 
 /**
  * Turn every transition and animation in the app off, or back on.
@@ -701,11 +713,11 @@ const recent = new RecentScenes(
 );
 recent.landed(boot.code);
 
-/** Fill in the list on the docs panel. It is redrawn as the panel opens, so
+/** Fill in the list on the scenes page. It is redrawn as the panel opens, so
  *  there is nothing to do while it is shut. */
 function showRecent(): void {
-  if (!_panel?.isOpen('docs')) return;
-  docsPanel.showRecent(recent.list().map((s) => ({
+  if (!_panel?.isOpen('scenes')) return;
+  scenesPanel.showRecent(recent.list().map((s) => ({
     id: s.id,
     name: recentName(s.code),
     about: `${ago(s.at, Date.now())} · ${s.code.split('\n').length} lines`,
@@ -2313,7 +2325,7 @@ function replaceBuffer(code: string, what: string, source: SceneSource, name?: s
 // ─── Scene files ─────────────────────────────────────────────────────────────
 // A file is the copy that outlives this browser, and the one to edit somewhere
 // else, keep in git or carry to the gig. The rows for these three are at the
-// top of the docs panel's examples tab, and save and open have keys.
+// top of the panel's scenes tab, and save and open have keys.
 
 /** An empty editor to write in. The last scene keeps the lights until this one
  *  runs, which is what makes it a way to build the next thing during a set. */
@@ -2574,7 +2586,7 @@ sceneShareEl.addEventListener('click', () => { void handleShare(); });
 // The demos that ship with gobo. They are source, not saved state: loading one
 // fills the working buffer and from that moment it is the user's buffer.
 //
-// They are listed under the docs panel's examples tab rather than a menu of
+// They are listed under the panel's scenes tab rather than a menu of
 // their own, so the scenes sit next to the reference that explains them. The
 // panel announces a click; deciding what that does to the buffer is here.
 
@@ -2622,7 +2634,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   if (arrival === null) return;
 
   // A short link to a bundled scene, gobolive.cc/#example=showcase: the same
-  // as picking it in the docs panel's examples tab, except that it never runs
+  // as picking it in the panel's scenes tab, except that it never runs
   // by itself.
   if (arrival.kind === 'example') {
     clearShareFromLocation();
@@ -2639,9 +2651,7 @@ async function handleArrival(loading: boolean): Promise<void> {
   // gobolive.cc/#docs=fixtures. Nothing to do with the scene, which stays.
   if (arrival.kind === 'docs') {
     clearShareFromLocation();
-    // Opened first: a section can only be scrolled to while it is on screen.
-    _panel?.open('docs');
-    docsPanel.show(arrival.topic);
+    openDocs(arrival.topic);
     return;
   }
 
@@ -2770,13 +2780,16 @@ function currentEnvironment(): Environment {
 }
 
 // ─── The side panel ──────────────────────────────────────────────────────────
-// One panel, five tabs: the reference, the fixture library, the log, the
-// outputs and the settings.
+// One panel: the reference, the scenes, the fixture library, the outputs, the
+// settings and the log, with one search over all of it.
 //
 // panel.ts owns the shell. Each module below renders into the page it is
 // handed and is told when that page comes into view.
 
+const panelEl        = document.getElementById('panel')         as HTMLElement;
+const searchBodyEl   = document.getElementById('search-body')   as HTMLElement;
 const docsBodyEl     = document.getElementById('docs-body')     as HTMLElement;
+const scenesBodyEl   = document.getElementById('scenes-body')   as HTMLElement;
 const libraryBodyEl  = document.getElementById('library-body')  as HTMLElement;
 const logBodyEl      = document.getElementById('log-body')      as HTMLElement;
 const outputsBodyEl  = document.getElementById('outputs-body')  as HTMLElement;
@@ -2789,11 +2802,24 @@ let _panel: PanelHost | null = null;
 const pageIsOpen = (id: string) => (): boolean => _panel?.isOpen(id) ?? false;
 
 const docsPanel = renderDocs(docsBodyEl);
+const scenesPanel = renderScenes(scenesBodyEl);
+wireRows(searchBodyEl);
 
-// The reference raises this when one of its example rows is clicked. It
-// carries the id rather than the scene itself, so an unknown id fails visibly
-// here instead of quietly loading the wrong thing.
-docsBodyEl.addEventListener('gobo:load-example', (ev) => {
+/** Open the docs at a tab, a section, or whatever a word finds. */
+function openDocs(topic: string): void {
+  const target = docsTarget(topic);
+  if ('page' in target) { _panel?.open(target.page); return; }
+  // Opened first: a section can only be scrolled to while it is on screen.
+  _panel?.open('docs');
+  if ('search' in target) _panel?.search(target.search);
+  else docsPanel.show(target);
+}
+panelEl.addEventListener(DOCS_TOPIC_EVENT, (ev) => openDocs((ev as CustomEvent<string>).detail));
+
+// Raised when a row for a bundled scene is clicked, on its own page or in a
+// search. It carries the id rather than the scene itself, so an unknown id
+// fails visibly here instead of quietly loading the wrong thing.
+panelEl.addEventListener('gobo:load-example', (ev) => {
   const id = (ev as CustomEvent<string>).detail;
   const ex = getExample(id);
   if (!ex) {
@@ -2803,28 +2829,29 @@ docsBodyEl.addEventListener('gobo:load-example', (ev) => {
   void loadExample(ex);
 });
 
-docsBodyEl.addEventListener('gobo:open-recent', (ev) => {
+panelEl.addEventListener('gobo:open-recent', (ev) => {
   void openRecent((ev as CustomEvent<string>).detail);
 });
-docsBodyEl.addEventListener('gobo:forget-recent', (ev) => {
+panelEl.addEventListener('gobo:forget-recent', (ev) => {
   recent.remove((ev as CustomEvent<string>).detail);
   showRecent();
 });
-docsBodyEl.addEventListener(PANEL_OPEN_EVENT, showRecent);
+scenesBodyEl.addEventListener(PANEL_OPEN_EVENT, showRecent);
 
-docsBodyEl.addEventListener('gobo:scene-action', (ev) => {
+panelEl.addEventListener('gobo:scene-action', (ev) => {
   const action = (ev as CustomEvent<SceneAction>).detail;
   if (action === 'new') void handleNewScene();
   else if (action === 'open') void handleOpenFile();
   else void handleSaveFile(true);
 });
 
-docsBodyEl.addEventListener('gobo:try-example', (ev) => {
+panelEl.addEventListener('gobo:try-example', (ev) => {
   tryExample((ev as CustomEvent<string>).detail);
 });
 
 const libraryPanel = mountLibraryPanel({
   bodyEl: libraryBodyEl,
+  resultsEl: searchBodyEl,
   getDoc: () => `${getRig()}\n${editorView.state.doc.toString()}`,
   onPatch: insertPatch,
 });
@@ -2839,7 +2866,7 @@ mountConsolePanel({
   onReport: () => { window.open(reportUrl(currentEnvironment()), '_blank', 'noopener'); },
 });
 
-mountSettingsPanel({ bodyEl: settingsBodyEl });
+const settingsPanel = mountSettingsPanel({ bodyEl: settingsBodyEl });
 
 // Kept in _outputsPanel so the connection listeners can repaint it.
 _outputsPanel = mountOutputsPanel({
@@ -2853,28 +2880,53 @@ _outputsPanel = mountOutputsPanel({
 });
 
 _panel = mountPanel({
-  shellEl:  document.getElementById('panel')        as HTMLElement,
+  shellEl:  panelEl,
   tabsEl:   document.getElementById('panel-tabs')   as HTMLElement,
   closeEl:  document.getElementById('panel-close')  as HTMLButtonElement,
   toggleEl: document.getElementById('panel-toggle') as HTMLButtonElement,
   pages: [
-    // "docs": the page has a sub-tab of its own called "reference", and it
-    // carries the walkthrough and the bundled scenes as well as the function
-    // list.
-    { id: 'docs', label: 'docs', bodyEl: docsBodyEl,
-      title: 'every function a scene can call, the bundled examples, and how to start' },
-    // "fixtures" names what the definitions are. The docs page has its own
-    // fixtures tab: this one is the stock you can address by name, that one is
-    // how to address it.
-    { id: 'fixtures', label: 'fixtures', bodyEl: libraryBodyEl,
-      title: 'fixture definitions you can address by name, and the ones this scene declared' },
+    { id: 'docs', label: 'docs', bodyEl: docsBodyEl, find: true,
+      title: 'every function a scene can call, and how to start' },
+    { id: 'scenes', label: 'scenes', bodyEl: scenesBodyEl, find: true,
+      title: 'new, open and save, the scenes you had before, and the bundled ones' },
+    { id: 'fixtures', label: 'fixtures', bodyEl: libraryBodyEl, find: true,
+      title: 'my rig, and the lights you can add to a scene' },
+    { id: 'outputs', label: 'outputs', bodyEl: outputsBodyEl,
+      title: 'where light is going and whether it is arriving, and MIDI coming in' },
+    { id: 'settings', label: 'settings', bodyEl: settingsBodyEl },
     { id: 'log', label: 'log', bodyEl: logBodyEl,
       title: 'what the scene has printed, and what went wrong' },
-    { id: 'outputs', label: 'outputs', bodyEl: outputsBodyEl,
-      title: 'where light is going, and whether it is arriving' },
-    { id: 'settings', label: 'settings', bodyEl: settingsBodyEl },
   ],
+  search: {
+    inputEl: document.getElementById('panel-search') as HTMLInputElement,
+    clearEl: document.getElementById('panel-search-clear') as HTMLButtonElement,
+    resultsEl: searchBodyEl,
+    render: mountPanelSearch({ bodyEl: searchBodyEl, places: panelPlaces, fixtures: libraryPanel.search }),
+  },
 });
+
+/** Everywhere the panel's search can go that is not an entry of the docs. */
+function panelPlaces(): Place[] {
+  const output = (id: string): void => {
+    _panel?.open('outputs');
+    outputsBodyEl.querySelector(`[data-output="${id}"]`)?.scrollIntoView({ block: 'center' });
+  };
+  return [
+    ...recent.list().map((s) => ({
+      name: recentName(s.code), about: `yours, from ${ago(s.at, Date.now())}`, tab: 'scenes',
+      go: () => { void openRecent(s.id); },
+    })),
+    ...EXAMPLES.map((ex) => ({
+      name: ex.label, about: ex.blurb, tab: 'scenes', go: () => { void loadExample(ex); },
+    })),
+    ...OUTPUTS.map((o) => ({ name: o.label, about: o.plain, tab: 'outputs', go: () => output(o.id) })),
+    { name: 'midi in', about: 'Faders, knobs and pads from a controller, and following a clock.', tab: 'outputs', go: () => output('midi') },
+    ...settingsPanel.list().map((s) => ({
+      name: s.label, about: s.hint, tab: 'settings',
+      go: () => { _panel?.open('settings'); s.show(); },
+    })),
+  ];
+}
 
 // The connection light also opens the outputs tab. It is what a lighting
 // person looks at when the rig is dark.
@@ -2899,6 +2951,8 @@ evalStatusEl.addEventListener('click', () => {
 onSettingsChange((s) => {
   applyTheme(s.theme, { black: s.blackBackground });
   applyFontSize(s.fontSize);
+  applyFont(s.font);
+  applyPanelSide(s.panelSide);
   goboEditor.setPrefs(editorPrefs());
   applyAnimations(s.animations);
 });

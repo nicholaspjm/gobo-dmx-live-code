@@ -28,8 +28,7 @@ export function referenceHtml(): string {
   const contents: string[] = [];
   const parts: string[] = [];
   for (const tab of DOC_TABS) {
-    if (tab.id === 'examples') continue;          // listed at the end, with links
-    const sections = DOCS.filter((s) => (s.category ?? 'reference') === tab.id)
+    const sections = DOCS.filter((s) => (s.category ?? 'patterns') === tab.id)
       .map((s) => ({ ...s, entries: s.entries.filter(readable) }))
       .filter((s) => s.entries.length > 0 || s.blurb);
     if (sections.length === 0) continue;

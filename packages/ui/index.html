@@ -139,15 +139,15 @@
                  ctrl+space stop too, handled at the document so they fire
                  wherever focus happens to be. -->
 
-            <!-- The bundled scenes live under the docs panel's examples tab,
+            <!-- The bundled scenes live under the panel's scenes tab,
                  next to the reference that explains them. -->
           </div>
           <!-- Choosing a USB interface is in the outputs panel, next to the
                other five outputs, reached by clicking the connection light. -->
           <button type="button" class="docs-toggle" id="zen-toggle" title="minimal view: only the code, with the bars shown on hover (alt+m, or click the mark on the left)" aria-pressed="false">minimal<span class="zen-toggle-more"> view</span></button>
-          <!-- Opens the panel: docs, fixtures, log, outputs and settings, as
+          <!-- Opens the panel: docs, scenes, fixtures, outputs, settings and log, as
                five tabs. -->
-          <button type="button" class="docs-toggle panel-toggle" id="panel-toggle" title="docs, fixtures, log, outputs and settings" aria-label="panel" aria-expanded="false" aria-controls="panel">
+          <button type="button" class="docs-toggle panel-toggle" id="panel-toggle" title="docs, scenes, fixtures, outputs, settings and log" aria-label="panel" aria-expanded="false" aria-controls="panel">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M3 6h18"></path><path d="M3 12h18"></path><path d="M3 18h18"></path>
             </svg>
@@ -170,18 +170,27 @@
         <button type="button" class="scene-action" id="connector-banner-dismiss">dismiss</button>
       </div>
 
-      <!-- One panel, five tabs. All five are read beside the code, so a tab
-           strip gives mutual exclusion without each page carrying its own
+      <!-- One panel with a row of tabs. Every page is read beside the code, so
+           a tab strip gives mutual exclusion without each page carrying its own
            close, its own Escape handler and its own "shut the others first".
+           The search above it looks through all of them at once.
 
            The tabs are built in panel.ts from the page list, so one place
            decides what the panel holds. -->
-      <aside class="panel" id="panel" aria-label="docs, fixtures, log, outputs and settings" inert>
-        <div class="panel-header">
-          <div class="panel-tabs" id="panel-tabs" role="tablist"></div>
+      <aside class="panel" id="panel" aria-label="docs, scenes, fixtures, outputs, settings and log" inert>
+        <div class="panel-find">
+          <div class="doc-search">
+            <input type="text" id="panel-search" placeholder="search functions, fixtures, scenes, settings…" aria-label="search the panel" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <button type="button" id="panel-search-clear" class="doc-search-clear" title="clear" aria-label="clear search">×</button>
+          </div>
           <button type="button" class="panel-close" id="panel-close" title="close" aria-label="close">×</button>
         </div>
+        <div class="panel-header">
+          <div class="panel-tabs" id="panel-tabs" role="tablist"></div>
+        </div>
+        <div class="panel-body" id="search-body" hidden></div>
         <div class="panel-body" id="docs-body" hidden></div>
+        <div class="panel-body" id="scenes-body" hidden></div>
         <div class="panel-body" id="library-body" hidden></div>
         <div class="panel-body" id="outputs-body" hidden></div>
         <div class="panel-body" id="log-body" hidden></div>

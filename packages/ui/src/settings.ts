@@ -18,6 +18,7 @@ import { ask } from './ask.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { migrateLegacyKey } from './storage-migration.js';
 import type { OnLoad } from './scene-loading.js';
+import { FONTS, type FontId } from './fonts.js';
 
 const STORAGE_KEY = 'gobo-settings-v1';
 
@@ -46,6 +47,9 @@ export type SendRate = 25 | 30 | 40 | 44;
  * the desk.
  */
 export type FontSize = 11 | 13 | 15 | 18 | 21 | 24;
+
+/** Which edge of the window the panel opens from. */
+export type PanelSide = 'right' | 'left' | 'bottom';
 
 /**
  * Legacy rates (60 and 120 Hz), mapped to the nearest supported value. Left
@@ -80,6 +84,10 @@ export interface Settings {
   theme: ThemeId;
   /** Editor type size in pixels. Default 13. */
   fontSize: FontSize;
+  /** Typeface of the code and everything around it. See fonts.ts. */
+  font: FontId;
+  /** Where the panel opens. Default 'right'. */
+  panelSide: PanelSide;
   /** Format the editor buffer with prettier every time the code runs
    *  (Ctrl+Enter). Off by default, because rewriting the doc
    *  mid-performance moves the cursor anchor. */
@@ -150,6 +158,8 @@ const DEFAULTS: Settings = {
   sendRate: 40,
   theme: 'tungsten',
   fontSize: 13,
+  font: 'default',
+  panelSide: 'right',
   formatOnRun: false,
   zenHideChrome: true,
   zenHideSim: true,
@@ -310,7 +320,7 @@ export function resetSettings(): void {
  *  opening, closing and which tab is showing. */
 export function mountSettingsPanel(opts: {
   bodyEl: HTMLElement;
-}): void {
+}): { list: () => Array<{ label: string; hint: string; show: () => void }> } {
   const { bodyEl } = opts;
 
   // Redrawn each time it comes into view, because a setting can change
@@ -350,6 +360,22 @@ export function mountSettingsPanel(opts: {
             { value: '18', label: '18 px' },
             { value: '21', label: '21 px' },
             { value: '24', label: '24 px' },
+          ]),
+        })}
+        ${row({
+          key: 'font',
+          label: 'font',
+          hint: 'the typeface of the code and everything around it. each one works offline.',
+          control: select('font', s.font, FONTS.map((f) => ({ value: f.id, label: f.label }))),
+        })}
+        ${row({
+          key: 'panelSide',
+          label: 'panel position',
+          hint: 'where this panel opens. on a wide window the code moves over to make room.',
+          control: select('panelSide', s.panelSide, [
+            { value: 'right', label: 'right (default)' },
+            { value: 'left', label: 'left' },
+            { value: 'bottom', label: 'bottom' },
           ]),
         })}
         ${row({
@@ -571,6 +597,21 @@ export function mountSettingsPanel(opts: {
   });
 
   render();
+
+  return {
+    // Read off the page, so a setting added above can be searched for too.
+    list: () => [...bodyEl.querySelectorAll<HTMLElement>('.setting-row')].map((el) => ({
+      label: el.querySelector('.setting-label')?.textContent ?? '',
+      hint: el.querySelector('.setting-hint')?.textContent ?? '',
+      // Drawn again since, so found by its key.
+      show: () => {
+        const key = el.querySelector<HTMLElement>('[data-setting-key]')?.dataset.settingKey ?? '';
+        const control = bodyEl.querySelector<HTMLElement>(`#setting-${key}`);
+        control?.closest('.setting-row')?.scrollIntoView({ block: 'center' });
+        control?.focus({ preventScroll: true });
+      },
+    })),
+  };
 }
 
 // ─── HTML helpers ────────────────────────────────────────────────────────────

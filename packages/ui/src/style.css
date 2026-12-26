@@ -21,7 +21,7 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--font, 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace);
   font-size: 13px;
   overflow: hidden;
 }
@@ -855,7 +855,7 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   align-items: baseline;
   padding: 2px 0;
   border-bottom: 1px solid var(--border);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font, 'JetBrains Mono', ui-monospace, monospace);
 }
 
 .log-time { color: var(--text-muted); flex: none; font-size: 10.5px; }
@@ -1303,13 +1303,18 @@ button:focus-visible,
   display: block;
 }
 
-/* The side panel */
+/* The side panel. It opens from the right, the left or the bottom, as the
+   setting says: data-panel on <html>. */
+:root {
+  --panel-width: 520px;
+  --panel-height: min(46vh, 420px);
+}
 .panel {
   position: fixed;
   top: 38px;
   right: 0;
   bottom: 0;
-  width: 520px;
+  width: var(--panel-width);
   max-width: 96vw;
   background: var(--surface);
   border-left: 1px solid var(--border);
@@ -1319,12 +1324,65 @@ button:focus-visible,
   display: flex;
   flex-direction: column;
 }
+html[data-panel='left'] .panel {
+  right: auto;
+  left: 0;
+  border-left: none;
+  border-right: 1px solid var(--border);
+  transform: translateX(-100%);
+}
+html[data-panel='bottom'] .panel {
+  top: auto;
+  left: 0;
+  width: auto;
+  max-width: none;
+  height: var(--panel-height);
+  border-left: none;
+  border-top: 1px solid var(--border);
+  transform: translateY(100%);
+}
 
-/* The shadow only while it is open: from off screen it still reaches the edge
-   of the page. */
+/* The shadow only while it is open and over something: from off screen it
+   still reaches the edge of the page. */
 .panel.open {
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
-  transform: translateX(0);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.3);
+}
+html .panel.open {
+  transform: none;
+}
+
+/* On a wide window the code moves over, so the end of a line is never under
+   the panel. A narrow one has no room to give, and the panel covers it. */
+@media (min-width: 1000px) {
+  body.panel-open #app > :not(.topbar, .panel, dialog) {
+    margin-right: var(--panel-width);
+  }
+  html[data-panel='left'] body.panel-open #app > :not(.topbar, .panel, dialog) {
+    margin-right: 0;
+    margin-left: var(--panel-width);
+  }
+  .panel.open {
+    box-shadow: none;
+  }
+}
+/* From the bottom it takes height, which every window has some of. */
+html[data-panel='bottom'] body.panel-open #app {
+  padding-bottom: var(--panel-height);
+}
+html[data-panel='bottom'] body.panel-open #app > :not(.topbar, .panel, dialog) {
+  margin-right: 0;
+}
+html[data-panel='bottom'] .panel.open {
+  box-shadow: none;
+}
+
+/* The search over every page, above the tabs. */
+.panel-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 2px 18px;
+  flex-shrink: 0;
 }
 
 .panel-header {
@@ -1332,12 +1390,12 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px 0 18px;
+  padding: 4px 14px 0 9px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-/* The tab strip. It wraps rather than scrolls: five short words fit on
+/* The tab strip. It wraps rather than scrolls: six short words fit on
    one line at the panel's width, and a second line is easier to read
    than a row that hides its ends. */
 .panel-tabs {
@@ -1380,7 +1438,7 @@ button:focus-visible,
   color: var(--text-muted);
   font-size: 18px;
   cursor: pointer;
-  padding: 0 4px 6px;
+  padding: 4px;
   line-height: 1;
   align-self: center;
   flex-shrink: 0;
@@ -1832,26 +1890,24 @@ button:focus-visible,
   color: var(--accent);
 }
 
-/* Search bar, sticky at the top of the scrollable body */
+/* The search field. Its clear button sits inside it. */
 .doc-search {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding: 12px 0 10px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 
 .doc-search input {
   flex: 1;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);
   font: inherit;
   font-size: 12px;
-  padding: 7px 10px;
+  padding: 7px 32px 7px 10px;
   border-radius: 3px;
   outline: none;
   transition: border-color 0.15s;
@@ -1867,6 +1923,8 @@ button:focus-visible,
 
 .doc-search-clear {
   display: none;
+  position: absolute;
+  right: 3px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-muted);
@@ -1895,42 +1953,75 @@ button:focus-visible,
   font-style: italic;
 }
 
-/* Tab strip under the search bar. It wraps, like the panel's own: a strip
-   that scrolls hides the last tab at the panel's normal width. */
+/* The tabs inside the docs. Plain words, without the panel's underline, so the
+   two rows do not read as one. */
 .doc-tabs {
   position: sticky;
-  top: 50px;
+  top: 0;
   z-index: 2;
   background: var(--surface);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 2px;
-  padding: 2px 0 8px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 6px;
+  gap: 0 16px;
+  padding: 11px 0 9px;
 }
 
 .doc-tab {
   background: transparent;
   border: none;
-  border-bottom: 2px solid transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 13px;
-  padding: 8px 9px;
-  border-radius: 0;
-  letter-spacing: 0.05em;
-  text-transform: lowercase;
+  font-size: 12px;
+  padding: 2px 0;
+  letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s, border-color 0.12s;
+  transition: color 0.12s;
 }
 .doc-tab:hover {
   color: var(--text);
 }
 .doc-tab.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The sections of a long tab. */
+.doc-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 4px 0 2px;
+}
+.doc-index button {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--accent2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.doc-index button:hover {
   color: var(--accent);
-  border-bottom-color: var(--accent);
+}
+
+/* Places a search can go, one line each. */
+.place-list {
+  margin-bottom: 14px;
+}
+.place-list .doc-link {
+  padding: 6px 0;
+  margin-bottom: 0;
+}
+.place-list .doc-link-label {
+  min-width: 0;
+}
+.place-list .doc-signature {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Flat ranked search results (hidden unless the search box has content).
@@ -2008,8 +2099,8 @@ button:focus-visible,
 }
 
 .doc-section-title {
-  /* Clear of the search box and tabs, which stay at the top. */
-  scroll-margin-top: 110px;
+  /* Clear of the tabs, which stay at the top. */
+  scroll-margin-top: 44px;
   font-size: 10px;
   font-weight: 600;
   color: var(--accent);
@@ -2218,16 +2309,10 @@ a.doc-link {
 
 /* ─── Fixture library page ─────────────────────────────────────────
    One tab of the side panel, reusing the panel's layout, scrollbar and
-   sticky-header styling. The rows, buttons and banner that only this
+   styling. The rows, buttons and banner that only this
    page has live here. */
-.lib-toolbar {
-  display: flex;
-  gap: 8px;
-  padding: 12px 0 8px;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--surface);
+.lib-import {
+  margin-left: -11px;
 }
 .lib-action {
   background: transparent;
