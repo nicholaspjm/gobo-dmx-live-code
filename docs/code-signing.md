@@ -10,7 +10,7 @@ Every download on the [releases page](https://github.com/nicholaspjm/gobo-dmx-li
 | `gobo-windows.exe` | not yet |
 | the connector | not yet |
 
-The Windows app is being put forward to the SignPath Foundation, which signs open source projects: free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Until that is in place, Windows says it cannot check who made the download.
+The Windows app and the connector have no certificate yet, so Windows says it cannot check who made the download. The [README](../README.md#unsigned-downloads) says how to open them.
 
 ## Who does what
 

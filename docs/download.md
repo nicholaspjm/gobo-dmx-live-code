@@ -56,4 +56,4 @@ The [README](../README.md#website-and-connector) says how to install it with Hom
 
 ## Code signing policy
 
-The Mac app is signed with an Apple Developer ID. The Windows app is being put forward for free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Who builds and approves each download, and what gobo sends over the network, is in the [code signing policy](code-signing.md).
+The Mac app is signed with an Apple Developer ID. The Windows app is not signed yet, so Windows warns the first time it opens. Who builds and approves each download, and what gobo sends over the network, is in the [code signing policy](code-signing.md).
