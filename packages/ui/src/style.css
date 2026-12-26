@@ -1212,15 +1212,6 @@ button:focus-visible,
   flex: 1;
   min-width: 0;
 }
-/* A question is no warning, so no accent. On a phone the words get a row. */
-#usage-ask {
-  background: var(--surface);
-  border-bottom-color: var(--border);
-}
-@media (max-width: 760px) {
-  #usage-ask { flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
-  #usage-ask .share-banner-text { flex-basis: 100%; }
-}
 /* ─── Legacy scenes notice ───────────────────────────────────────────
    One-time panel for scenes saved under the old multi-scene model. The
    old localStorage keys are never written or deleted, so this is an

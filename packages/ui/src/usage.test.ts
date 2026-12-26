@@ -34,7 +34,7 @@ class World implements UsageHost {
 
 const SETUP: UsageSetup = {
   version: '0.11.0', route: 'web', browser: 'chrome', system: 'mac',
-  stop: null, source: 'github', usedBefore: false, offAtInstall: false,
+  stop: null, source: 'github', usedBefore: false,
 };
 
 let world: World;
@@ -60,7 +60,7 @@ function sayEverything(usage: Usage): void {
 }
 
 describe('when nothing is sent', () => {
-  it.each(['asked-not-to', 'robot', 'elsewhere'] as const)('sends nothing at all when it is %s, whatever was chosen', (stop) => {
+  it.each(['asked-not-to', 'robot', 'elsewhere', 'region'] as const)('sends nothing at all when it is %s, whatever was chosen', (stop) => {
     world.stored = JSON.stringify({ choice: 'details', install: 'x' });
     const usage = open({ stop });
     sayEverything(usage);
@@ -69,10 +69,17 @@ describe('when nothing is sent', () => {
     world.wait();
     usage.leave();
     expect(world.sent).toEqual([]);
-    expect(usage.shouldAsk()).toBe(false);
   });
 
-  it('sends nothing from the app until somebody says yes', () => {
+  it('keeps nothing either when it has to stay quiet', () => {
+    const usage = open({ stop: 'region' });
+    sayEverything(usage);
+    world.wait();
+    usage.leave();
+    expect(world.stored).toBeNull();
+  });
+
+  it('sends nothing from the app until somebody turns it on', () => {
     const usage = open({ route: 'app' });
     sayEverything(usage);
     world.wait();
@@ -106,14 +113,6 @@ describe('when nothing is sent', () => {
     usage.count('use', 'stop');
     world.wait();
     expect(world.sent).toEqual([]);
-  });
-
-  it('does not ask when the installer turned it off, and remembers after an update', () => {
-    const usage = open({ route: 'app', offAtInstall: true });
-    expect(usage.shouldAsk()).toBe(false);
-    expect(open({ route: 'app' }).shouldAsk()).toBe(false);
-    usage.choose('details');
-    expect(open({ route: 'app', offAtInstall: true }).detailed).toBe(true);
   });
 });
 
@@ -247,7 +246,7 @@ describe('first steps', () => {
 });
 
 describe('details', () => {
-  it('are nothing until a yes, then carry the time and a random ID', () => {
+  it('are nothing until they are turned on, then carry the time and a random ID', () => {
     const usage = open();
     usage.detail('function', 'fixture');
     world.wait();
@@ -295,26 +294,6 @@ describe('details', () => {
     const reports = world.sent.filter((s) => s.path === '/v1/events');
     expect(reports.length).toBe(5);
     for (const r of reports) expect(r.body.events.length).toBeLessThanOrEqual(contract.limits.events);
-  });
-});
-
-describe('the question', () => {
-  it('waits for a second day on the website, and is put three times at most', () => {
-    expect(open().shouldAsk()).toBe(false);
-    world.days(1);
-    for (let i = 0; i < 3; i++) {
-      const usage = open();
-      expect(usage.shouldAsk()).toBe(true);
-      usage.asked();
-    }
-    expect(open().shouldAsk()).toBe(false);
-  });
-
-  it('is put at once in the app, and never after an answer', () => {
-    const usage = open({ route: 'app' });
-    expect(usage.shouldAsk()).toBe(true);
-    usage.choose('off');
-    expect(usage.shouldAsk()).toBe(false);
   });
 });
 

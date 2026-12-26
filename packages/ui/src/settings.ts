@@ -652,6 +652,7 @@ const USAGE_STOPS: Record<UsageStop, string> = {
   'asked-not-to': 'off, because this browser asks sites not to track it.',
   robot: 'off, because this browser is run by a program.',
   elsewhere: 'off, because this copy of gobo is not gobolive.cc or the app.',
+  region: 'off. gobo leaves out the EU, the EEA and the UK, and computers that do not say where they are.',
 };
 
 /** What gobo may say about how it is used. Not one of the settings above, so

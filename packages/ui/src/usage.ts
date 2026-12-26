@@ -8,7 +8,8 @@
  *
  * Counts say that something happened, once a day, and carry no ID. Details
  * are the same things as they happen, with a random ID, and only leave after
- * somebody has said yes. The app sends neither until then.
+ * somebody turned them on in the settings. The app sends neither until then.
+ * Nobody is asked: there is a switch, and docs/privacy.md says where.
  *
  * gobo runs live shows, so none of this may be noticed. Recording is a push
  * onto a list. Sending waits for a quiet moment, is tried once, and a failure
@@ -22,12 +23,10 @@ import contract from './usage-contract.json';
 export type UsageChoice = 'off' | 'counts' | 'details';
 
 /** Why nothing is ever sent from here, whatever is chosen. */
-export type UsageStop = 'asked-not-to' | 'robot' | 'elsewhere';
+export type UsageStop = 'asked-not-to' | 'robot' | 'elsewhere' | 'region';
 
 /** How long things wait for each other before they are sent together. */
 const WAIT_MS = 8_000;
-/** The question is put this many times, then never again. */
-const MOST_ASKS = 3;
 /** One visit's details, at most. A cue pressed all night is not worth more. */
 const MOST_EVENTS = 2_000;
 
@@ -57,8 +56,6 @@ export interface UsageSetup {
   source: string;
   /** gobo was used here before it counted anything, so this is nobody new. */
   usedBefore: boolean;
-  /** Turned off while the app was being installed. */
-  offAtInstall: boolean;
 }
 
 interface Saved {
@@ -73,7 +70,6 @@ interface Saved {
   sent?: string[];
   /** The first steps already counted. */
   steps?: string[];
-  asked?: number;
   /** Goes with details, and only with them. */
   install?: string;
   /** IDs whose details are still to be deleted. */
@@ -122,8 +118,6 @@ export class Usage {
     this.quietly(() => {
       this.setup = setup;
       const saved = this.load();
-      // Kept here, because an update of the app replaces the installer's note.
-      if (setup.offAtInstall && saved.choice === undefined) { saved.choice = 'off'; this.save(saved); }
       if (setup.stop !== null) return;
       if (saved.kept?.length) {
         for (const [path, body] of saved.kept) void this.host.send(path, body, false);
@@ -205,31 +199,11 @@ export class Usage {
   // ── What was chosen ────────────────────────────────────────────────────
 
   /** What is being sent now, and why it is nothing when it cannot be more. */
-  state(): { choice: UsageChoice; stop: UsageStop | null; answered: boolean } {
-    const saved = this.load();
-    return { choice: this.levelIn(saved), stop: this.setup?.stop ?? null, answered: saved.choice !== undefined };
+  state(): { choice: UsageChoice; stop: UsageStop | null } {
+    return { choice: this.levelIn(this.load()), stop: this.setup?.stop ?? null };
   }
 
-  /**
-   * Whether to put the question.
-   *
-   * The app asks from the first time it opens, because it sends nothing until
-   * there is an answer. The website asks somebody who came back another day.
-   */
-  shouldAsk(): boolean {
-    const saved = this.load();
-    return this.setup !== null && this.setup.stop === null && saved.choice === undefined
-      && (saved.asked ?? 0) < MOST_ASKS && (this.setup.route === 'app' || (saved.days ?? 0) >= 2);
-  }
-
-  asked(): void {
-    this.quietly(() => {
-      const saved = this.load();
-      this.save({ ...saved, asked: (saved.asked ?? 0) + 1 });
-    });
-  }
-
-  /** Take an answer, from the question, the settings or a link. */
+  /** Take a choice, from the settings or a link. */
   choose(choice: UsageChoice): void {
     this.quietly(() => {
       const saved = this.load();

@@ -5,7 +5,7 @@ The app is gobo in a window of its own. It sends Art-Net, sACN and OSC straight 
 [Download for Mac](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-mac.dmg)
 [Download for Windows](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-windows.exe)
 
-The Mac one runs on Apple Silicon and Intel. The Windows one is for a 64-bit PC with Windows 10 or later. Both are free. The app sends nothing about how you use it unless you say yes: see [privacy](privacy.md).
+The Mac one runs on Apple Silicon and Intel. The Windows one is for a 64-bit PC with Windows 10 or later. Both are free. The app sends nothing about how you use it unless you turn that on: see [privacy](privacy.md).
 
 ## Do I need it?
 
@@ -53,12 +53,6 @@ The connector is a small program with no window. It starts with your computer an
 - [Linux](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-linux)
 
 The [README](../README.md#website-and-connector) says how to install it with Homebrew or Node, and how to stop it. The app and the connector get along: with both on one computer, the app sends through the connector while it is running.
-
-## Taking it off again
-
-- Mac: drag gobo from Applications to the Bin.
-- Windows: uninstall gobo in Settings, Apps.
-- The connector starts with the computer until you run it once with `--uninstall`.
 
 ## Code signing policy
 

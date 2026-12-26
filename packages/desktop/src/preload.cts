@@ -1,7 +1,7 @@
 /**
  * The entire boundary between the desktop app and the page.
  *
- * One frozen object with three fields and nothing callable. The page runs with
+ * One frozen object with two fields and nothing callable. The page runs with
  * contextIsolation on and nodeIntegration off, and the UI already talks to the
  * bridge over its WebSocket, so there is nothing else it needs from here. The
  * flag lets the app say the connector download is unnecessary in this build:
@@ -18,8 +18,6 @@ export interface GoboDesktop {
   desktop: true;
   /** The app's version, from package.json by way of main.ts. */
   version: string;
-  /** Usage data was turned off in the installer. */
-  usageOff: boolean;
 }
 
 /**
@@ -44,7 +42,6 @@ const api: GoboDesktop = Object.freeze({
   // 'unknown' rather than a made-up number: a version string nothing set is
   // worse than an obviously absent one.
   version: argValue('--gobo-version=') ?? 'unknown',
-  usageOff: argValue('--gobo-usage=') === 'off',
 });
 
 contextBridge.exposeInMainWorld('gobo', api);

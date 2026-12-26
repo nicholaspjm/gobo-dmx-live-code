@@ -21,9 +21,10 @@ The Windows app and the connector have no certificate yet, so Windows says it ca
 
 The [privacy policy](privacy.md) lists everything gobo sends about how it is used, and how to turn it off. In short:
 
-- The app sends nothing until you say yes. The Windows installer shows this and can turn it off for good.
+- The app sends nothing unless you turn it on in the settings.
 - The connector never sends anything about how it is used.
-- The website sends anonymous counts, with no cookie and no ID. Details are sent only if you say yes.
+- The website sends anonymous counts, with no cookie and no ID. Details are sent only if you turn them on.
+- Nobody in the EU, the EEA or the UK is counted.
 - Your code, names you made up and network addresses are never sent.
 
 Light data goes to the addresses a scene names and nowhere else.

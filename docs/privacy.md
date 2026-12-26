@@ -4,20 +4,22 @@ gobo counts what gets used, so its author can see what works and what does not. 
 
 ## What is sent, and when
 
-| Where | Before you choose | If you say yes |
+| Where | By default | If you turn it on in the settings |
 |---|---|---|
 | The website, gobolive.cc | counts | counts and details |
-| The app for Mac and Windows | nothing | counts and details |
+| The app for Mac and Windows | nothing | counts, or counts and details |
 | The connector | nothing | nothing |
 | A copy you run yourself with `npm start` | nothing | nothing |
 
 Nothing is sent from a browser with Do Not Track or Global Privacy Control on.
 
+## Who is left out
+
+Nobody in the European Union, the rest of the European Economic Area or the United Kingdom is counted, on the website or in the app, whatever the settings say. gobo goes by the time zone of the computer, and then keeps no note and sends nothing. The server also checks the country a request comes from, and drops it unread if it is one of these or unknown. The country is not stored.
+
 ## Turn it off
 
-Open **settings** behind the ☰ button and set **usage data** to **off**. It takes effect at once. The link [gobolive.cc/#usage=off](https://gobolive.cc/#usage=off) does the same for the browser it is opened in.
-
-The Windows installer also has a box that turns it off before the app is first opened. The app then does not ask.
+Open **settings** behind the ☰ button and set **usage data** to **off**, or to **counts only** to leave out the details. It takes effect at once. The link [gobolive.cc/#usage=off](https://gobolive.cc/#usage=off) does the same for the browser it is opened in.
 
 ## Counts
 
@@ -41,14 +43,14 @@ When gobo itself breaks, the report also has the type of error and the line of g
 
 ## Details
 
-Details are the same things with the time each one happened, and also:
+Details are off until you choose **counts and details** in the settings. They are the same things with the time each one happened, and also:
 
 - which of gobo's own functions a scene uses, such as `fixture` or `.dim`
 - whether each run worked
 - changes to a few settings, such as the text size and the panel's side
 - how long gobo was open
 
-They carry a random ID made in your browser or app when you say yes, so that one person's steps can be read in order. The ID is not made from anything about you or your computer. Turning details off deletes the ID and asks the server to delete everything stored with it.
+They carry a random ID made in your browser or app when you turn them on, so that one person's steps can be read in order. The ID is not made from anything about you or your computer. Turning details off deletes the ID and asks the server to delete everything stored with it.
 
 ## What is never sent
 
@@ -63,7 +65,7 @@ Everything gobo can send is a word from [one list](../packages/ui/src/usage-cont
 
 ## Where it goes
 
-To `usage.gobolive.cc`, a small server run by gobo's author on Cloudflare, over HTTPS. Like any web server, Cloudflare sees the IP address a request comes from. gobo's server does not read or store it, and keeps no request logs. Nothing is sold, passed on or used for advertising.
+To `usage.gobolive.cc`, a small server run by gobo's author on Cloudflare, over HTTPS. Like any web server, Cloudflare sees the IP address a request comes from. gobo's server does not read or store it, and keeps no request logs. Cloudflare works out a country from it, which the server uses only as described above. Nothing is sold, passed on or used for advertising.
 
 Details are deleted after 13 months. Counts are daily totals and are kept.
 

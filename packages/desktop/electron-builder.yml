@@ -49,8 +49,6 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  # The page about usage data. See the file.
-  include: build/installer.nsh
 
 mac:
   category: public.app-category.entertainment

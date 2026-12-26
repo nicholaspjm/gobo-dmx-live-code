@@ -58,8 +58,8 @@ to escape. Reports demonstrating that user code can call `fetch` or reach `windo
 closed with a link to this section.
 
 The desktop app does not widen this. Its window runs with `contextIsolation`, `sandbox` and
-no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding two
-flags and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
+no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding a
+flag and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
 access as in a browser tab, and no access to Node.
 
 ## Share links carry someone else's code into your browser

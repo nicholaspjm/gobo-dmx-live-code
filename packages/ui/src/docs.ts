@@ -2296,7 +2296,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'privacy',
     blurb:
-      "gobo has no accounts and no cookies. The website sends anonymous counts of what gets used, with no ID. Details, and anything at all from the desktop app, are sent only if you say yes. Your code, names you made up and network addresses are never sent. The settings turn it off. Scenes, your rig, saved fixtures and settings are kept in this browser, and so is a copy of gobo itself, for opening it offline. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The desktop app and the connector ask GitHub whether there is a newer release.",
+      "gobo has no accounts and no cookies. The website sends anonymous counts of what gets used, with no ID. Details, and anything at all from the desktop app, are sent only if you turn them on in the settings. Nobody in the EU, the EEA or the UK is counted. Your code, names you made up and network addresses are never sent. The settings turn all of it off. Scenes, your rig, saved fixtures and settings are kept in this browser, and so is a copy of gobo itself, for opening it offline. The scene you last ran is also in the address bar, so it is in the browser's history. The website is hosted on GitHub Pages, which logs requests as any web host does. The desktop app and the connector ask GitHub whether there is a newer release.",
     entries: [
       { name: 'privacy policy', signature: 'everything that is sent, and how to turn it off', description: '',
         href: 'https://gobolive.cc/docs/privacy/' },

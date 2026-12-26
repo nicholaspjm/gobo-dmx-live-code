@@ -228,12 +228,6 @@ async function showFailure(heading: string, paragraphs: string[]): Promise<void>
 /** Set once the process has been told to end, when there is nobody to ask. */
 let stoppedFromOutside = false;
 
-/** Whether the box about usage data was ticked in the Windows installer, which
- *  leaves this file. See build/installer.nsh. */
-function usageOffAtInstall(): boolean {
-  return app.isPackaged && existsSync(join(process.resourcesPath, 'usage-off'));
-}
-
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
     // Room for the editor and the console beside a stage, and small enough for
@@ -257,7 +251,7 @@ function createWindow(): BrowserWindow {
       backgroundThrottling: false,
       spellcheck: false,
       // The only way to hand a sandboxed preload a value from here.
-      additionalArguments: [`--gobo-version=${app.getVersion()}`, ...(usageOffAtInstall() ? ['--gobo-usage=off'] : [])],
+      additionalArguments: [`--gobo-version=${app.getVersion()}`],
     },
   });
 

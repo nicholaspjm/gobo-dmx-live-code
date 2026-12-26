@@ -99,26 +99,36 @@ describe('where a visit came from', () => {
 });
 
 describe('who is left out', () => {
+  const HOME = 'Australia/Melbourne';
   const person = { userAgent: 'Mozilla/5.0 (Macintosh) Chrome/143.0 Safari/537.36' };
   it('nobody on the site or in the app', () => {
-    expect(mustStop(person, 'gobolive.cc', false)).toBeNull();
-    expect(mustStop(person, 'localhost', true)).toBeNull();
-    expect(mustStop({ ...person, doNotTrack: '0', globalPrivacyControl: false }, 'www.gobolive.cc', false)).toBeNull();
+    expect(mustStop(person, 'gobolive.cc', false, HOME)).toBeNull();
+    expect(mustStop(person, 'localhost', true, HOME)).toBeNull();
+    expect(mustStop({ ...person, doNotTrack: '0', globalPrivacyControl: false }, 'www.gobolive.cc', false, HOME)).toBeNull();
   });
   it('whoever asked not to be tracked, in the app too', () => {
-    expect(mustStop({ ...person, doNotTrack: '1' }, 'gobolive.cc', false)).toBe('asked-not-to');
-    expect(mustStop({ ...person, globalPrivacyControl: true }, 'localhost', true)).toBe('asked-not-to');
+    expect(mustStop({ ...person, doNotTrack: '1' }, 'gobolive.cc', false, HOME)).toBe('asked-not-to');
+    expect(mustStop({ ...person, globalPrivacyControl: true }, 'localhost', true, HOME)).toBe('asked-not-to');
   });
   it('programs', () => {
-    expect(mustStop({ ...person, webdriver: true }, 'gobolive.cc', false)).toBe('robot');
-    expect(mustStop({ userAgent: 'Mozilla/5.0 HeadlessChrome/143.0' }, 'gobolive.cc', false)).toBe('robot');
-    expect(mustStop({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'gobolive.cc', false)).toBe('robot');
-    expect(mustStop({ userAgent: 'facebookexternalhit/1.1' }, 'gobolive.cc', false)).toBe('robot');
-    expect(mustStop({ userAgent: '' }, 'gobolive.cc', false)).toBe('robot');
+    expect(mustStop({ ...person, webdriver: true }, 'gobolive.cc', false, HOME)).toBe('robot');
+    expect(mustStop({ userAgent: 'Mozilla/5.0 HeadlessChrome/143.0' }, 'gobolive.cc', false, HOME)).toBe('robot');
+    expect(mustStop({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'gobolive.cc', false, HOME)).toBe('robot');
+    expect(mustStop({ userAgent: 'facebookexternalhit/1.1' }, 'gobolive.cc', false, HOME)).toBe('robot');
+    expect(mustStop({ userAgent: '' }, 'gobolive.cc', false, HOME)).toBe('robot');
   });
   it('every other copy', () => {
     for (const host of ['localhost', '127.0.0.1', '192.168.1.4', 'gobolive.cc.example.com', 'notgobolive.cc', '']) {
-      expect(mustStop(person, host, false)).toBe('elsewhere');
+      expect(mustStop(person, host, false, HOME)).toBe('elsewhere');
+    }
+  });
+  it('the EU, the EEA and the UK, on the site and in the app, and a clock that names no place', () => {
+    for (const zone of ['Europe/London', 'Europe/Berlin', 'Europe/Oslo', 'Atlantic/Reykjavik', 'Atlantic/Canary', 'Asia/Nicosia', 'America/Martinique', 'UTC', 'Etc/UTC', 'CET', '', undefined]) {
+      expect(mustStop(person, 'gobolive.cc', false, zone), zone).toBe('region');
+      expect(mustStop(person, 'localhost', true, zone), zone).toBe('region');
+    }
+    for (const zone of ['America/New_York', 'Asia/Tokyo', 'Europe/Zurich', 'Europe/Kyiv', 'Europe/Istanbul', 'Atlantic/Bermuda', 'Pacific/Auckland']) {
+      expect(mustStop(person, 'gobolive.cc', false, zone), zone).toBeNull();
     }
   });
 });

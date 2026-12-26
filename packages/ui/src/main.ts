@@ -187,7 +187,6 @@ import { controlCall, fits, learnSpot } from './midi-learn.js';
 import { beforeLeaving, startUsage, usage } from './usage-live.js';
 import { noteFailedRun, noteRun, noteSettings, OutputWatch, searchNote, whenIdle, type RunKind } from './usage-scene.js';
 import { breakage } from './usage-words.js';
-import { mountUsageAsk } from './usage-ask.js';
 
 // First, so a failure during start-up is already in the log panel when
 // someone opens it.
@@ -3298,12 +3297,10 @@ void handleArrival(true);
 // After the hash, which may be the one that turns it off.
 startUsage('editor', APP_VERSION, _sharedVisit);
 const outputWatch = new OutputWatch(usage);
-const usageAsk = mountUsageAsk(usage, isDesktopBuild());
 beforeLeaving(() => outputWatch.leave(performance.now()));
 
 /** Off the clock that runs the lights, and seldom. */
 setInterval(() => whenIdle(() => {
-  usageAsk.look(isRunning());
   if (!usage.on) return;
   outputWatch.look({
     running: isRunning(),

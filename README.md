@@ -518,9 +518,9 @@ policy](docs/code-signing.md).
 ## Privacy
 
 The website sends anonymous counts of what gets used, with no cookie and no ID. The
-app sends nothing until you say yes, and the connector and a copy you run yourself
-never do. Your code is never sent. The [privacy policy](docs/privacy.md) lists every
-field and how to turn it off.
+app sends nothing unless you turn it on, and the connector and a copy you run yourself
+never do. Nobody in the EU, the EEA or the UK is counted. Your code is never sent. The
+[privacy policy](docs/privacy.md) lists every field and how to turn it off.
 
 ## Licence
 

@@ -123,6 +123,27 @@ const SITES: [RegExp, string][] = [
   [/(^|\.)patreon\.com$/, 'patreon'],
 ];
 
+/**
+ * Time zones of the EU, the rest of the EEA and the UK, with their islands.
+ *
+ * Counting there may need a yes first, and gobo does not ask, so it leaves
+ * them out. The clock is a guess made here, so that nothing is kept or sent.
+ * The server checks the country as well, for a clock set to somewhere else.
+ */
+const LEFT_OUT = new Set([
+  ...('Amsterdam Athens Belfast Berlin Bratislava Brussels Bucharest Budapest Busingen Copenhagen Dublin Gibraltar Guernsey '
+    + 'Helsinki Isle_of_Man Jersey Lisbon Ljubljana London Luxembourg Madrid Malta Mariehamn Nicosia Oslo Paris Prague Riga '
+    + 'Rome Sofia Stockholm Tallinn Vaduz Vienna Vilnius Warsaw Zagreb').split(' ').map((city) => `Europe/${city}`),
+  'Asia/Nicosia', 'Asia/Famagusta', 'Arctic/Longyearbyen', 'Atlantic/Jan_Mayen', 'Atlantic/Reykjavik', 'Atlantic/Azores',
+  'Atlantic/Canary', 'Atlantic/Madeira', 'Africa/Ceuta', 'America/Cayenne', 'America/Guadeloupe', 'America/Marigot',
+  'America/Martinique', 'Indian/Mayotte', 'Indian/Reunion',
+]);
+
+/** Whether somebody here would have to be asked first. A clock that names no place, such as UTC, counts as yes. */
+export function needsAYes(timeZone: string | undefined): boolean {
+  return !timeZone?.includes('/') || timeZone.startsWith('Etc/') || LEFT_OUT.has(timeZone);
+}
+
 /** Apps that open links in a browser of their own and often do not say so. */
 const APPS: [RegExp, string][] = [
   [/Instagram/, 'instagram'], [/FBAN|FBAV/, 'facebook'], [/LinkedInApp/, 'linkedin'],

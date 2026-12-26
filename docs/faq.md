@@ -80,7 +80,7 @@ A share link holds the whole scene in the address itself. Whoever has the link h
 
 ## Does gobo track me?
 
-It counts what gets used, with no cookie and no ID, and never sends your code or names you made up. The app sends nothing until you say yes. [Privacy](privacy.md) lists all of it, and **usage data** in the settings turns it off.
+The website counts what gets used, with no cookie and no ID, and never sends your code or names you made up. The app sends nothing unless you turn it on. Nobody in the EU, the EEA or the UK is counted. [Privacy](privacy.md) lists all of it, and **usage data** in the settings turns it off.
 
 ## Can I have two tabs open?
 

@@ -52,6 +52,7 @@
     "example": {
       "names": [
         "hello", "rhythm", "colours", "fades", "chase", "strip", "grid", "heads", "looks", "page",
+        "one-light", "pars", "two-heads", "blinders", "pixel-bars", "tape", "led-wall", "build-and-drop",
         "small-rig", "starter", "four-color-bar", "light-show", "showcase"
       ]
     },

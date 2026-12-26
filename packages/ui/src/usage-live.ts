@@ -9,7 +9,7 @@ import contract from './usage-contract.json';
 import { browserName, systemName } from './report.js';
 import { isHandheld } from './platform.js';
 import { Usage, type UsageHost, type UsageStop } from './usage.js';
-import { browserFamily, ownFault, sourceOf, stayFor, systemFamily } from './usage-words.js';
+import { browserFamily, needsAYes, ownFault, sourceOf, stayFor, systemFamily } from './usage-words.js';
 
 const KEY = 'gobo-usage-v1';
 /** Keys gobo wrote before it counted anything. */
@@ -17,7 +17,7 @@ const EARLIER_KEYS = ['gobo-buffer-v1', 'gobo-first-visit-v1', 'gobo-settings-v1
 
 /** What the desktop app says about itself. Not a global declaration, for the
  *  same reason as in outputs.ts. */
-const app = (globalThis as { gobo?: { desktop?: boolean; usageOff?: boolean } }).gobo;
+const app = (globalThis as { gobo?: { desktop?: boolean } }).gobo;
 
 const host: UsageHost = {
   read: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
@@ -55,11 +55,12 @@ interface Signals {
 const ROBOTS = /headless|bot\b|crawl|spider|slurp|facebookexternalhit|facebookcatalog|externalagent|embedly|preview|lighthouse|pagespeed|inspectiontool|phantom|puppeteer|playwright|selenium|validator|archive\.org/i;
 
 /** Why this copy says nothing whatever is chosen, or null when it may. */
-export function mustStop(nav: Signals, hostname: string, desktop: boolean): UsageStop | null {
+export function mustStop(nav: Signals, hostname: string, desktop: boolean, timeZone: string | undefined): UsageStop | null {
   if (nav.doNotTrack === '1' || nav.doNotTrack === 'yes' || nav.globalPrivacyControl === true) return 'asked-not-to';
   if (nav.webdriver === true || nav.userAgent === '' || ROBOTS.test(nav.userAgent)) return 'robot';
   // npm start, a checkout, somebody's own copy: all somebody else's business.
   if (!desktop && !/^(www\.)?gobolive\.cc$/.test(hostname)) return 'elsewhere';
+  if (needsAYes(timeZone)) return 'region';
   return null;
 }
 
@@ -81,10 +82,9 @@ export function startUsage(page: string, version: string, sharedScene = false): 
       browser: browserFamily(browserName(nav.userAgent, nav.userAgentData?.brands)),
       // An iPad says it is a Mac.
       system: isHandheld() && /Macintosh/.test(nav.userAgent) ? 'ios' : systemFamily(systemName(nav.userAgent, nav.userAgentData?.platform)),
-      stop: mustStop(nav, location.hostname, desktop),
+      stop: mustStop(nav, location.hostname, desktop, Intl.DateTimeFormat().resolvedOptions().timeZone),
       source: desktop ? 'direct' : sourceOf(document.referrer, location.search, sharedScene, nav.userAgent),
       usedBefore: before,
-      offAtInstall: app?.usageOff === true,
     });
     usage.count('page', page);
     usage.detail('session', 'open');
