@@ -158,7 +158,7 @@ export const DOCS: DocSection[] = [
     category: 'welcome',
     title: 'scenes and files',
     blurb:
-      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled scenes are on the scenes tab. Putting another scene in the editor leaves the lights as they are until you run it, and the one that was there goes to recent scenes on the same tab. With gobo open in two tabs, the one edited last is what a refresh brings back.",
+      "You edit one scene at a time. It autosaves to the browser as you type, so a refresh loses nothing. Ctrl+S saves it to a .js file, which any text editor opens, and Ctrl+O (Cmd+O on a Mac) opens one here. share copies a link carrying the whole scene. New, open, save and the bundled scenes are on the scenes tab. Putting another scene in the editor leaves the lights as they are until you run it, and the one that was there goes to recent scenes on the same tab. With gobo open in two tabs, the one edited last is what a refresh brings back, and the one run last has the lights. The other says so, and running it takes them back. Stopping either one darkens the rig. Closing a tab that is lighting a rig asks first.",
     entries: [],
   },
   {
@@ -189,7 +189,7 @@ export const DOCS: DocSection[] = [
         name: 'artnet',
         signature: "artnet(host='127.0.0.1', port=6454)",
         description:
-          'Needs the connector. Sends Art-Net DMX packets through it. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. Port defaults to 6454. One ArtDmx packet per universe per tick, so multi-universe works by putting fixtures on different universes.',
+          'Needs the connector. Sends Art-Net DMX packets through it. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. The outputs page has a button that finds the nodes on your network and writes the line for each. Port defaults to 6454. One ArtDmx packet per universe per tick, so multi-universe works by putting fixtures on different universes.',
         example: "artnet('2.0.0.100')",
       },
       {
@@ -292,7 +292,7 @@ export const DOCS: DocSection[] = [
     category: 'fixtures',
     title: 'fixture sources',
     blurb:
-      'A fixture definition is the map from a channel number to what that channel does, and there are four places one can come from: the generics that ship with gobo, the public library other people contributed, the fixtures you saved, and a defineFixture() written in the scene in front of you. They behave the same once patched; they differ in where they are stored and who wrote them. The library panel tags every fixture with which of the four it is.',
+      'A fixture definition is the map from a channel number to what that channel does, and there are four places one can come from: the generics that ship with gobo, the light library, the fixtures you saved or imported, and a defineFixture() written in the scene in front of you. They behave the same once patched; they differ in where they are stored and who wrote them. The library panel tags every fixture with which of the four it is.',
     entries: [
       {
         name: 'defineFixture',
@@ -307,7 +307,7 @@ export const DOCS: DocSection[] = [
         name: 'channel entries',
         signature: '{ offset, name, type }',
         description:
-          'offset is 0-based and counts from where the fixture was patched, so offset 0 of a fixture at channel 21 is channel 21. It is the only thing that sets the address: list the channels in any order, as long as each offset is right and no two share one. name is what a scene calls it, so name: \'red\' gives you .red(v), and the generic helpers read the names, which is how .color() knows what to paint and .off() knows what to darken. type is a hint, one of \'intensity\', \'color\', \'position\', \'strobe\', \'control\', \'generic\' or \'strip\'. It changes no address; it decides how the sim draws the fixture, and a channel typed \'intensity\' counts as light whatever it is called, which is how .off() reaches a blinder\'s warm1. Only \'strip\' takes more than one channel.',
+          'offset is 0-based and counts from where the fixture was patched, so offset 0 of a fixture at channel 21 is channel 21. It is the only thing that sets the address: list the channels in any order, as long as each offset is right and no two share one. name is what a scene calls it, so name: \'red\' gives you .red(v), and the generic helpers read the names, which is how .color() knows what to paint and .off() knows what to darken. A strobe or shutter channel that is shut at 0 takes open: the level that lets light through, which gobo sends when the light is up and the scene leaves the shutter alone. type is a hint, one of \'intensity\', \'color\', \'position\', \'strobe\', \'control\', \'generic\' or \'strip\'. It changes no address; it decides how the sim draws the fixture, and a channel typed \'intensity\' counts as light whatever it is called, which is how .off() reaches a blinder\'s warm1. Only \'strip\' takes more than one channel.',
         example:
           "// the same par, patched twice\nconst a = fixture(21, 'house-par')   // dim on 21, white on 25\nconst b = fixture(41, 'house-par')   // dim on 41, white on 45",
       },
@@ -337,13 +337,20 @@ export const DOCS: DocSection[] = [
           "const par  = fixture(1, 'dim-rgb')      // 4 channels: dim, r, g, b\nconst head = fixture(5, 'moving-head-basic')\nconsole.log(listFixtures())            // every id currently registered",
       },
       {
-        name: 'public library',
-        signature: 'fixtures/ at the repo root',
+        name: 'light library',
+        signature: "fixture(1, 'martin-mac-aura-14ch')",
         tiers: ['public'],
         description:
-          'Definitions other people wrote and contributed, bundled into the app so they need no import step: patch one by its id and it is there. Each is one JSON file in fixtures/ at the repo root, loaded by packages/ui/src/public-fixtures.ts at build time. Every file is schema-checked on the way in, so a broken one is dropped with a console warning rather than taking the app down with it, but that check is on shape and size only. It cannot know whether the channel order matches the light in front of you, and these were written by other people, from their manual and their firmware. Read the row\'s channel list against your own manual before a show. If it disagrees, copy the definition out of the panel, fix it, and save it as yours.',
+          'More than two thousand real lights by make and model, on the fixtures tab. Search for what is printed on yours, or choose its maker, then press the number of channels set on its own menu. In the editor, two letters inside fixture(1, \'\') list the ids. An id is the maker, the model and that number of channels. Most come from the Open Fixture Library and QLC+, and a few were contributed to gobo. They were written by the people who own the lights and are not checked against the hardware, so try yours before a show. If a channel is wrong, copy the definition out of the panel, fix it, and save it as yours.',
         example:
           "const atomic = fixture(1, 'atomic-strobe-154ch')\natomic.dim(1)\natomic.pixels.eachXY(sine.slow(4))\natomic.strip.fill(mini('1 - - -'))",
+      },
+      {
+        name: 'importing a fixture',
+        signature: 'import fixture files, on the fixtures tab',
+        tiers: ['saved'],
+        description:
+          'Reads GDTF (.gdtf, from gdtf-share.com or the maker), QLC+ (.qxf), Open Fixture Library .json and gobo\'s own files. Dropping one on the page does the same. Every mode in the file is kept as a fixture of its own, named by its number of channels, and saved in this browser.',
       },
       {
         name: 'saved and session fixtures',
@@ -359,7 +366,7 @@ export const DOCS: DocSection[] = [
         signature: 'the tag on the row',
         tiers: ['builtin', 'public', 'saved', 'session'],
         description:
-          'Open the fixtures tab and every fixture wears the tag for where it came from: built-in for one shipped with gobo, public for a contributed one, yours for one you saved, session for one the current scene declared and nothing has saved yet. It matters where two of them nearly agree: a public definition you edited and saved is yours, the public copy is still there and still says public, and the two can differ by the channel you fixed. Each row also opens up to show the code that makes it, generated from the definition itself, which is the quickest way to start your own: find the nearest fixture, copy its defineFixture call into the scene, and change what is wrong.',
+          'Open the fixtures tab and every fixture wears the tag for where it came from: built-in for one shipped with gobo, public for one from the light library, yours for one you saved or imported, session for one the current scene declared and nothing has saved yet. It matters where two of them nearly agree: a public definition you edited and saved is yours, the public copy is still there and still says public, and the two can differ by the channel you fixed. Each row also opens up to show the code that makes it, generated from the definition itself, which is the quickest way to start your own: find the nearest fixture, copy its defineFixture call into the scene, and change what is wrong.',
       },
     ],
   },
@@ -412,7 +419,7 @@ export const DOCS: DocSection[] = [
         name: 'fixture library',
         signature: "open the panel's fixtures tab",
         description:
-          'All four tiers in one list, and the place you act on them: save a session fixture to this browser, export one as a .gobo-fixture.json file, delete one of yours, or share it, which opens a pre-filled GitHub page proposing it to the public library. Every fixture arriving from outside is schema-validated against size and type limits, and rejected if its id collides with a built-in. The search runs across all four tiers at once and says which tier a result came from and which field the query matched.',
+          'All four sources in one list, and the place you act on them: add a light to the scene, import a file, save a session fixture to this browser, export one as a .gobo-fixture.json file, delete one of yours, or share it, which opens a pre-filled GitHub page proposing it to the public library. Every fixture arriving from outside is schema-validated against size and type limits, and rejected if its id collides with a built-in. The search covers all of them at once and says where a result came from.',
       },
     ],
   },

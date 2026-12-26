@@ -7,6 +7,8 @@ The app is gobo in a window of its own. It sends Art-Net, sACN and OSC straight 
 
 The Mac one runs on Apple Silicon and Intel. The Windows one is for a 64-bit PC with Windows 10 or later. Both are free.
 
+How they are built and signed is in the [code signing policy](code-signing.md).
+
 ## Do I need it?
 
 | You want to | Use |
@@ -33,7 +35,7 @@ A web page isn't allowed to send Art-Net, sACN or OSC, in any browser. That is t
 ## Plug in the lights
 
 1. Connect the Art-Net or sACN node to your computer with a network cable, or to the same network.
-2. Click the connection light at the top of gobo and pick **artnet** or **sacn**. It lists the networks you are on and writes the line that reaches each one.
+2. Click the connection light at the top of gobo and pick **artnet** or **sacn**. It lists the networks you are on and writes the line that reaches each one. **find art-net nodes** looks for the nodes themselves.
 3. Run the scene with `Ctrl+Enter`.
 
 An Art-Net node usually has an address starting with `2.` or `10.`, and your computer needs one on the same network. For a node at `2.0.0.50`, give your network port the address `2.0.0.10` with the mask `255.0.0.0`.

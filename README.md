@@ -40,12 +40,15 @@ New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one lig
 - One working scene, autosaved to the browser as you type, and a list of the last forty
 - "My rig": your lights patched once, on the fixtures tab, for every scene to use
 - Faders, knobs and pads on a MIDI controller: `midi(74)`, `pad(36)`, `pads(36, 37)`. Touch the control and its number fills itself in
+- Tap tempo with `Alt+T` and sync with `Alt+S`, from inside the code
+- Two tabs on one rig: the one run last has the lights, and the other says so
 - Follows a MIDI clock from a DJ mixer, Ableton, a drum machine or a Strudel tab
 - Opens with no internet in a browser that has opened it before
 - A share link that holds the whole scene, with no server involved
 - Fifteen bundled scenes, on the scenes tab, from two lines to a full set on a real rig
-- Built-in, bundled public, saved and session fixtures on one fixtures tab, with JSON import/export. The add to scene button on any of them writes the `fixture()` lines for as many as you own, at the next free address
-- The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, and says when a scene sends somewhere the rig cannot hear
+- 2,271 real lights by make and model, from the [Open Fixture Library](https://github.com/OpenLightingProject/open-fixture-library) and [QLC+](https://github.com/mcallegari/qlcplus), searchable on the fixtures tab and in autocomplete. Imports GDTF, QLC+, Open Fixture Library and gobo files.
+- Built-in, library, saved and session fixtures on one fixtures tab. The add to scene button on any of them writes the `fixture()` lines for as many as you own, at the next free address
+- The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, finds the Art-Net nodes on them, and says when a scene sends somewhere the rig cannot hear
 - Errors name their line and tint it, and a misspelt name gets a "did you mean"
 - One panel behind the ☰ button (docs, scenes, fixtures, outputs, settings, log) with one search over all of it, plus hover help and autocomplete in the editor
 - 39 themes in five groups: gobo's own thirteen, named after the lights they look like (`tungsten`, warm charcoal and terracotta, by default), plus basics, monochrome (including red night, which keeps a booth's night vision), accessibility (high contrast at 7:1, colour-blind safe, no blue light) and performance (a dim booth theme, projector, daylight). Every one holds text and syntax colours to at least 4.5:1, and a black background setting puts any dark theme on true black

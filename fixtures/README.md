@@ -1,7 +1,9 @@
-# Public fixture library
+# Contributed fixtures
 
-One JSON file per fixture, any of which can be pulled into the gobo app's
-library with one click. Contributions are welcome: open a PR adding your
+One JSON file per fixture, bundled into the app beside the
+[light library](library/README.md), which holds two thousand more from the Open
+Fixture Library and QLC+. Look there first: a light that is in it does not need
+a file here. Contributions are welcome: open a PR adding your
 file here, and it goes through the automated validator and a human review.
 
 ## File format
@@ -46,7 +48,9 @@ id.
 Name the master dimmer `dim`. A `uv`, `amber` or `white` channel is read as
 one more lamp whichever of `intensity` or `color` it is typed. A `position`
 channel with a partner named after it, `pan` and `panFine`, is driven as one
-16-bit value. A head with `cyan`, `magenta` and `yellow` and no red, green or
+16-bit value. A shutter or strobe channel that blocks the light at 0 takes
+`"open"`, the DMX value (1-255) that lets it through: gobo sends it when the
+light is up and the scene leaves the shutter alone. A head with `cyan`, `magenta` and `yellow` and no red, green or
 blue is read as colour flags, where 0 is out of the beam.
 
 Two channels cannot share an offset. A strip covers every channel of every
@@ -76,5 +80,6 @@ Enforced by the validator on every PR:
 | Strip `pixelCount` | 1-512 |
 | Total strip DMX channels | ≤ 512 |
 | Channel `slots` | ≤ 256 per channel |
+| Channel `open` | 1-255, not on a strip |
 
 Unknown fields are rejected at every level, and string fields must be strings.

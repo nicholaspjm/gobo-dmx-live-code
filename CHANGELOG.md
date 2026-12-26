@@ -6,10 +6,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+### Added
+
+- **2,271 real lights** by make and model, in 7,592 modes from 210 makers. Search
+  the fixtures tab for what is printed on yours and press the number of channels
+  set on its menu, or start typing inside `fixture(1, '')`. They come from the Open
+  Fixture Library and QLC+.
+- **Import a fixture file.** GDTF, QLC+ (.qxf) and Open Fixture Library files, as
+  well as gobo's own. Use the button on the fixtures tab, or drop one on the page.
+- **Find Art-Net nodes.** A button on the outputs page lists the nodes on your
+  network with their universes, and writes the `artnet()` line for each. It needs
+  this version of the app or connector.
+- **Tempo from the keyboard.** `Alt+T` taps and `Alt+S` syncs, both from inside the
+  code.
+- **Shutters open by themselves.** A light whose shutter is shut at 0 gives light
+  when it is dimmed up, unless the scene runs the shutter. A definition of your own
+  says where with `open`.
+
 ### Changed
+
+- **Two tabs on one rig no longer fight.** The one run last has the lights, and the
+  other says so. Stopping either one darkens the rig. Two computers on one
+  connector work the same way.
+- **Closing a tab that is lighting a rig asks first**, and so does the app.
+- **Every theme can be read on a dim screen.** Labels, panel text and code in the
+  docs were too faint in many of them.
 
 - **The Mac app is signed and checked by Apple.** It opens without a trip to
   System Settings. If you have 0.9.0, download it again.
+
+### Fixed
+
+- A light with several heads moves the right one: each `pan` is paired with the
+  fine channel of the same number.
 
 ## [0.9.0] - 2026-12-26
 

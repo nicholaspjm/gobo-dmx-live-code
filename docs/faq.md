@@ -22,14 +22,18 @@ Chrome or Edge for everything. Firefox runs the editor, the drawn lights and MID
 
 ## My light isn't in the list. What do I do?
 
-If you know what its channels are, from the manual or the sticker on the back, you can describe it in a few lines with `defineFixture()`. The fixtures page has one to copy for any light in the list. A light with a plain `dim`, `red`, `green`, `blue` layout already works as `'dim-rgb'`.
+The list has more than two thousand lights by make and model, so search the fixtures page for what is printed on yours first. If it isn't there:
+
+- The maker or [gdtf-share.com](https://gdtf-share.com) may have a GDTF file for it. Drop that on the page. QLC+ and Open Fixture Library files work too.
+- A light with a plain `dim`, `red`, `green`, `blue` layout already works as `'dim-rgb'`.
+- With the channel list from the manual, you can describe it in a few lines with `defineFixture()`. The fixtures page has one to copy for any light in the list.
 
 ## Nothing lights up. Where do I start?
 
 1. Is the light on in the page? If not, it is the scene. An error names its line at the bottom of the window.
 2. Does the connection light at the top say it is sending? If not, click it.
 3. Does the address in the scene match the one on the light, and is the light in the DMX mode with that many channels?
-4. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one.
+4. For Art-Net, is the light's node on the same network as this computer? The outputs page lists the networks you are on and writes the line that reaches each one. **find art-net nodes** there shows which nodes answer.
 
 ## Can I play it from a MIDI controller?
 
@@ -39,13 +43,19 @@ Yes, with faders, knobs and pads. Write `wash.dim(midi())`, leave the cursor bet
 
 It can follow a MIDI clock, which a DJ mixer, Ableton, most drum machines and Strudel can send. Click the connection light, go to **inputs**, turn on MIDI and choose **follow the clock**. If the bar starts in the wrong place, press `sync` at the top on the one.
 
-Without a clock, press `tap` in time. gobo does not listen to sound.
+Without a clock, press `tap` in time, or `Alt+T` without leaving the code. `Alt+S` puts the bar back to one. gobo does not listen to sound.
 
 ## Where do my scenes go?
 
 They stay in your browser. There are no accounts and nothing is uploaded. The one you are writing is saved as you type, and the last forty are on the scenes tab. Clearing the browser's data for this site clears them, so press `Ctrl+S` to save the ones you care about to a file.
 
 A share link holds the whole scene in the address itself. Whoever has the link has the scene.
+
+## Can I have two tabs open?
+
+Yes. The one you run last has the lights, and the other says so at the bottom of the window. Run it again to take them back. Stopping either one darkens the rig. It works the same for two computers that share a connector.
+
+Closing a tab that is lighting a rig asks first, because the lights go with it.
 
 ## Is it safe to open somebody's link?
 

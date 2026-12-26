@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { shippedPackages, thirdPartyNotices } from '../third-party.js';
+import { librarySources, shippedPackages, thirdPartyNotices } from '../third-party.js';
 
 describe('third-party notices', () => {
   const packages = shippedPackages();
@@ -16,6 +16,13 @@ describe('third-party notices', () => {
       expect(names).toContain(name);
     }
     expect(names.some((n) => n.startsWith('@gobo/'))).toBe(false);
+  });
+
+  it('credits the collections the light library comes from', () => {
+    const text = thirdPartyNotices(librarySources());
+    expect(text).toContain('Copyright (c) 2017 Florian & Felix Edelmann');
+    expect(text).toMatch(/Q Light Controller Plus .*Apache-2\.0/);
+    expect(text).toContain('Apache License');
   });
 
   it('has a licence text for every package', () => {

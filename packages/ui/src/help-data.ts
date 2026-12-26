@@ -483,7 +483,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'listFixtures',
     signature: 'listFixtures()',
-    description: 'List every registered fixture id (built-in + custom + library).',
+    description: 'List every fixture id in use: built-in, saved, defined here, and the ones from the light library this scene names.',
     example: 'console.log(listFixtures())',
     context: 'command',
     kind: 'function',

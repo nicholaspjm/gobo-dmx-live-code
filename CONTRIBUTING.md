@@ -64,8 +64,12 @@ as the only way to do something, and they should be labelled for what they are.
 
 ## Fixture contributions
 
-The public library is one JSON file per fixture in `fixtures/`, bundled into the app
-at build time. Once yours is merged, every gobo user can write `fixture(1, 'your-id')`
+Most lights are already in [the light library](fixtures/library/README.md), which is built
+from the Open Fixture Library and QLC+. A fix to one of those belongs in the collection it
+came from.
+
+A light that is in neither goes in `fixtures/`, one JSON file each, bundled into the app at
+build time. Once yours is merged, every gobo user can write `fixture(1, 'your-id')`
 without defining anything.
 
 Read [`fixtures/README.md`](fixtures/README.md) first. It is the format reference:

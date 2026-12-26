@@ -84,7 +84,7 @@ Change `cyan` to `red` while it is running. The chase carries on from where it w
 setcpm(30)
 ```
 
-That is 30 bars a minute, which is 120 BPM. You can also click the number at the top of the page and type one, or press `tap` in time with the music. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
+That is 30 bars a minute, which is 120 BPM. You can also click the number at the top of the page and type one, or press `tap` in time with the music. `Alt+T` taps from inside the code, and `Alt+S` puts the bar back to one. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
 
 ## 6. Put something under your hand
 
