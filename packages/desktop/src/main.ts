@@ -351,6 +351,7 @@ async function main(): Promise<void> {
   });
 
   await app.whenReady();
+  stopWhenTold();
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, app.isPackaged)));
   offerSerialPorts();
   servePage(payloadPaths().uiDir);
@@ -475,12 +476,19 @@ app.on('will-quit', (event) => {
   stopping ??= bridge.shutdown().finally(() => app.exit(0));
 });
 
-// Told to stop from outside: the same way out as Quit.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-  process.on(signal, () => {
-    stoppedFromOutside = true;
-    app.quit();
-  });
+/**
+ * Told to stop from outside: the same way out as Quit, with no question.
+ *
+ * Called once the app is ready. Electron puts its own handlers on these signals
+ * while it starts, over any that are there already.
+ */
+function stopWhenTold(): void {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      stoppedFromOutside = true;
+      app.quit();
+    });
+  }
 }
 
 void main();
