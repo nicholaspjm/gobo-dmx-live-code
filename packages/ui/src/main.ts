@@ -1725,6 +1725,8 @@ interface RenderedSimFixture {
   mainEl: HTMLElement;
   /** Per-pixel elements when render.kind is a strip. Populated at build time. */
   pixelEls?: HTMLElement[];
+  /** The colour each pixel was last drawn, as 0xrrggbb, so a still one is left alone. */
+  drawn?: Int32Array;
   /** XY indicator + dot when the fixture has movement channels. */
   xyEl?: HTMLElement;
   xyDotEl?: HTMLElement;
@@ -1796,6 +1798,9 @@ function rebuildSimPanel(): void {
       // strip and reads like one. Either way the element ends up the shape of
       // the light: a 12 x 4 wash is three times wider than it is tall.
       if (rows > 1) mainEl.classList.add('is-grid');
+      // A glow and a fade on every pixel is most of the work of drawing a wall,
+      // and on cells this close together neither shows.
+      if (fix.render.pixelCount > PLAIN_PIXELS) mainEl.classList.add('is-plain');
       // Sized to fit a budget rather than a fixed cell, so 48 pixels and 8 do
       // not come out the same width and neither runs off the panel.
       const cell = Math.max(3, Math.min(rows > 1 ? 11 : 9, Math.round(150 / cols)));
@@ -1854,7 +1859,7 @@ function rebuildSimPanel(): void {
     unit.appendChild(label);
 
     simContainerEl.appendChild(unit);
-    const rendered: RenderedSimFixture = { core: fix, unitEl: unit, mainEl, pixelEls, xyEl, xyDotEl };
+    const rendered: RenderedSimFixture = { core: fix, unitEl: unit, mainEl, pixelEls, drawn: pixelEls && new Int32Array(pixelEls.length).fill(-1), xyEl, xyDotEl };
     _renderedSim.push(rendered);
     bindTooltip(rendered);
   }
@@ -1892,8 +1897,16 @@ function updateGlobeRGB(el: HTMLElement, rr: number, gg: number, bb: number): vo
   el.style.boxShadow = `0 0 ${Math.round(brightness * 24)}px ${Math.round(brightness * 12)}px rgba(${glowR},${glowG},${glowB},${(brightness * 0.7).toFixed(2)})`;
 }
 
-/** One pixel in a strip. Plain RGB render; the caller pre-mixes W if needed. */
-function updateStripPixel(el: HTMLElement, r: number, g: number, b: number): void {
+/** Above this many pixels a light is drawn without the glow round each one. */
+const PLAIN_PIXELS = 64;
+
+/** Pixel `i` of a strip. Plain RGB render; the caller pre-mixes W if needed. */
+function updateStripPixel(sim: RenderedSimFixture, i: number, r: number, g: number, b: number): void {
+  const el = sim.pixelEls?.[i];
+  if (el === undefined || sim.drawn === undefined) return;
+  const colour = (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
+  if (sim.drawn[i] === colour) return;
+  sim.drawn[i] = colour;
   const brightness = Math.max(r, g, b) / 255;
   if (brightness < 0.02) {
     el.style.background = '';
@@ -1901,6 +1914,7 @@ function updateStripPixel(el: HTMLElement, r: number, g: number, b: number): voi
     return;
   }
   el.style.background = `rgb(${r},${g},${b})`;
+  if (sim.drawn.length > PLAIN_PIXELS) return;
   el.style.boxShadow = `0 0 ${Math.round(brightness * 6)}px rgba(${r},${g},${b},${(brightness * 0.7).toFixed(2)})`;
 }
 
@@ -2034,11 +2048,10 @@ setInterval(() => {
       // to dim them here. Otherwise a wash whose master is at zero, emitting
       // nothing, would be drawn on screen at full.
       const m = shut ? 0 : r.core.master !== undefined ? (buf[r.core.master - 1] ?? 0) / 255 : 1;
-      const pixels = r.pixelEls ?? [];
       if (render.kind === 'strip-rgb') {
         for (let i = 0; i < render.pixelCount; i++) {
           const pb = base + i * 3;
-          updateStripPixel(pixels[i], (buf[pb] ?? 0) * m, (buf[pb + 1] ?? 0) * m, (buf[pb + 2] ?? 0) * m);
+          updateStripPixel(r, i, (buf[pb] ?? 0) * m, (buf[pb + 1] ?? 0) * m, (buf[pb + 2] ?? 0) * m);
         }
       } else if (render.kind === 'strip-rgbw') {
         for (let i = 0; i < render.pixelCount; i++) {
@@ -2046,7 +2059,7 @@ setInterval(() => {
           const wv = buf[pb + 3] ?? 0;
           // Mix W additively into RGB for the on-screen pixel.
           updateStripPixel(
-            pixels[i],
+            r, i,
             Math.min(255, (buf[pb] ?? 0) + wv) * m,
             Math.min(255, (buf[pb + 1] ?? 0) + wv) * m,
             Math.min(255, (buf[pb + 2] ?? 0) + wv) * m,
@@ -2057,7 +2070,7 @@ setInterval(() => {
         // because that is what a segmented strobe strip emits.
         for (let i = 0; i < render.pixelCount; i++) {
           const v = (buf[base + i] ?? 0) * m;
-          updateStripPixel(pixels[i], v, v, v);
+          updateStripPixel(r, i, v, v, v);
         }
       }
     }

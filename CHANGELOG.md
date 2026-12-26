@@ -8,11 +8,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Added
 
-- **Eight starter scenes** for common rigs: one light, a row of pars, two moving
-  heads, a strobe and blinders, pixel bars, LED tape, a band on a small stage and a
-  slow room. Each has a few looks ready to pick. Open the closest one, put in your
-  own lights and addresses, and play.
-- The scenes tab has three lists: starter scenes, one idea each and longer scenes.
+- **Six starter scenes** for common rigs: one light, a row of pars, two moving heads,
+  a strobe and blinders, pixel bars and LED tape. Each has a few looks ready to pick.
+  Open the closest one, put in your own lights and addresses, and play.
+- **Two advanced scenes.** LED wall patches 432 pixels over three universes with one
+  loop, and its waves cross every panel. Build and drop is a sixteen-bar sequence
+  that runs itself on 22 lights.
+- The scenes tab has four lists: starter scenes, advanced, one idea each and longer
+  scenes.
+- `group()` takes a list, so lights collected in a loop go in as they are:
+  `group(pars)`.
 - **Help for people new to lights**: what DMX, address, mode, universe and node mean,
   what a first real light needs, what to ask a venue, and what the lights do if
   something crashes. In the docs and in the questions page.
@@ -32,6 +37,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   number in the code changes. The next run used to put the old one back.
 - The strobe channels of 27 library lights are opened when the light is dimmed up.
   Their files call the closed position "off", so they stayed dark.
+- `.eachXY()` on a big grid takes a half to a fifth of the time per frame, and big
+  pixel grids are drawn with less work.
+- Lights made in a loop are labelled as the code names them, such as `pars[3]`.
 - An error takes two lines in the status bar, so what to change is not cut off.
 - The app's outputs page is written for the app. It no longer talks about a connector
   or what a web page may do.

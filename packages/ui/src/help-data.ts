@@ -957,7 +957,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     label: 'group',
     signature: 'group(a, b, c, …)',
     description:
-      'Treat several fixtures, strips and pixels as one. Same setters as a fixture, plus .each() to spread a pattern across the whole group in order.',
+      'Treat several fixtures, strips and pixels as one. Same setters as a fixture, plus .each() to spread a pattern across the whole group in order. Takes a list too, group(pars), such as one filled by a loop.',
     example: `const rig = group(washA, washB, bar.pixels)
 rig.each(sine.slow(4), 4)`,
     context: 'command',

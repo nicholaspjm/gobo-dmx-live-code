@@ -136,6 +136,6 @@ Once the addresses are right, copy them into **my rig** on that same page. Every
 
 ## Where to go next
 
-- The **scenes** tab behind the ☰ button has starter scenes for common rigs, short scenes with one idea each, and a full set.
+- The **scenes** tab behind the ☰ button has starter scenes for common rigs, two advanced ones, short scenes with one idea each, and a full set.
 - [Every word gobo knows](https://gobolive.cc/docs/reference/)
 - [Questions](faq.md), including what to ask a venue about its lights

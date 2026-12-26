@@ -484,8 +484,9 @@ export function describeLight(decl: LightDecl, lights: readonly LightDecl[] = []
  * The sim is handed addresses, not names. Without this, a rig of four pars
  * reads "dim-rgbw" four times over while the code says wash, key and back.
  * The address has to be a plain number, or a name given one by a const at the
- * top of the scene, `const U1 = 1`; a light made in a loop keeps its kind as
- * its label. When two declarations share an address, neither name is used.
+ * top of the scene, `const U1 = 1`. A light a counting loop pushes onto a list
+ * is named as the code names it, `pars[3]`. When two declarations share an
+ * address, neither name is used.
  */
 export function lightNamesByAddress(doc: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -504,6 +505,50 @@ export function lightNamesByAddress(doc: string): Map<string, string> {
     if (out.has(key)) clashed.add(key);
     out.set(key, d.name);
   }
+  for (const [key, name] of loopLights(doc, numbers)) {
+    if (out.has(key)) clashed.add(key);
+    out.set(key, name);
+  }
   for (const key of clashed) out.delete(key);
   return out;
+}
+
+/**
+ * The lights of `for (let i = 0; i < 16; i++) pars.push(fixture(1 + i * 7, …))`,
+ * as [address key, name]. The count, the address and the universe can be numbers,
+ * names in `numbers`, and sums and products of them; anything else is left out.
+ */
+function loopLights(doc: string, numbers: Map<string, number>): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const loop = /^[ \t]*for[ \t]*\([ \t]*let[ \t]+([\w$]+)[ \t]*=[ \t]*0[ \t]*;[ \t]*\1[ \t]*<[ \t]*([\w$]+)[ \t]*;[ \t]*\1\+\+[ \t]*\)\s*\{?\s*([\w$]+)\.push\(\s*(?:fixture|rgbStrip|rgbwStrip|monoStrip)\(/gm;
+  for (const m of doc.matchAll(loop)) {
+    const [, counter, count, list] = m;
+    const args = readArgs(doc, m.index + m[0].length);
+    const lights = total(count, numbers);
+    if (args === null || lights === null) continue;
+    // A universe holds 512 one-channel lights at most, so nothing real is cut.
+    for (let i = 0; i < Math.min(lights, 512); i++) {
+      const values = new Map([...numbers, [counter, i]]);
+      const start = total(args[0] ?? '', values);
+      const universe = args[2] === undefined ? 0 : total(args[2], values);
+      if (start !== null && universe !== null) out.push([`${universe}:${start}`, `${list}[${i}]`]);
+    }
+  }
+  return out;
+}
+
+/** `1 + i * 7` worked out, or null when it is more than sums and products. */
+function total(expr: string, values: Map<string, number>): number | null {
+  let sum = 0;
+  for (const term of expr.split('+')) {
+    let product = 1;
+    for (const factor of term.split('*')) {
+      const f = factor.trim();
+      const v = /^\d+$/.test(f) ? Number(f) : values.get(f);
+      if (v === undefined) return null;
+      product *= v;
+    }
+    sum += product;
+  }
+  return sum;
 }

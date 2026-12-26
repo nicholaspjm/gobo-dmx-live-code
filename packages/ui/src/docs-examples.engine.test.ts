@@ -107,9 +107,9 @@ function units(): Unit[] {
     const lines = code.split('\n');
     // A call or a block that spans lines is one piece of code.
     if (lines.length === 1 || /[{`[(,]\s*(\/\/.*)?$/m.test(code)) { out.push({ from, code }); continue; }
-    const shared = lines.filter((l) => /^\s*(const|let|register|setBPM|defineFixture)\b/.test(l));
+    const shared = lines.filter((l) => /^\s*(const|let|for|register|setBPM|defineFixture)\b/.test(l));
     for (const l of lines) {
-      if (l.trim() === '' || /^\s*(\/\/|const|let)/.test(l)) continue;
+      if (l.trim() === '' || /^\s*(\/\/|(const|let|for)\b)/.test(l)) continue;
       out.push({ from, code: [...shared.filter((s) => s !== l), l].join('\n') });
     }
   }

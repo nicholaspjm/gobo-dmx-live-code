@@ -153,7 +153,7 @@ describe('the starter scenes', () => {
   }
 
   const LOOKS: Record<string, number> = {
-    'one-light': 4, pars: 4, 'two-heads': 4, blinders: 4, 'pixel-bars': 4, tape: 4, band: 5, 'slow-room': 0,
+    'one-light': 4, pars: 4, 'two-heads': 4, blinders: 4, 'pixel-bars': 4, tape: 4,
   };
 
   it('are the ones listed as starters', async () => {
@@ -193,6 +193,61 @@ describe('the starter scenes', () => {
     }
     expect(seen.size).toBe(Math.max(1, looks.length));
     expect(lit.size).toBe(core.getSimFixtures().length);
+  });
+});
+
+describe('the advanced scenes', () => {
+  it('LED wall: one number adds a panel, and no two looks are the same', async () => {
+    const { getExample } = await import('./examples.js');
+    const code = getExample('led-wall')!.code;
+    core.resetCues();
+    expect(core.evalCode(code).warning ?? null).toBeNull();
+    expect(core.getSimFixtures()).toHaveLength(3);
+    const seen = new Set<string>();
+    for (const look of core.getCues()) {
+      core.selectCue(look);
+      run(code);
+      const frames: string[] = [];
+      for (const t of [0.1, 0.4, 1.6]) {
+        core.tick(t);
+        frames.push([0, 1, 2].map((u) => core.getUniverseBuffer(u).slice(0, 432).join()).join('|'));
+      }
+      expect(core.getQueryFailures(), look).toEqual([]);
+      seen.add(frames.join('/'));
+    }
+    expect(seen.size).toBe(5);
+    core.selectCue('wave');
+    run(code.replace('PANELS = 3', 'PANELS = 5'));
+    expect(core.getSimFixtures()).toHaveLength(5);
+    core.tick(0.5);
+    expect(core.getUniverseBuffer(4).some((v) => v > 0)).toBe(true);
+  });
+
+  it('build and drop: seven bars, one dark, eight of drop, and round again', async () => {
+    const { getExample } = await import('./examples.js');
+    const { readFileSync } = await import('node:fs');
+    for (const id of ['par-rgbw-7ch', 'moving-head-wash-14ch', 'strobe-4ch']) {
+      const file = JSON.parse(readFileSync(new URL(`../../../fixtures/${id}.json`, import.meta.url), 'utf8')) as { def: Parameters<typeof core.defineFixture>[1] };
+      core.defineFixture(id, file.def);
+    }
+    const r = core.evalCode(getExample('build-and-drop')!.code);
+    expect([r.error ?? null, r.warning ?? null]).toEqual([null, null]);
+    expect(core.getSimFixtures()).toHaveLength(22);
+    const looks = Array.from({ length: 17 }, (_, bar) => core.getPlayingLook(bar + 0.1));
+    expect(looks).toEqual([...Array(7).fill('build'), 'gap', ...Array(8).fill('drop'), 'build']);
+    /** How many times the first par comes on in one bar. */
+    const flashes = (bar: number): number => {
+      let count = 0;
+      let was = 0;
+      for (let k = 0; k < 64; k++) {
+        const now = at(bar + (k + 0.5) / 64);
+        if (now > 0 && was === 0) count++;
+        was = now;
+      }
+      return count;
+    };
+    expect([flashes(1), flashes(4), flashes(6), flashes(7)]).toEqual([4, 8, 16, 0]);
+    expect(core.getQueryFailures()).toEqual([]);
   });
 });
 

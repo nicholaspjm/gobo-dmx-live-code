@@ -321,6 +321,21 @@ describe('lightNamesByAddress', () => {
     expect([...names]).toEqual([['0:17', 'bar1'], ['1:295', 'par1']]);
   });
 
+  it('names the lights a loop makes by their place in the list', () => {
+    const names = lightNamesByAddress([
+      'const PANELS = 2',
+      'const pars = [], panels = []',
+      "for (let i = 0; i < 3; i++) pars.push(fixture(1 + i * 7, 'par-rgbw-7ch'))",
+      'for (let n = 0; n < PANELS; n++) {',
+      '  panels.push(rgbStrip(1, 12 * 12, n + 1, { columns: 12 }))',
+      '}',
+      "for (let i = 0; i < 4; i++) lost.push(fixture(where(i), 'rgb'))",
+    ].join('\n'));
+    expect([...names]).toEqual([
+      ['0:1', 'pars[0]'], ['0:8', 'pars[1]'], ['0:15', 'pars[2]'], ['1:1', 'panels[0]'], ['2:1', 'panels[1]'],
+    ]);
+  });
+
   it('leaves out an address it cannot read, and one claimed twice', () => {
     const names = lightNamesByAddress([
       "const a = fixture(start, 'rgb')",

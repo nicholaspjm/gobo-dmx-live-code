@@ -770,6 +770,10 @@ body.screen-backdrop-on .editor-wrap .cm-content {
   flex-shrink: 0;
 }
 
+.fixture-strip.is-plain .fixture-strip-pixel {
+  transition: none;
+}
+
 /* XY indicator: a small companion grid that tracks a fixture's
    pan / tilt / direction channels. Sits between the main viz and the
    label. Dot positioned via JS as percentages; the crosshair rules are

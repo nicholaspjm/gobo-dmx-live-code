@@ -4229,7 +4229,15 @@ function eachXYFunction<R>(
   }
   checkColours(arg, '.eachXY()');
   // Negative for the same reason as .each().
-  return (x, y, w, h) => shiftEarly<R>(pattern, -((x / w) * sx + (y / h) * sy));
+  // Cells the same number of steps along share one pattern, so a frame works it
+  // out once: a sweep over 144 pixels in 12 columns is 12 patterns.
+  const made = new Map<number, R>();
+  return (x, y, w, h) => {
+    const at = Math.round(((x / w) * sx + (y / h) * sy) * 65536);
+    let cell = made.get(at);
+    if (cell === undefined) made.set(at, cell = shiftEarly<R>(pattern, -at / 65536));
+    return cell;
+  };
 }
 
 /**
@@ -4339,7 +4347,9 @@ function dimStrip(
  *   rig.red(sine.slow(4))                    // same verb as a single fixture
  *   rig.each(sine.slow(4), 4)                // one ramp across the whole rig
  */
-export function group(...members: GroupMember[]): GroupInstance {
+export function group(...given: Array<GroupMember | readonly GroupMember[]>): GroupInstance {
+  // A list is its members, so what a loop collected goes in as it is.
+  const members = given.flat() as GroupMember[];
   if (members.length === 0) {
     throw new Error('group: needs at least one fixture, strip or group');
   }

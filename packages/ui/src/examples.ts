@@ -34,11 +34,11 @@ import twoHeadsCode from '../../../demos/setup-two-heads.js?raw';
 import blindersCode from '../../../demos/setup-blinders.js?raw';
 import pixelBarsCode from '../../../demos/setup-pixel-bars.js?raw';
 import tapeCode from '../../../demos/setup-tape.js?raw';
-import bandCode from '../../../demos/setup-band.js?raw';
-import slowRoomCode from '../../../demos/setup-slow-room.js?raw';
+import ledWallCode from '../../../demos/led-wall.js?raw';
+import buildAndDropCode from '../../../demos/build-and-drop.js?raw';
 
 /** Which list on the scenes tab an example is in. */
-export type ExampleKind = 'lesson' | 'starter' | 'longer';
+export type ExampleKind = 'lesson' | 'starter' | 'advanced' | 'longer';
 
 export interface Example {
   /** Stable id, safe to persist in a menu or a URL. Never reuse an id for
@@ -181,18 +181,18 @@ wash.color(sine.slow(2), 0, cosine.slow(2))
     code: tapeCode,
   },
   {
-    id: 'band',
-    label: 'a band on a small stage',
-    blurb: 'Steady light on faces, and a look for each part of a song.',
-    kind: 'starter',
-    code: bandCode,
+    id: 'led-wall',
+    label: 'LED wall',
+    blurb: '432 pixels over three universes, patched by one loop. Waves, rain and scans that cross every panel.',
+    kind: 'advanced',
+    code: ledWallCode,
   },
   {
-    id: 'slow-room',
-    label: 'a slow room',
-    blurb: 'No beat. For a gallery, a shop window or a dinner.',
-    kind: 'starter',
-    code: slowRoomCode,
+    id: 'build-and-drop',
+    label: 'build and drop',
+    blurb: 'Sixteen bars that run themselves on 22 lights: a build that doubles, one dark bar, then the drop. Strobes.',
+    kind: 'advanced',
+    code: buildAndDropCode,
   },
   {
     id: 'small-rig',

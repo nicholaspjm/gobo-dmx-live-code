@@ -37,6 +37,16 @@ function mixedRig() {
   return { a, b, s, rig: group(a, b, s) };
 }
 
+it('takes a list of lights, and a list among other members', () => {
+  const pars = [fixture(1, 'rgb'), fixture(4, 'rgb')];
+  expect(group(pars).size).toBe(2);
+  const rig = group(pars, rgbStrip(7, 4));
+  expect(rig.size).toBe(6);
+  rig.red(1);
+  expect(read(1, 18).filter((v) => v === 255)).toHaveLength(6);
+  expect(() => group([])).toThrow(/at least one/);
+});
+
 // ─── counting ─────────────────────────────────────────────────────────────────
 
 describe('what counts as one element', () => {

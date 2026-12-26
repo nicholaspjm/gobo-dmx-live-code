@@ -150,6 +150,13 @@ export const DOCS: DocSection[] = [
   },
   {
     category: 'examples',
+    title: 'advanced',
+    blurb:
+      'Bigger rigs and longer sequences. Loops patch the lights, so the size of the rig is one number at the top. Build and drop strobes, so warn an audience.',
+    entries: bundled('advanced'),
+  },
+  {
+    category: 'examples',
     title: 'one idea each',
     blurb: 'Short scenes to learn from. The commented lines swap in for the live one above them.',
     entries: bundled('lesson'),
@@ -1215,9 +1222,17 @@ export const DOCS: DocSection[] = [
         name: 'group',
         signature: 'group(member, member, …)',
         description:
-          "Takes fixtures, strips, a fixture's .pixels, and other groups. Members keep the order you write them in, which is the order .each() walks. Every channel a member has is a setter on the group too, so rig.strobe('1 0') and rig.zoom(0.5) work. A role a member does not have is skipped, so one line covers a mixed rig; a role no member has is an error.",
+          "Takes fixtures, strips, a fixture's .pixels, other groups, and a list of any of them. Members keep the order you write them in, which is the order .each() walks. Every channel a member has is a setter on the group too, so rig.strobe('1 0') and rig.zoom(0.5) work. A role a member does not have is skipped, so one line covers a mixed rig; a role no member has is an error.",
         example:
           "const rig = group(washA, washB, bar.pixels)\nrig.red(sine.slow(4))\nrig.color(1, 0, 0)\nrig.off()",
+      },
+      {
+        name: 'many lights with a loop',
+        signature: 'for (let i = 0; i < 16; i++) pars.push(fixture(…))',
+        description:
+          'A loop writes the patch lines for a big rig. i counts from 0, so 1 + i * 7 is the address of each light in a row of 7-channel ones. A light has to fit inside its universe: 73 of these fill one, and the third number in fixture() is the universe. Put the list in a group and it is one instrument. The advanced scenes do it with 22 lights and with 432 pixels.',
+        example:
+          "const pars = []\nfor (let i = 0; i < 16; i++) pars.push(fixture(1 + i * 7, 'par-rgbw-7ch'))\nconst row = group(pars)\nrow.color(blue)\nrow.each('1 - - -'.fadeOut(2))",
       },
       {
         name: 'member count',

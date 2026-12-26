@@ -248,10 +248,11 @@ in two tabs, the one edited last is what a refresh brings back.
 (details below). The same dialog can give you the code as plain text instead, for a scene too long
 to paste as a link.
 
-The bundled scenes are on the panel's **scenes** tab, in three lists. **Starter scenes** are common
+The bundled scenes are on the panel's **scenes** tab, in four lists. **Starter scenes** are common
 rigs with a few looks ready to pick: one light, a row of pars, two moving heads, a strobe and
-blinders, pixel bars, LED tape, a band on a small stage, a slow room, and four pars with a strobe.
-Open the closest one and put in your own lights and addresses. **One idea each** has ten short ones:
+blinders, pixel bars, LED tape, and four pars with a strobe. Open the closest one and put in your
+own lights and addresses. **Advanced** has two bigger ones, patched by loops: an LED wall of 432
+pixels, and a build and drop that runs itself on 22 lights. **One idea each** has ten short ones:
 a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a pixel grid, moving heads, looks
 and cues, a scene that needs no lights at all, and the two lines gobo opens with. **Longer scenes** has
 *language tour* (most of the language in one file), *one custom fixture*, *a set that plays itself*
