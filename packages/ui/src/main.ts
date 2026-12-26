@@ -147,6 +147,8 @@ import { applyFont } from './fonts.js';
 import { drawDark, onSliderLetGo, refreshViz } from './inline-viz.js';
 import { sliderNumberAt, sliderText } from './slider-write.js';
 import { mountLibraryPanel } from './library.js';
+import { lightsFor } from './light-library.js';
+import { isFixtureFileName } from './fixture-files.js';
 import { registerPublicFixtures } from './public-fixtures.js';
 import { formatEditor } from './formatter.js';
 import { getSettings, mountSettingsPanel, onSettingsChange, type PanelSide } from './settings.js';
@@ -313,6 +315,18 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   const tagged = tagLocations(toRun);
 
   const rig = opts.rig ?? getRig();
+  // A light named by make and model comes out of the library first. Only the
+  // first run that names one waits; after that they are all here.
+  const lights = lightsFor(`${rig}\n${toRun}`);
+  if (lights !== null) {
+    setStatus('', 'loading the light library');
+    try {
+      await lights;
+    } catch (err) {
+      console.warn(`[gobo] ${(err as Error).message}`);
+    }
+    if (turn !== _runTurn) return false;
+  }
   let result = evalCode(tagged.code, { rig });
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the
@@ -2451,6 +2465,12 @@ window.addEventListener('drop', (e) => {
   e.stopPropagation();
   // Taken now: the browser empties the list once this handler returns.
   const files = [...(e.dataTransfer?.files ?? [])];
+  if (files.length > 0 && files.every((f) => isFixtureFileName(f.name))) {
+    // Opened first, so what became of them is on screen.
+    _panel?.open('fixtures');
+    void (async () => { for (const f of files) await libraryPanel.importFile(f); })();
+    return;
+  }
   void openWith(() => readDroppedScene(files));
 }, true);
 
@@ -2854,6 +2874,10 @@ const libraryPanel = mountLibraryPanel({
   resultsEl: searchBodyEl,
   getDoc: () => `${getRig()}\n${editorView.state.doc.toString()}`,
   onPatch: insertPatch,
+  onLibrary: () => {
+    const input = document.getElementById('panel-search') as HTMLInputElement;
+    if (input.value.trim() !== '') input.dispatchEvent(new Event('input'));
+  },
 });
 const rigBox = mountRigBox({ bodyEl: libraryBodyEl, getScene: () => editorView.state.doc.toString() });
 
@@ -3080,6 +3104,10 @@ refreshSimEmpty();
 // One-time offer to export the pre-0.3 multi-scene saves as files. Reads the
 // legacy keys; never writes or clears them.
 mountLegacyNotice();
+
+// Lights the scene names out of the library, so hovering one says what it is
+// before the first run. Nothing is fetched for a scene that names none.
+void lightsFor(`${getRig()}\n${editorView.state.doc.toString()}`)?.catch(() => { /* the run says so */ });
 
 // A scene may have arrived in the URL hash. Handled after the editor and the
 // stop above exist, so the incoming code lands in a halted app. It is loaded

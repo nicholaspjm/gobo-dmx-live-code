@@ -78,6 +78,7 @@ import {
   raiseDimmedPixels,
   raiseImpliedDimmers,
   raiseImpliedEmitters,
+  openImpliedShutters,
   spreadFinePositions,
   setStripEffectWaveforms,
   findFixtureDef,
@@ -1283,6 +1284,8 @@ function sceneLine(err: unknown, code: string, below = 0): number | null {
 let _implied: string[] = [];
 /** Emitters raised because a master was driven and nothing under it was. */
 let _impliedColour: string[] = [];
+/** Shutters this run opened because the light behind them was lit. */
+let _opened: string[] = [];
 
 /** Things cue() noticed during this run, to report as warnings rather than errors. */
 let _cueNotes: string[] = [];
@@ -1536,6 +1539,7 @@ function cueBySelector(
       _impliedColour.push(...raiseDimmedPixels());
       _implied.push(...raiseImpliedDimmers());
       _impliedColour.push(...raiseImpliedEmitters());
+      _opened.push(...openImpliedShutters());
     } catch (err) {
       // The redirect must not outlive the look that threw, or every later
       // write in the run lands in a map nobody reads and the scene commits
@@ -2386,6 +2390,7 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
   _cueNotes = [];
   _implied = [];
   _impliedColour = [];
+  _opened = [];
   _soundNotes = new Set();
 
   const sideEffects: SideEffectBuffer = { config: null, bpm: null, direct: null, usb: null };
@@ -2480,6 +2485,7 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
     _impliedColour.push(...raiseDimmedPixels());
     _implied.push(...raiseImpliedDimmers());
     _impliedColour.push(...raiseImpliedEmitters());
+    _opened.push(...openImpliedShutters());
     applyMissingDimmers();
     spreadFinePositions();
     // Last, so the grand master also scales a dimmer gobo raised for the
@@ -2551,6 +2557,11 @@ export function evalCode(code: string, opts: EvalOptions = {}): EvalResult {
           + ([..._soundNotes].some((n) => /^fade/.test(n)) ? ' A light fades with .fadeIn(beats) and .fadeOut(beats).' : '');
       const warning = [outputWarning, sacnCollisionNote(), impliedNote, impliedColourNote, overwriteNote, soloNote, unrunNote, danglingNote, soundNote, ..._cueNotes]
         .filter((w) => w !== null).join(' ') || null;
+      // In the log rather than the warning. The fixture itself says where its
+      // shutter is open, so there is no guess to be wrong about.
+      if (_opened.length > 0) {
+        console.log(`[gobo] shutter opened: ${[...new Set(_opened)].join(', ')}. Set the channel in the scene to say otherwise.`);
+      }
       if (warning !== null) {
         // The status line is the UI's to write, and it may be showing something
         // else by the time anyone looks. The console keeps the reason where it

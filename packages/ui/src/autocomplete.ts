@@ -36,7 +36,8 @@ import { findFunctions, functionSignature } from './declared-functions.js';
 import { chainedLight, describeLight, findLight, lightNames, lightsInReach } from './declared-lights.js';
 // The fixtures module on its own, as declared-lights.ts does: the package index
 // also carries the bridge client, which reads `window` at import time.
-import { findFixtureDef, listFixtures } from '@gobo/core/fixtures';
+import { findFixtureDef, listFixtures, type FixtureDef } from '@gobo/core/fixtures';
+import { loadLibrary } from './light-library.js';
 import { rewriteLooks } from '@gobo/core/looks';
 
 // ─── Completion pools ────────────────────────────────────────────────────────
@@ -317,26 +318,46 @@ function methodsOnValue(before: string, typed: string): Completion[] {
  * with its full name and size beside it.
  */
 export function fixtureIdOptions(): Completion[] {
-  return listFixtures().map((id) => {
-    const def = findFixtureDef(id);
-    return {
-      label: id,
-      type: 'enum',
-      detail: def ? `${def.channelCount} ch` : undefined,
-      info: def?.name,
-      // The string holds one id, so whatever is left of the old one goes.
-      apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-        const line = view.state.doc.lineAt(to);
-        const rest = /^[\w.-]*/.exec(view.state.sliceDoc(to, line.to))![0].length;
-        view.dispatch({ changes: { from, to: to + rest, insert: id }, selection: { anchor: from + id.length } });
-      },
-    };
-  });
+  return listFixtures().map((id) => idOption(id, findFixtureDef(id)));
 }
+
+function idOption(id: string, def: FixtureDef | undefined): Completion {
+  return {
+    label: id,
+    type: 'enum',
+    detail: def ? `${def.channelCount} ch` : undefined,
+    info: def?.name,
+    // The string holds one id, so whatever is left of the old one goes.
+    apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+      const line = view.state.doc.lineAt(to);
+      const rest = /^[\w.-]*/.exec(view.state.sliceDoc(to, line.to))![0].length;
+      view.dispatch({ changes: { from, to: to + rest, insert: id }, selection: { anchor: from + id.length } });
+    },
+  };
+}
+
+/** The second argument of fixture(), as far as it is typed. */
+const FIXTURE_ID = /\bfixture\s*\(\s*[^,()'"`]*,\s*['"`][\w.-]*$/;
+
+/**
+ * The lights in the library, in the same place. A source of its own because the
+ * first time it is asked it has to be fetched, and what is here already should
+ * not wait for it. It is thousands of ids, so it takes two letters to start.
+ */
+export async function libraryCompletions(context: CompletionContext): Promise<CompletionResult | null> {
+  const typed = context.matchBefore(FIXTURE_ID);
+  const word = typed === null ? '' : /[\w.-]*$/.exec(typed.text)![0];
+  if (typed === null || word.length < 2) return null;
+  const library = await loadLibrary().catch(() => null);
+  if (library === null || context.aborted) return null;
+  _libraryOptions ??= [...library.modes.values()].map((m) => idOption(m.id, m.def));
+  return { from: typed.to - word.length, options: _libraryOptions.filter((o) => findFixtureDef(o.label) === undefined), validFor: /^[\w.-]*$/ };
+}
+let _libraryOptions: Completion[] | undefined;
 
 export function goboCompletions(context: CompletionContext): CompletionResult | null {
   // Case 0: the second argument of fixture(), the fixture id.
-  const idMatch = context.matchBefore(/\bfixture\s*\(\s*[^,()'"`]*,\s*['"`][\w.-]*$/);
+  const idMatch = context.matchBefore(FIXTURE_ID);
   if (idMatch) {
     const quote = idMatch.text.search(/['"`][\w.-]*$/);
     return { from: idMatch.from + quote + 1, options: fixtureIdOptions(), validFor: /^[\w.-]*$/ };
@@ -471,7 +492,7 @@ const acceptCompletionOnTab = Prec.highest(
  *  reads state that only autocompletion() installs. */
 export const goboAutocomplete = [
   autocompletion({
-    override: [goboCompletions],
+    override: [goboCompletions, libraryCompletions],
     activateOnTyping: true,
     closeOnBlur: true,
     maxRenderedOptions: 15,

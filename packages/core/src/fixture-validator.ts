@@ -77,7 +77,7 @@ const VALID_TOP_LEVEL_DEF_KEYS = new Set([
 
 const VALID_CHANNEL_KEYS = new Set([
   'offset', 'name', 'type', 'description', 'pixelCount', 'pixelLayout',
-  'columns', 'serpentine', 'origin', 'slots',
+  'columns', 'serpentine', 'origin', 'slots', 'open',
 ]);
 
 /** Keys allowed on one entry of a channel's `slots` array. */
@@ -230,7 +230,7 @@ export function validateFixture(id: unknown, rawDef: unknown): ValidationResult 
 
     const {
       offset, name: cName, type: cType, description, pixelCount, pixelLayout,
-      columns, serpentine, origin, slots,
+      columns, serpentine, origin, slots, open,
     } = ch;
 
     if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) {
@@ -362,6 +362,16 @@ export function validateFixture(id: unknown, rawDef: unknown): ValidationResult 
       if (origin !== undefined) {
         return { ok: false, error: `Channel #${i}: origin only valid on type 'strip'.` };
       }
+    }
+
+    if (open !== undefined) {
+      if (cType === 'strip') {
+        return { ok: false, error: `Channel #${i}: open is not valid on type 'strip'.` };
+      }
+      if (typeof open !== 'number' || !Number.isInteger(open) || open < 1 || open > 255) {
+        return { ok: false, error: `Channel #${i}: open must be an integer in [1, 255].` };
+      }
+      clean.open = open;
     }
 
     // Named slots on a selector channel (colour wheel, gobo wheel, prism).

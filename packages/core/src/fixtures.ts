@@ -109,6 +109,13 @@ export interface ChannelDef {
    * they leave pan and tilt alone.
    */
   slots?: ChannelSlot[];
+  /**
+   * The DMX value (0-255) that lets light through, on a channel that shuts the
+   * light at 0: the shutter of a moving head, say. A run that lights the
+   * fixture and never sets this channel gets this value on it, the same way it
+   * gets a dimmer it never set. See "Implied brightness".
+   */
+  open?: number;
 }
 
 /**
@@ -737,6 +744,22 @@ interface FixtureActivity {
 let _fixtureActivity: FixtureActivity[] = [];
 
 /**
+ * What else stands between a fixture's light and the room, from `open` in its
+ * definition: a shutter that 0 closes, or a dimmer over one part of the light.
+ * A scene that lights the fixture and never mentions one gets it opened, by
+ * the rules above. Kept apart from the master because a fixture may have
+ * several, or have one and no master at all.
+ */
+interface ShutLight {
+  universe: number;
+  gates: Array<{ channel: number; level: number; dimmer: boolean }>;
+  /** Driving any of these says the light was meant to be on. */
+  lights: number[];
+  name: string;
+}
+let _shutLights: ShutLight[] = [];
+
+/**
  * Lights with no dimmer that .dim() was called on. See "A dimmer for a light
  * that has none" in dmx.ts.
  */
@@ -793,6 +816,7 @@ function claim(universe: number, startChannel: number, count: number, label: str
     const elsewhere = (u: number, channel: number): boolean =>
       u !== gone.universe || channel < gone.start || channel > gone.end;
     _fixtureActivity = _fixtureActivity.filter((a) => elsewhere(a.universe, a.dimmer));
+    _shutLights = _shutLights.filter((l) => elsewhere(l.universe, l.gates[0].channel));
     _finePairs = _finePairs.filter((p) => elsewhere(p.universe, p.coarse));
     _missingDimmers = _missingDimmers.filter((l) => elsewhere(l.universe, l.channels[0]));
     _patchedLights = _patchedLights.filter((l) => elsewhere(l.universe, l.startChannel));
@@ -834,13 +858,19 @@ function markAim(def: FixtureDef, universe: number, startChannel: number): void 
 /** Position channels patched with a fine partner, as absolute channels. */
 let _finePairs: Array<{ universe: number; coarse: number; fine: number }> = [];
 
+/** The number in a channel's name: pan2, panFine2 and pan2Fine are all the second. */
+function numberIn(name: string): string {
+  return /\d+/.exec(name)?.[0] ?? '';
+}
+
 /** Note every position channel of a fixture that has a fine one: pan with
  *  panFine, tilt with tilt_fine. */
 function registerFinePairs(def: FixtureDef, universe: number, startChannel: number): void {
   for (const c of def.channels) {
     if (c.type !== 'position') continue;
-    const name = bareName(c.name);
-    const fine = def.channels.find((f) => f.type !== 'strip' && bareName(f.name) === `${name}fine`);
+    // By number first, so each head of a light with several gets its own.
+    const fines = def.channels.filter((f) => f.type !== 'strip' && bareName(f.name) === `${bareName(c.name)}fine`);
+    const fine = fines.find((f) => numberIn(f.name) === numberIn(c.name)) ?? (fines.length === 1 ? fines[0] : undefined);
     if (fine === undefined) continue;
     _finePairs.push({ universe, coarse: startChannel + c.offset, fine: startChannel + fine.offset });
   }
@@ -859,6 +889,7 @@ export function spreadFinePositions(): void {
 
 export function clearFixtureActivity(): void {
   _fixtureActivity.length = 0;
+  _shutLights.length = 0;
   _finePairs.length = 0;
   _missingDimmers = [];
   _patchedLights.length = 0;
@@ -910,6 +941,16 @@ function markLightChannels(def: FixtureDef, universe: number, startChannel: numb
     const span = ch.type === 'strip' ? (ch.pixelCount ?? 0) * channelsPerPixelOf(ch) : 1;
     for (let k = 0; k < span; k++) markMasterTarget(universe, abs + k);
   }
+}
+
+function registerShutLight(def: FixtureDef, universe: number, startChannel: number): void {
+  const gates = def.channels
+    .filter((c) => c.open !== undefined)
+    .map((c) => ({ channel: startChannel + c.offset, level: (c.open ?? 255) / 255, dimmer: c.type === 'intensity' }));
+  if (gates.length === 0) return;
+  const { mix, others } = emitterChannels(def, startChannel);
+  const lights = [...mix, ...others].filter((c) => !gates.some((g) => g.channel === c));
+  _shutLights.push({ universe, gates, lights, name: def.name });
 }
 
 function registerFixtureActivity(def: FixtureDef, universe: number, startChannel: number): void {
@@ -978,6 +1019,30 @@ export function raiseImpliedEmitters(): string[] {
     raised.push(`${a.name} at ${a.universe}:${a.dimmer}`);
   }
   return raised;
+}
+
+/**
+ * Open the shutters of every fixture this run lit and never opened itself, and
+ * name them. After raiseImpliedEmitters(): a part's own dimmer opened first
+ * would read as light the scene had already asked for.
+ */
+export function openImpliedShutters(): string[] {
+  const opened: string[] = [];
+  for (const { universe, gates, lights, name } of _shutLights) {
+    if (!lights.some((c) => isChannelDriven(universe, c))) {
+      // A light that is only its zones: setting one of them is no reason to
+      // open the others, but it is a reason to open the shutter over them.
+      if (!gates.some((g) => g.dimmer && isChannelDriven(universe, g.channel))) continue;
+    }
+    // One zone set by hand means the scene is running the zones itself.
+    const zoned = gates.some((g) => g.dimmer && isChannelDriven(universe, g.channel));
+    for (const gate of gates) {
+      if (isChannelDriven(universe, gate.channel) || (gate.dimmer && zoned)) continue;
+      uni(universe, gate.channel, gate.level);
+      opened.push(`${name} at ${universe}:${gate.channel}`);
+    }
+  }
+  return opened;
 }
 
 /**
@@ -1805,6 +1870,7 @@ export function fixture(
   // Note what could imply its own brightness, once at patch time, so the check
   // at the end of the run is a lookup rather than a walk of every definition.
   registerFixtureActivity(def, universe, startChannel);
+  registerShutLight(def, universe, startChannel);
   registerFinePairs(def, universe, startChannel);
   markAim(def, universe, startChannel);
 

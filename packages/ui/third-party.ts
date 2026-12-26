@@ -84,6 +84,15 @@ export function shippedPackages(from = HERE): ShippedPackage[] {
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The collections the light library comes from. See fixtures/library/README.md. */
+export function librarySources(): ShippedPackage[] {
+  const licence = (file: string): string => readFileSync(join(HERE, '../../fixtures/library', file), 'utf8').trim();
+  return [
+    { name: 'Open Fixture Library', version: '(fixture definitions)', license: 'MIT', source: 'https://github.com/OpenLightingProject/open-fixture-library', notices: [licence('LICENSE-open-fixture-library.txt')] },
+    { name: 'Q Light Controller Plus', version: '(fixture definitions, converted)', license: 'Apache-2.0', source: 'https://github.com/mcallegari/qlcplus', notices: [licence('LICENSE-qlcplus.txt')] },
+  ];
+}
+
 /** The notices as one text file. A licence several packages share is printed once. */
 export function thirdPartyNotices(packages = shippedPackages()): string {
   const byText = new Map<string, ShippedPackage[]>();
@@ -116,7 +125,7 @@ export function thirdPartyNotices(packages = shippedPackages()): string {
 export function licenceFiles(): Plugin {
   const files: Record<string, () => string> = {
     'LICENSE.txt': () => readFileSync(join(HERE, '../../LICENSE'), 'utf8'),
-    'THIRD_PARTY_NOTICES.txt': () => thirdPartyNotices(),
+    'THIRD_PARTY_NOTICES.txt': () => thirdPartyNotices([...shippedPackages(), ...librarySources()]),
   };
   return {
     name: 'gobo-licence-files',

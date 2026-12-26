@@ -8,7 +8,8 @@
     "./fixtures": "./src/fixtures.ts",
     "./connector-version": "./src/connector-version.ts",
     "./pattern-viz": "./src/pattern-viz.ts",
-    "./looks": "./src/looks.ts"
+    "./looks": "./src/looks.ts",
+    "./import": "./src/import/index.ts"
   },
   "dependencies": {
     "@strudel/core": "1.3.0",

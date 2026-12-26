@@ -24,7 +24,6 @@ import {
   removeFromLibrary,
   isInLibrary,
   toExportString,
-  parseImportString,
   getCustomFixtures,
   defineFixture,
   isEmitterChannel,
@@ -35,6 +34,8 @@ import {
   type FixtureDef,
 } from '@gobo/core';
 import { ask } from './ask.js';
+import { FIXTURE_FILE_TYPES, readFixtureFile } from './fixture-files.js';
+import { findLights, libraryIfLoaded, loadLibrary, useLight, type LibraryLight } from './light-library.js';
 import { getPublicFixtures } from './public-fixtures.js';
 import { PANEL_OPEN_EVENT } from './panel.js';
 import { HELP_ENTRIES } from './help-data.js';
@@ -58,7 +59,7 @@ const PUBLIC_REPO_SLUG = 'nicholaspjm/gobo-dmx-live-code';
  * The four places a fixture on a row can have come from.
  *
  *   builtin  ships in the core, read-only, always there.
- *   public   community-contributed, bundled with the app.
+ *   public   from the open light library or contributed, bundled with the app.
  *   saved    pinned into this browser's storage by the user.
  *   session  declared with defineFixture() in the running scene, not saved.
  */
@@ -100,8 +101,12 @@ export function mountLibraryPanel(opts: {
   getDoc?: () => string;
   /** Put patch lines into the scene. `summary` is for the status line. */
   onPatch?: (code: string, summary: string) => void;
+  /** The light library has arrived, so a search can be drawn again. */
+  onLibrary?: () => void;
 }): {
   refresh: () => void;
+  /** Read a fixture file and keep what is in it. */
+  importFile: (file: File) => Promise<void>;
   /** Rows for the fixtures a query finds, at most `limit`, and how many did. */
   search: (query: string, limit: number) => { html: string; found: number };
 } {
@@ -119,6 +124,7 @@ export function mountLibraryPanel(opts: {
   bodyEl.addEventListener(PANEL_OPEN_EVENT, () => {
     // A fixture may have been defined by a run since this was last drawn.
     refresh();
+    fetchLibrary();
   });
 
   // Click delegation. Buttons are rebuilt on every refresh, so the action is
@@ -151,6 +157,7 @@ export function mountLibraryPanel(opts: {
       case 'export':    handleExport(id);       break;
       case 'import':    openFilePicker();       break;
       case 'share':     void handleShare(id);   break;
+      case 'mode':      toggleMode(id, btn);    break;
     }
   };
   bodyEl.addEventListener('click', onClick);
@@ -160,18 +167,48 @@ export function mountLibraryPanel(opts: {
   // race the body's delegated listener. Re-used for every import.
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
-  fileInput.accept = '.json,application/json';
+  fileInput.accept = FIXTURE_FILE_TYPES;
+  fileInput.multiple = true;
   fileInput.style.display = 'none';
   document.body.appendChild(fileInput);
   fileInput.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
+    const files = [...(fileInput.files ?? [])];
     fileInput.value = '';
-    if (!file) return;
-    await handleImportFile(file);
+    for (const file of files) await importFile(file);
   });
 
   function openFilePicker(): void {
     fileInput.click();
+  }
+
+  /** Get the light library, once, and draw what was waiting for it. */
+  let asked = false;
+  function fetchLibrary(): void {
+    if (asked || libraryIfLoaded() !== null) return;
+    asked = true;
+    loadLibrary().then(() => {
+      refresh();
+      opts.onLibrary?.();
+    }, (err: unknown) => {
+      asked = false;                                // the next look tries again
+      console.warn(`[gobo] ${(err as Error).message}`);
+      drawMakers();
+    });
+  }
+
+  /** Show one mode of a light from the library under its row, or put it away. */
+  function toggleMode(id: string, btn: HTMLElement): void {
+    const row = btn.closest<HTMLElement>('.lib-light');
+    const slot = row?.querySelector<HTMLElement>('.lib-mode-row');
+    if (!row || !slot) return;
+    const wasOpen = btn.getAttribute('aria-pressed') === 'true';
+    for (const other of row.querySelectorAll('[data-lib-action="mode"]')) other.setAttribute('aria-pressed', 'false');
+    slot.innerHTML = '';
+    if (wasOpen) return;
+    const def = useLight(id);
+    if (def === undefined) return;
+    btn.setAttribute('aria-pressed', 'true');
+    slot.innerHTML = renderRow({ id, def }, 'public');
   }
 
   /**
@@ -305,6 +342,7 @@ export function mountLibraryPanel(opts: {
       getCustomFixtures()[id]
         ?? getLibraryFixtures().find((e) => e.id === id)?.def
         ?? getPublicFixtures().find((e) => e.id === id)?.def
+        ?? libraryIfLoaded()?.modes.get(id)?.def
         ?? null
     );
   }
@@ -354,30 +392,23 @@ export function mountLibraryPanel(opts: {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
-  async function handleImportFile(file: File): Promise<void> {
-    let text: string;
+  async function importFile(file: File): Promise<void> {
+    let read: Awaited<ReturnType<typeof readFixtureFile>>;
     try {
-      text = await file.text();
+      read = await readFixtureFile(file);
+      // Register in runtime immediately, then persist.
+      for (const { id, def } of read.fixtures) defineFixture(id, def);
     } catch (err) {
-      flashBanner(`Couldn't read file: ${(err as Error).message}`, 'error');
+      flashBanner(`${file.name}: ${(err as Error).message}`, 'error');
       return;
     }
-    const parsed = parseImportString(text);
-    if (!parsed.ok || !parsed.id || !parsed.def) {
-      flashBanner(parsed.error ?? 'Invalid fixture file.', 'error');
-      return;
-    }
-    // Register in runtime immediately, then persist.
-    try {
-      defineFixture(parsed.id, parsed.def);
-    } catch (err) {
-      flashBanner(`Registration failed: ${(err as Error).message}`, 'error');
-      return;
-    }
-    if (saveToLibrary(parsed.id, parsed.def)) flashBanner(`Imported "${parsed.id}".`);
+    const { name, fixtures } = read;
+    const what = fixtures.length === 1 ? `"${fixtures[0].id}"` : `${name}, ${fixtures.length} modes`;
+    const kept = fixtures.map(({ id, def }) => saveToLibrary(id, def)).every(Boolean);
+    if (kept) flashBanner(`Imported ${what}.`);
     else {
       flashBanner(
-        `"${parsed.id}" works until you reload, but was not saved: this browser is not storing anything for this site.`,
+        `${what} works until you reload, but was not saved: this browser is not storing anything for this site.`,
         'error',
       );
     }
@@ -515,6 +546,57 @@ export function mountLibraryPanel(opts: {
     return lines.join('\n');
   }
 
+  /** One light from the library. Its modes are buttons, because the channel
+   *  count on the light's own menu is what says which one it is set to. */
+  function renderLight(light: LibraryLight, withMaker: boolean): string {
+    const buttons = light.modes.map((m, i) => {
+      const count = m.def.channelCount;
+      const twin = light.modes.some((other, j) => j !== i && other.def.channelCount === count);
+      return `<button type="button" class="lib-action lib-mode" aria-pressed="false" data-lib-action="mode" data-lib-id="${escapeAttr(m.id)}" title="${escapeAttr(m.def.name)}">${count}ch${twin && m.mode ? ` ${escapeText(m.mode.slice(0, 18))}` : ''}</button>`;
+    }).join('');
+    return `
+      <div class="lib-row lib-light">
+        <div class="lib-row-meta">
+          <div class="lib-row-title">
+            <span class="lib-row-name">${escapeText(light.name)}</span>${withMaker ? `
+            <span class="lib-row-sub">${escapeText(light.manufacturer)}</span>` : ''}
+          </div>
+          <div class="lib-modes">${buttons}</div>
+          <div class="lib-mode-row"></div>
+        </div>
+      </div>`;
+  }
+
+  /** The makers in the library, and the lights of the one chosen. */
+  function drawMakers(): void {
+    const box = listEl.querySelector<HTMLElement>('.lib-makers');
+    if (!box) return;
+    const library = libraryIfLoaded();
+    if (library === null) {
+      box.innerHTML = `<p class="lib-note">${asked ? 'Loading the light library…' : 'The light library did not load. Open this tab again to retry.'}</p>`;
+      return;
+    }
+    const makers = new Map<string, LibraryLight[]>();
+    for (const light of library.lights) makers.set(light.manufacturer, [...(makers.get(light.manufacturer) ?? []), light]);
+    box.innerHTML = `
+      <p class="lib-note">${library.lights.length.toLocaleString('en')} lights from ${makers.size} makers. Search above by make, model or channel count, or choose a maker.</p>
+      <select class="setting-select lib-maker" aria-label="maker">
+        <option value="">choose a maker…</option>
+        ${[...makers].map(([maker, lights]) => `<option value="${escapeAttr(maker)}">${escapeText(maker)} (${lights.length})</option>`).join('')}
+      </select>
+      <div class="lib-maker-lights"></div>`;
+    const select = box.querySelector<HTMLSelectElement>('.lib-maker')!;
+    const list = box.querySelector<HTMLElement>('.lib-maker-lights')!;
+    const show = (): void => {
+      maker = select.value;
+      list.innerHTML = (makers.get(maker) ?? []).map((light) => renderLight(light, false)).join('');
+    };
+    select.addEventListener('change', show);
+    if (makers.has(maker)) { select.value = maker; show(); }
+  }
+  /** The maker being looked at, kept through a redraw. */
+  let maker = '';
+
   /** What there is, by where it came from. */
   function tiers() {
     const publicFixtures = getPublicFixtures();
@@ -532,6 +614,7 @@ export function mountLibraryPanel(opts: {
       .filter((e) =>
         !isInLibrary(e.id) &&
         !publicFixtures.some((p) => p.id === e.id) &&
+        libraryIfLoaded()?.modes.get(e.id)?.def.name !== e.def.name &&
         !(e.id in BUILT_IN_FIXTURES),
       )
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -548,9 +631,17 @@ export function mountLibraryPanel(opts: {
       ...runtime.map((e) => ({ ...e, tier: 'session' as const })),
     ];
     const hits = rankFixtures(all, query);
+    const library = libraryIfLoaded();
+    if (library === null) fetchLibrary();
+    const lights = library === null ? [] : findLights(library, query);
+    // Room is kept for both: a make typed in full should not be hidden behind
+    // a dozen generics that mention one of its letters.
+    const own = Math.max(limit - lights.length, Math.ceil(limit / 2));
+    const shown = hits.slice(0, own);
     return {
-      html: hits.slice(0, limit).map((h) => renderRow(h.entry, h.entry.tier, h.where)).join(''),
-      found: hits.length,
+      html: shown.map((h) => renderRow(h.entry, h.entry.tier, h.where)).join('')
+        + lights.slice(0, limit - shown.length).map((light) => renderLight(light, true)).join(''),
+      found: hits.length + lights.length,
     };
   }
 
@@ -576,16 +667,18 @@ export function mountLibraryPanel(opts: {
 
       <h3 class="lib-heading">Your fixtures</h3>
       ${savedBlock}
-      <button type="button" class="lib-action lib-primary lib-import" data-lib-action="import">import a fixture file…</button>
+      <button type="button" class="lib-action lib-primary lib-import" data-lib-action="import">import fixture files…</button>
+      <p class="lib-note lib-import-note">GDTF, QLC+ (.qxf), Open Fixture Library and gobo files. Dropping one on the page does the same.</p>
 
       <h3 class="lib-heading">Generic lights</h3>
       <p class="lib-note">One of these fits most LED pars. Count the channels in the light's menu.</p>
       ${builtInBlock}
 
       <h3 class="lib-heading">Real lights</h3>
-      <p class="lib-note">By make and model, contributed by the people who own them.</p>
+      <div class="lib-makers"></div>
       ${publicBlock}
     `;
+    drawMakers();
   }
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -599,7 +692,7 @@ export function mountLibraryPanel(opts: {
     bannerTimer = setTimeout(() => { bannerEl.className = 'lib-banner'; }, 2400);
   }
 
-  return { refresh, search };
+  return { refresh, search, importFile };
 }
 
 function escapeText(s: string): string {

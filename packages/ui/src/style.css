@@ -2510,6 +2510,30 @@ a.doc-link {
   flex-shrink: 0;
 }
 
+/* A light from the library: its modes as buttons, and the one chosen below. */
+.lib-modes {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 3px 0 0 -8px;
+}
+.lib-mode {
+  padding: 3px 8px;
+  text-transform: none;
+}
+.lib-mode[aria-pressed='true'] {
+  color: var(--accent);
+}
+.lib-mode-row .lib-row {
+  padding: 8px 0 2px;
+}
+.lib-maker {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.lib-import-note {
+  margin-top: 2px;
+}
+
 /* The patch form under a row. See patch-builder.ts. */
 .lib-patch {
   display: flex;
