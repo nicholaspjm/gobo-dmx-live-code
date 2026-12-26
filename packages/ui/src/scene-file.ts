@@ -130,7 +130,7 @@ export interface SavedScene {
  * Save the scene to a file. Null when the person closed the dialog.
  *
  * The scene has no name on screen, so this is where it gets one: Chrome and
- * Edge ask what to call the file and where to put it.
+ * Edge, and the desktop app, ask what to call the file and where to put it.
  * The other browsers have no such dialog for a page, and download it under
  * `name`.
  *

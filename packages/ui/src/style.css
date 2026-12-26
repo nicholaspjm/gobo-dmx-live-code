@@ -1106,7 +1106,8 @@ body.zen-black {
 
 /* ─── Scene bar ──────────────────────────────────────────────────────
    There is one working buffer, so the top bar carries a share button
-   in place of a scene picker. */
+   (and, in the desktop app, the update link) in place of a scene
+   picker. */
 .scene-bar {
   display: inline-flex;
   align-items: center;
@@ -1145,6 +1146,14 @@ button:focus-visible,
 /* Momentary "copied" state on the share button. Green, because it
    reports that something happened; the accent marks a mode that is on,
    and the two should not look alike. */
+/* The one thing in the top bar that is news rather than a control, so it
+   takes the accent. */
+.scene-action.app-update {
+  color: var(--accent);
+}
+.scene-action.app-update[hidden] {
+  display: none;
+}
 .scene-action.copied {
   color: var(--sage);
 }

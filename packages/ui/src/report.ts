@@ -22,7 +22,7 @@ const ENVIRONMENT_FIELD = 'environment';
 export interface Environment {
   /** This build's version. */
   version: string;
-  /** How gobo is being run, in words: the website, npm start… */
+  /** How gobo is being run, in words: the website, the desktop app, npm start… */
   route: string;
   browser: string;
   system: string;
@@ -78,7 +78,8 @@ export function systemName(ua: string, platform?: string): string {
  * An address that is none of the known ones is not named: it could be a LAN
  * address or a private host, and neither belongs in a public issue.
  */
-export function routeName(opts: { hostname: string; port: string }): string {
+export function routeName(opts: { desktop: boolean; hostname: string; port: string }): string {
+  if (opts.desktop) return 'the desktop app';
   const local = opts.hostname === 'localhost' || opts.hostname === '127.0.0.1' || opts.hostname === '[::1]';
   if (opts.hostname === 'gobolive.cc' || opts.hostname === 'www.gobolive.cc') return 'the website';
   if (/(^|\.)nicholaspjm\.github\.io$/.test(opts.hostname)) return 'the website, at its old address';

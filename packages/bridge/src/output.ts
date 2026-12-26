@@ -19,8 +19,11 @@ export interface UdpSocket {
 }
 
 export interface OutputOpts {
-  /** The socket to send on, or null while there is none. */
-  socket: () => UdpSocket | null;
+  /**
+   * The socket to send on, or null while there is none. Multicast leaves by one
+   * network at a time, so sACN names the one it wants by an address on it.
+   */
+  socket: (network?: string) => UdpSocket | null;
   onSendError: (protocol: string, target: string, err: NodeJS.ErrnoException) => void;
   onSendOk?: (protocol: string) => void;
   /** Something about the scene that keeps light from arriving. Said once each. */
@@ -50,13 +53,18 @@ export interface Output {
 const NONE: ReadonlySet<string> = new Set();
 const DARK: readonly number[] = new Array<number>(512).fill(0);
 
+/** What a stream is called: its universe, and the network when one was named. */
+function sacnAddress(universe: number, network?: string): string {
+  return network === undefined ? `sacn ${universe}` : `sacn ${universe} on ${network}`;
+}
+
 export function createOutput(opts: OutputOpts): Output {
   const log = opts.log ?? ((line) => console.log(line));
   const sacn = opts.sacn ?? createSacnSource();
   const sent = { artnet: 0, sacn: 0, osc: 0, mock: 0 };
 
-  /** sACN universes with a stream open, and the priority each was sent at. */
-  const streams = new Map<number, number>();
+  /** The sACN streams that are open, by the name address() gives them. */
+  const streams = new Map<string, { universe: number; priority: number; network?: string }>();
   /** The scene universe that last lit each wire universe, and the one it took
    *  over from. */
   const wireUse = new Map<number, { scene: number; before?: number }>();
@@ -65,8 +73,8 @@ export function createOutput(opts: OutputOpts): Output {
   let inFlight = 0;
   let waiting: Array<() => void> = [];
 
-  function put(protocol: string, msg: Buffer, port: number, host: string): void {
-    const socket = opts.socket();
+  function put(protocol: string, msg: Buffer, port: number, host: string, network?: string): void {
+    const socket = opts.socket(network);
     if (!socket) return;
     let settled = false;
     const done = (err: Error | null): void => {
@@ -120,7 +128,9 @@ export function createOutput(opts: OutputOpts): Output {
     }
   }
 
-  function sendSacn(sceneUniverse: number, channels: readonly number[], base: number, priority: number): void {
+  function sendSacn(
+    sceneUniverse: number, channels: readonly number[], base: number, priority: number, network?: string,
+  ): void {
     const universe = sacnUniverseFor(sceneUniverse, base);
 
     if (!isSacnUniverse(universe)) {
@@ -155,9 +165,9 @@ export function createOutput(opts: OutputOpts): Output {
       }
     }
 
-    streams.set(universe, priority);
+    streams.set(sacnAddress(universe, network), { universe, priority, network });
     const addr = sacnMulticastAddr(universe);
-    put('sACN', sacn.packet(universe, channels, priority), SACN_PORT, addr);
+    put('sACN', sacn.packet(universe, channels, priority), SACN_PORT, addr, network);
     sent.sacn++;
     if (worthLogging(sent.sacn)) {
       log(`[bridge] sACN → ${addr}:${SACN_PORT} scene uni ${sceneUniverse} → sACN uni ${universe} `
@@ -202,7 +212,7 @@ export function createOutput(opts: OutputOpts): Output {
           sendArtNet(universe, channels, target.host, target.port);
           break;
         case 'sacn':
-          sendSacn(universe, channels, target.base, target.priority);
+          sendSacn(universe, channels, target.base, target.priority, target.network);
           break;
         case 'osc':
           sendOsc(universe, channels, target.host, target.port, previous);
@@ -219,7 +229,7 @@ export function createOutput(opts: OutputOpts): Output {
         case 'osc':
           return `${target.mode} ${target.host}:${target.port} ${universe}`;
         case 'sacn':
-          return `sacn ${sacnUniverseFor(universe, target.base)}`;
+          return sacnAddress(sacnUniverseFor(universe, target.base), target.network);
         case 'mock':
           return `mock ${universe}`;
       }
@@ -227,12 +237,12 @@ export function createOutput(opts: OutputOpts): Output {
 
     leave(target, stillUsed = NONE) {
       if (target.mode !== 'sacn') return false;
-      for (const [universe, priority] of streams) {
-        if (stillUsed.has(`sacn ${universe}`)) continue;
+      for (const [name, { universe, priority, network }] of streams) {
+        if (stillUsed.has(name)) continue;
         for (let i = 0; i < SACN_TERMINATE_PACKETS; i++) {
-          put('sACN', sacn.packet(universe, DARK, priority, true), SACN_PORT, sacnMulticastAddr(universe));
+          put('sACN', sacn.packet(universe, DARK, priority, true), SACN_PORT, sacnMulticastAddr(universe), network);
         }
-        streams.delete(universe);
+        streams.delete(name);
       }
       return true;
     },

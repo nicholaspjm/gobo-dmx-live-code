@@ -6,6 +6,8 @@
  * file reads, so all of it can be tested.
  */
 
+import { isIPv4 } from 'net';
+
 import { ARTNET_DEFAULT_HOST, ARTNET_PORT } from './artnet.js';
 import {
   SACN_DEFAULT_BASE, SACN_DEFAULT_PRIORITY, SACN_PORT, SACN_PRIORITY_MAX, SACN_UNIVERSE_MAX,
@@ -20,7 +22,7 @@ export type OutputMode = (typeof OUTPUT_MODES)[number];
 export interface BridgeConfig {
   mode: OutputMode;
   artnet?: { host: string; port?: number };
-  sacn?: { universe?: number; priority?: number };
+  sacn?: { universe?: number; priority?: number; network?: string };
   osc?: { host: string; port?: number };
   mock?: { logIntervalFrames?: number };
 }
@@ -33,7 +35,9 @@ export interface BridgeConfig {
  */
 export type Target =
   | { mode: 'artnet'; host: string; port: number }
-  | { mode: 'sacn'; base: number; priority: number }
+  /** `network` is any address on the network to send on, or absent for the one
+   *  the system picks. */
+  | { mode: 'sacn'; base: number; priority: number; network?: string }
   | { mode: 'osc'; host: string; port: number }
   | { mode: 'mock' };
 
@@ -68,6 +72,15 @@ function readHost(call: string, value: unknown, fallback: string): string {
   if (typeof value === 'string' && value.trim() !== '') return value.trim();
   throw new BadSetting(
     `${call} needs an address, not ${JSON.stringify(value)}: write the receiver's IP, as in ${call.slice(0, -1)}'2.0.0.100')`,
+  );
+}
+
+/** The network sACN goes out on, named by any address on it. */
+function readNetwork(value: unknown): string {
+  if (typeof value === 'string' && isIPv4(value.trim())) return value.trim();
+  throw new BadSetting(
+    `sacn() needs an address on the lighting network, not ${JSON.stringify(value)}: `
+    + "write this computer's address there, as in sacn(1, 100, '2.0.0.10')",
   );
 }
 
@@ -132,7 +145,16 @@ export function applyConfig(
           + `${SACN_PRIORITY_MAX}: using ${usual} instead`;
         priority = usual;
       }
-      next.sacn = { universe: numeric(s.universe) ?? current.sacn?.universe ?? SACN_DEFAULT_BASE, priority };
+      // Not carried over from before: a line that names no network means the
+      // one the system picks.
+      const network = s.network === undefined || s.network === null
+        ? undefined
+        : readNetwork(s.network);
+      next.sacn = {
+        universe: numeric(s.universe) ?? current.sacn?.universe ?? SACN_DEFAULT_BASE,
+        priority,
+        ...(network === undefined ? {} : { network }),
+      };
     }
 
     const o = section(msg.osc);
@@ -183,6 +205,7 @@ export function targetOf(config: BridgeConfig): Target {
         mode: 'sacn',
         base: isSacnUniverse(base) ? base : SACN_DEFAULT_BASE,
         priority: config.sacn?.priority ?? SACN_DEFAULT_PRIORITY,
+        ...(config.sacn?.network === undefined ? {} : { network: config.sacn.network }),
       };
     }
     case 'osc':
@@ -202,7 +225,7 @@ export function describeTarget(target: Target): string {
     case 'artnet':
       return `artnet → ${target.host}:${target.port}`;
     case 'sacn':
-      return `sacn → multicast :${SACN_PORT}, priority ${target.priority} `
+      return `sacn → multicast :${SACN_PORT}${target.network === undefined ? '' : ` on the network of ${target.network}`}, priority ${target.priority} `
         + `(scene uni 0 → sACN uni ${target.base}; every other scene uni goes out unchanged, 1 → 1, 7 → 7)`;
     case 'osc':
       return `osc → ${target.host}:${target.port}`;
@@ -233,6 +256,8 @@ export function mayShareReceiver(a: Target, b: Target, broadcasts: readonly stri
     return a.mode === 'osc' && b.mode === 'osc' && a.port === b.port
       && (mayBeMany(a.host, broadcasts) || mayBeMany(b.host, broadcasts));
   }
-  if (a.mode === 'sacn' || b.mode === 'sacn') return a.mode !== b.mode;
+  // The same receivers may be on both networks, or both names be one network.
+  if (a.mode === 'sacn' && b.mode === 'sacn') return a.network !== b.network;
+  if (a.mode === 'sacn' || b.mode === 'sacn') return true;
   return a.port === b.port && (mayBeMany(a.host, broadcasts) || mayBeMany(b.host, broadcasts));
 }

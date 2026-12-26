@@ -188,7 +188,7 @@ export const HOSTED_URL = 'https://gobolive.cc/';
 /**
  * Whether a host name only works on this computer or this network.
  *
- * npm start serves the page from localhost, and --lan from
+ * The desktop app and npm start serve the page from localhost, and --lan from
  * an address on the local network. 2.x.x.x is on the list because it is the
  * range Art-Net rigs are set up on, whoever owns it on the internet.
  */

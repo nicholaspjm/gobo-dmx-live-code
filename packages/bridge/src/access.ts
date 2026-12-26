@@ -67,7 +67,7 @@ const OK: Verdict = { ok: true };
 /** The addresses to bind. `undefined` is Node's "every interface". */
 export function bindAddresses(lan: boolean): (string | undefined)[] {
   // Both loopbacks, not one. A browser asked for localhost may try ::1 first,
-  // and npm start opens http://localhost:3001; binding 127.0.0.1 alone
+  // and the desktop app loads http://localhost:3001; binding 127.0.0.1 alone
   // would lean on every client falling back quietly, and leave ::1:3001 free
   // for something else to answer on.
   return lan ? [undefined] : ['127.0.0.1', '::1'];

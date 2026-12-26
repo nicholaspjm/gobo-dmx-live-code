@@ -4,7 +4,7 @@
  *
  *   npm run build && npm run bridge:build
  *   npm run smoke                                  the editor in Chrome, through the connector
- *   npm run smoke -- --app <path> [args…]          a packaged connector, no Chrome
+ *   npm run smoke -- --app <path> [args…]          a packaged connector or desktop app, no Chrome
  *
  * The unit tests cover the parts. This covers what they cannot: that the
  * production bundle boots, that a run reaches the connector, that the connector

@@ -43,7 +43,7 @@ body:
     attributes:
       label: Versions and setup
       description: |
-        Filled in for you by the button in the log tab. Otherwise: the gobo version (the outputs tab shows the connector's), how you run it (the website, the website with the connector, or npm start), your browser, your system, and which output the scene uses.
+        Filled in for you by the button in the log tab. Otherwise: the gobo version (the outputs tab shows the connector's), how you run it (the website, the website with the connector, the desktop app, or npm start), your browser, your system, and which output the scene uses.
       render: text
     validations:
       required: true

@@ -58,6 +58,21 @@ export function localNetworks(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): 
 }
 
 /**
+ * This computer's address on the network `ip` is on, or null when it is not on
+ * one. `ip` can be any address there: this computer's, a node's, or the
+ * broadcast address.
+ */
+export function ownAddressOn(ip: string, networks: readonly LocalNetwork[]): string | null {
+  const at = toInt(ip);
+  if (at === null) return null;
+  const net = networks.find((n) => {
+    const mask = toInt(n.netmask) ?? 0xffffffff;
+    return ((at & mask) >>> 0) === (((toInt(n.address) ?? 0) & mask) >>> 0);
+  });
+  return net?.address ?? null;
+}
+
+/**
  * Notice when those networks change, so a page that connected before the
  * lighting adapter was plugged in hears about it.
  */

@@ -124,8 +124,49 @@ jobs:
           path: release/${{ matrix.tarball }}
           if-no-files-found: error
 
+  desktop:
+    needs: [gate, test]
+    # The desktop build is the connector plus the editor in one window, for
+    # people who would rather install an app than run a loose executable.
+    # electron-builder produces a platform's installers only on that platform.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            file: gobo-windows.exe
+            app: release/desktop/win-unpacked/gobo.exe
+          - os: macos-latest
+            file: gobo-mac.dmg
+            app: release/desktop/mac-universal/gobo.app/Contents/MacOS/gobo
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:package
+        env:
+          # There is no certificate to find, so electron-builder should not go
+          # looking for one or try to notarise. The macOS app is still signed ad
+          # hoc, by identity '-' in electron-builder.yml, which is what keeps it
+          # from being reported as damaged; see the comment there.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check the packaged app starts, sends and goes dark
+        shell: bash
+        run: |
+          ls -lh release/desktop
+          node scripts/smoke.mjs --app ./${{ matrix.app }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.file }}
+          path: release/desktop/${{ matrix.file }}
+          if-no-files-found: error
+
   release:
-    needs: [build]
+    needs: [build, desktop]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     permissions:

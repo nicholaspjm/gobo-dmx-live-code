@@ -18,12 +18,15 @@
     "bridge:build": "npm run build --workspace=packages/bridge",
     "bridge:start": "npm run start --workspace=packages/bridge",
     "bridge:selftest": "node scripts/bridge-selftest.mjs",
+    "desktop": "npm run desktop:build && electron packages/desktop",
+    "desktop:build": "npm run build && npm run bridge:build && npm run build --workspace=packages/desktop",
+    "desktop:package": "npm run desktop:build && electron-builder --projectDir packages/desktop",
     "doctor": "node scripts/doctor.mjs",
     "record:demo": "node scripts/record-demo.mjs",
     "test": "node scripts/check-names.mjs && npm run typecheck && vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
-    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/bridge",
+    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/bridge && tsc --noEmit -p packages/desktop",
     "check:names": "node scripts/check-names.mjs",
     "bump": "node scripts/bump-version.mjs"
   },
@@ -32,6 +35,8 @@
   },
   "devDependencies": {
     "concurrently": "^8.2.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "postject": "^1.0.0-alpha.6",
     "vitest": "^4.1.12"
   },

@@ -767,8 +767,8 @@ function artnetConfig(host = '127.0.0.1', port = 6454): BridgeConfig {
   return { mode: 'artnet', artnet: { host, port } };
 }
 
-function sacnConfig(universe = 1, priority = 100): BridgeConfig {
-  return { mode: 'sacn', sacn: { universe, priority } };
+function sacnConfig(universe = 1, priority = 100, network?: string): BridgeConfig {
+  return { mode: 'sacn', sacn: { universe, priority, ...(network === undefined ? {} : { network }) } };
 }
 
 function oscConfig(host = '127.0.0.1', port = 9000): BridgeConfig {
@@ -913,7 +913,8 @@ function stageBPM(value: number): void {
  */
 const sandboxOutputBindings: Record<string, unknown> = {
   artnet: (host?: string, port?: number): void => stageConfig(artnetConfig(host, port)),
-  sacn: (universe?: number, priority?: number): void => stageConfig(sacnConfig(universe, priority)),
+  sacn: (universe?: number, priority?: number, network?: string): void =>
+    stageConfig(sacnConfig(universe, priority, network)),
   osc: (host?: string, port?: number): void => stageConfig(oscConfig(host, port)),
   mock: (): void => stageConfig(mockConfig()),
   td: (host?: string, port?: number): void => stageDirect(host, port),

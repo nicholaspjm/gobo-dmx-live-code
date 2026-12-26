@@ -37,7 +37,7 @@ import { isInsideRoot } from './serve-ui.js';
 import { createShutdown, stopOnSignals } from './shutdown.js';
 import { createStatusBoard } from './status.js';
 import { connectorHello, CONNECTOR_VERSION } from './version.js';
-import { createNetworkWatch, localNetworks } from './networks.js';
+import { createNetworkWatch, localNetworks, ownAddressOn } from './networks.js';
 import { bindAddresses, createPolicy, parseAccessArgs, printable } from './access.js';
 import { listenAll, type Listening, type Refusal } from './listen.js';
 import {
@@ -122,17 +122,20 @@ const VIA_NPM = (globalThis as { goboViaNpm?: boolean }).goboViaNpm === true;
  *
  * Only the downloaded connector. A copy Homebrew owns is upgraded by brew, and
  * replacing it behind brew's back would leave brew wrong about what it
- * installed. npx fetches the latest itself. CI builds and tests it and must not
- * reach out to GitHub from a test. --no-update is the way to say no.
+ * installed. npx fetches the latest itself. Inside the desktop app the
+ * executable is Electron, and swapping the connector over it would destroy the
+ * app. CI builds and tests it and must not reach out to GitHub from a test.
+ * --no-update is the way to say no.
  */
 const AUTO_UPDATE =
   PACKAGED &&
   !UNDER_PACKAGE_MANAGER &&
+  process.versions.electron === undefined &&
   !process.argv.includes('--no-update') &&
   !process.env.CI;
 
 // What a Windows update leaves beside the executable, cleared on the next start.
-if (PACKAGED && !UNDER_PACKAGE_MANAGER) cleanupOld(process.execPath);
+if (PACKAGED && !UNDER_PACKAGE_MANAGER && process.versions.electron === undefined) cleanupOld(process.execPath);
 
 function resolveConfigPath(): string {
   const flag = process.argv.indexOf('--config');
@@ -279,7 +282,7 @@ let udp: Socket | null = null;
  * loop and takes the bridge down, so this is a factory rather than two
  * hand-rolled call sites.
  */
-function createUdpSocket(reason: string): Socket {
+function createUdpSocket(reason: string, ready?: (socket: Socket) => void): Socket {
   const socket = createSocket('udp4');
 
   socket.on('error', (err: NodeJS.ErrnoException) => {
@@ -308,10 +311,48 @@ function createUdpSocket(reason: string): Socket {
         `[bridge] could not enable UDP broadcast: ${(err as Error).message}. Unicast and multicast still work.`,
       );
     }
+    ready?.(socket);
     console.log(`[bridge] UDP socket ready (${reason})`);
   });
 
   return socket;
+}
+
+/** A socket for each network sACN has been told to use, by the address the
+ *  scene gave. Null where this computer is not on that network. */
+const _sacnSockets = new Map<string, Socket | null>();
+
+/**
+ * The socket whose multicast leaves by the network `address` is on.
+ *
+ * Without one, the system sends multicast by whichever network it likes best.
+ * On a laptop with wifi on, that is the wifi and not the cable to the rig.
+ */
+function multicastSocket(address: string): Socket | null {
+  const known = _sacnSockets.get(address);
+  if (known !== undefined) return known;
+  const own = ownAddressOn(address, ownNetworks());
+  if (own === null) {                             // checkTarget() says so
+    _sacnSockets.set(address, null);
+    return null;
+  }
+  const socket = createUdpSocket(`sACN on ${own}`, (s) => {
+    try {
+      s.setMulticastInterface(own);
+    } catch (err) {
+      _status.raise('socket', 'error', `sACN cannot use the network of ${own}: ${(err as Error).message}`);
+    }
+  });
+  socket.on('close', () => { if (_sacnSockets.get(address) === socket) _sacnSockets.delete(address); });
+  _sacnSockets.set(address, socket);
+  return socket;
+}
+
+/** Start again after a network came or went: a socket can outlive its cable. */
+function forgetSacnSockets(): void {
+  const sockets = [..._sacnSockets.values()];
+  _sacnSockets.clear();
+  for (const socket of sockets) socket?.close();
 }
 
 if (config.mode === 'artnet' || config.mode === 'sacn' || config.mode === 'osc') {
@@ -332,7 +373,7 @@ const _status = createStatusBoard({
 });
 
 const _output = createOutput({
-  socket: () => udp,
+  socket: (network) => (network === undefined ? udp : multicastSocket(network)),
   onSendError: reportSendError,
   onSendOk: reportSendOk,
   onProblem: (id, text) => {
@@ -341,6 +382,9 @@ const _output = createOutput({
   },
   mockInterval: () => config.mock?.logIntervalFrames ?? 30,
 });
+
+/** Told when the rig goes from dark to lit and back. See onDriving(). */
+const _drivingListeners = new Set<(driving: boolean) => void>();
 
 /**
  * Which universes are live, who lit them, and how a blackout is repeated. Lives
@@ -357,6 +401,7 @@ const _router = createFrameRouter<Target>({
   // Art-Net a page that has stopped would go on arguing with whatever else
   // drives the same universe. OSC holds its values and mock only logs.
   keepsAlive: (target, lit) => target.mode === 'sacn' || (lit && target.mode === 'artnet'),
+  onDriving: (driving) => { for (const fn of _drivingListeners) fn(driving); },
 });
 
 function ownNetworks(): ReturnType<typeof localNetworks> {
@@ -424,6 +469,13 @@ function checkTarget(): void {
   } else {
     console.error(`[bridge] ${base}`);
     _status.raise('sacn-base', 'warning', base);
+  }
+  _status.clear('sacn-network');
+  if (_target.mode === 'sacn' && _target.network !== undefined && ownAddressOn(_target.network, ownNetworks()) === null) {
+    const mine = ownNetworks().map((n) => n.address).join(' and ') || 'not on a network';
+    const text = `sACN: this computer is not on the network of ${_target.network}, so nothing is sent. This computer is ${mine}`;
+    console.error(`[bridge] ${text}`);
+    _status.raise('sacn-network', 'error', text);
   }
   warnIfSendingToSelf();
 }
@@ -602,7 +654,8 @@ const _heartbeat = createHeartbeat<WebSocket>(() => wss.clients);
 const _networks = createNetworkWatch(ownNetworks, (networks) => {
   console.log('[bridge] the networks on this computer changed');
   tellPages(connectorHello(AUTO_UPDATE, networks));
-  warnIfSendingToSelf();
+  forgetSacnSockets();
+  checkTarget();
 });
 
 /** Fine enough that a universe is re-sent within the second E1.31 asks for. */
@@ -1092,9 +1145,10 @@ listenForUs().then((listening) => {
 
 /**
  * Darken the rig and let go of everything, within half a second. The process is
- * left running, for whoever called to end.
+ * left running, for whoever called to end. The desktop app calls this as it
+ * quits; run on its own, the connector calls it when it is told to stop.
  */
-const shutdown: () => Promise<void> = createShutdown({
+export const shutdown: () => Promise<void> = createShutdown({
   stopInput: () => {
     _stopping = true;
     for (const timer of _timers) clearInterval(timer);
@@ -1112,7 +1166,19 @@ const shutdown: () => Promise<void> = createShutdown({
   flushed: () => _output.flushed(),
 });
 
-stopOnSignals(process, shutdown, (code) => process.exit(code));
+/**
+ * Hear when the rig goes from dark to lit and back, for the desktop app, which
+ * keeps the computer awake while it is lit.
+ */
+export function onDriving(listener: (driving: boolean) => void): void {
+  _drivingListeners.add(listener);
+}
+
+// Inside the desktop app the process is Electron's, and it decides how a signal
+// ends it. It calls shutdown() on the way.
+if (process.versions.electron === undefined) {
+  stopOnSignals(process, shutdown, (code) => process.exit(code));
+}
 
 /** Open the default browser. Best effort: a failure here is not worth exiting
  *  over, since the URL has already been printed. */

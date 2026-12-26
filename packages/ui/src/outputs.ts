@@ -58,6 +58,8 @@ export interface OutputInfo {
   transport: OutputTransport;
   /** Whether a plain browser tab can drive this. */
   browser: Support;
+  /** Whether the desktop build can drive this. */
+  desktop: Support;
   needs: OutputNeed;
   /** One plain paragraph for someone new to all of this. */
   plain: string;
@@ -69,6 +71,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'usb()',
     transport: 'serial',
     browser: 'conditional',
+    desktop: 'yes',
     needs: 'hardware',
     plain:
       'Drives a DMX line out of an Enttec DMX USB Pro box plugged into this computer. '
@@ -79,6 +82,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'td()',
     transport: 'websocket',
     browser: 'conditional',
+    desktop: 'yes',
     needs: 'receiver',
     plain:
       'Hands every frame to TouchDesigner, which puts Art-Net on the network.',
@@ -88,6 +92,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'artnet()',
     transport: 'udp',
     browser: 'no',
+    desktop: 'yes',
     needs: 'connector',
     plain:
       'Sends Art-Net to nodes on your network.',
@@ -97,6 +102,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'sacn()',
     transport: 'udp',
     browser: 'no',
+    desktop: 'yes',
     needs: 'connector',
     plain:
       'Sends sACN (E1.31) multicast to your rig.',
@@ -106,6 +112,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'osc()',
     transport: 'udp',
     browser: 'no',
+    desktop: 'yes',
     needs: 'connector',
     plain:
       'Sends one OSC message per live channel, to a receiver such as TouchDesigner\'s OSC In.',
@@ -115,6 +122,7 @@ export const OUTPUTS: readonly OutputInfo[] = [
     label: 'mock()',
     transport: 'websocket',
     browser: 'no',
+    desktop: 'yes',
     needs: 'connector',
     plain:
       'A dry run. Nothing is driven; the connector prints which channels are live about once a second.',
@@ -123,16 +131,48 @@ export const OUTPUTS: readonly OutputInfo[] = [
 
 // ─── Runtime checks ──────────────────────────────────────────────────────────
 
+/**
+ * The desktop build sets this on window from its preload script. Read through a
+ * local cast rather than a global declaration so the UI still type-checks and
+ * builds in a checkout with no Electron package present.
+ */
+interface DesktopFlag {
+  desktop?: boolean;
+}
+
+/** True only inside the desktop build, where the sender runs in the app. */
+export function isDesktopBuild(): boolean {
+  const g = (globalThis as { gobo?: DesktopFlag }).gobo;
+  return g?.desktop === true;
+}
+
 /** Whether this browser exposes WebSerial at all, which usb() needs. */
 export function isWebSerialAvailable(): boolean {
   return isUsbDmxSupported();
 }
 
-/** Whether something is listening for frames on this machine (the connector,
- *  or npm start). */
+/** Whether something is listening for frames on this machine (connector, or the
+ *  sender inside the desktop build). */
 export function isBridgeConnected(): boolean {
   return isConnected();
 }
+
+/**
+ * A released desktop build, or null while none exists.
+ *
+ * Data rather than markup, so a panel never offers a download that no release
+ * provides. While this is null the panel says "there is no desktop download
+ * yet", so it has to be set when a desktop build ships.
+ */
+export interface DesktopRelease {
+  label: string;
+  url: string;
+}
+
+export const DESKTOP_RELEASE: DesktopRelease | null = {
+  label: 'download the desktop app',
+  url: 'https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest',
+};
 
 /** Where the connector binaries live. */
 export const RELEASES_URL = 'https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest';
@@ -266,6 +306,13 @@ export function outputVerdict(id: OutputId): OutputVerdict {
     };
   }
   if (isHandheld()) return { ready: false, badge: 'needs a computer', reason: HANDHELD_CANNOT };
+  if (isDesktopBuild()) {
+    return {
+      ready: false,
+      badge: 'starting up',
+      reason: 'The desktop version sends this itself, and its sender has not connected yet.',
+    };
+  }
   return {
     ready: false,
     badge: 'needs the connector',
@@ -293,9 +340,11 @@ export function currentOutputId(): OutputId | null {
 /**
  * True when the scene's chosen output needs a program on this machine and none
  * is listening. Drives the lock badge, which is the standing version of the
- * connector banner.
+ * connector banner, so it is silent inside the desktop build where there is
+ * nothing to download.
  */
 export function needsConnectorUnlock(): boolean {
+  if (isDesktopBuild()) return false;
   const id = currentOutputId();
   if (id === null) return false;
   const info = OUTPUTS.find((o) => o.id === id);
@@ -316,6 +365,9 @@ export function needsConnectorUnlock(): boolean {
  * frame it is given and lacks only the fixes made since.
  */
 export function connectorVersionNotice(): ConnectorNotice | null {
+  // The desktop build has its sender inside it, built from the same checkout,
+  // so the two cannot disagree and there is no separate file to replace.
+  if (isDesktopBuild()) return null;
   return connectorNotice(getConnectorInfo());
 }
 
@@ -409,8 +461,8 @@ export const WHY_BROWSER_CANNOT =
   + 'on the network by itself. Every browser enforces this, and gobo cannot switch it off.';
 
 /**
- * The intro when gobo itself is running on this computer: npm start or
- * npm run dev. The sender is already here, so the general intro's
+ * The intro when gobo itself is running on this computer: the desktop app,
+ * npm start or npm run dev. The sender is already here, so the general intro's
  * talk of a connector beside the page would send someone looking for a
  * program they do not need.
  */
@@ -425,18 +477,22 @@ export function panelIntro(can: { serial: boolean; handheld: boolean }): string 
       + 'computer: the other outputs need a USB port or a program running beside the page.';
   }
   return `${can.serial ? 'usb() and td() work in this browser.' : 'td() works in this browser. usb() needs Chrome or Edge.'}`
-    + ' The other outputs send network packets, which a page cannot do, so they need the connector, '
-    + 'a small program that runs on this computer. For a venue with no internet, run gobo itself from '
-    + 'a checkout with npm start, which needs none.';
+    + ' The other outputs send network packets, which a page cannot do, so they need a program running '
+    + 'on this computer: the connector, or gobo itself run locally. For a venue with no internet, use '
+    + 'the desktop app or npm start, which need none.';
 }
 
 /** Why a connector that is running may still not be reached. */
 export const SAFARI_MAY_BLOCK =
   'Safari may not let a website connect to a program on this computer. If the connector is running '
-  + 'and this stays as it is, use Chrome or Edge.';
+  + 'and this stays as it is, use Chrome or Edge, or the desktop app.';
 
 const HANDHELD_CANNOT =
   'A phone or tablet cannot run the program that sends this. Open gobo on a computer to use it.';
+
+export const DESKTOP_PITCH =
+  'The desktop version has the connector built in. Art-Net, sACN, OSC and the dry run work '
+  + 'as soon as it opens.';
 
 /** Message for a scene whose output the page cannot carry on its own. */
 export function blockedOutputMessage(output: string): string {
@@ -648,7 +704,7 @@ export function mountOutputsPanel(opts: {
     what.className = 'connector-status-what';
     // Only the standalone connector starts with the computer. Served locally,
     // the sender is the program that served this page, which someone started.
-    const local = servedLocally();
+    const local = isDesktopBuild() || servedLocally();
     what.textContent = up
       ? local
         ? 'Listening for frames and putting Art-Net, sACN or OSC on the network. It is part of the '
@@ -671,7 +727,7 @@ export function mountOutputsPanel(opts: {
     }
 
     // When it is not running, the next question is how to start it. Folded
-    // into a details element, because there are three routes and each person
+    // into a details element, because there are four routes and each person
     // needs only one.
     if (!up) box.appendChild(renderHowToStart());
     return box;
@@ -681,8 +737,8 @@ export function mountOutputsPanel(opts: {
    * How to start the connector, in a details element the panel opens on
    * demand.
    *
-   * Three routes: the packaged connector most people download, Homebrew, and
-   * the npm package. Each says
+   * Four routes: the packaged connector most people download, Homebrew, the
+   * npm package, and the desktop app with the connector built in. Each says
    * what you end up with, so nobody follows the wrong one and wonders why
    * there is no window.
    */
@@ -736,6 +792,13 @@ export function mountOutputsPanel(opts: {
         body: 'Runs the latest version without installing anything. It stops when you close the terminal.',
         code: 'npx gobo-connector@latest',
       },
+      {
+        title: 'desktop app',
+        body:
+          'This same app with the connector built in, so there is nothing to start and nothing for '
+          + 'the browser to allow.',
+        link: { href: RELEASES_URL, label: 'download the desktop app' },
+      },
     ];
 
     for (const r of routes) {
@@ -783,7 +846,7 @@ export function mountOutputsPanel(opts: {
 
     const intro = document.createElement('p');
     intro.className = 'outputs-intro';
-    intro.textContent = servedLocally()
+    intro.textContent = isDesktopBuild() || servedLocally()
       ? PANEL_INTRO_LOCAL
       : panelIntro({ serial: isWebSerialAvailable(), handheld: isHandheld() });
     bodyEl.appendChild(intro);
@@ -938,11 +1001,11 @@ export function mountOutputsPanel(opts: {
     why.textContent = WHY_BROWSER_CANNOT;
     foot.appendChild(why);
 
-    // No download offers on a page served from this computer (npm start and
-    // npm run dev run the sender alongside), or while a connector is up, where
-    // a download offer under a green light suggests the running one is the
-    // wrong one.
-    if (!servedLocally() && !isBridgeConnected()) {
+    // No download offers inside the desktop build (the sender is in the app),
+    // on a page served from this computer (npm start and npm run dev run the
+    // sender alongside), or while a connector is up, where a download offer
+    // under a green light suggests the running one is the wrong one.
+    if (!isDesktopBuild() && !servedLocally() && !isBridgeConnected()) {
       const note = document.createElement('p');
       note.className = 'outputs-note';
       note.textContent = hasSeenConnector()
@@ -963,7 +1026,25 @@ export function mountOutputsPanel(opts: {
       dl.textContent = 'download the connector';
       actions.appendChild(dl);
 
+      if (DESKTOP_RELEASE) {
+        const desktop = document.createElement('a');
+        desktop.className = 'scene-action';
+        desktop.href = DESKTOP_RELEASE.url;
+        desktop.target = '_blank';
+        desktop.rel = 'noopener';
+        desktop.textContent = DESKTOP_RELEASE.label;
+        actions.appendChild(desktop);
+      }
+
       foot.appendChild(actions);
+
+      const desktopLine = document.createElement('p');
+      desktopLine.className = 'outputs-note';
+      // Mention the desktop version only when a release exists to download.
+      desktopLine.textContent = DESKTOP_RELEASE
+        ? DESKTOP_PITCH
+        : 'There is no desktop download yet, so Art-Net, sACN and OSC need the connector.';
+      foot.appendChild(desktopLine);
     }
 
     bodyEl.appendChild(foot);

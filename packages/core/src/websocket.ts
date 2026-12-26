@@ -491,9 +491,9 @@ function aimField(aims: Record<string, readonly number[]>): { aim?: Record<strin
  * Darken every universe that has carried light, on every output. This is stop.
  * Heads stay pointing where they are.
  *
- * Sends the dark frame each time it is called, dark already or not: a packet
- * can be lost on the way to the rig, and pressing stop again is what anyone
- * does when the lights stay on. It never waits behind a backlog, and with the connection
+ * Sends the dark frame each time it is called, dark already or not: a packet can be
+ * lost on the way to the rig, and pressing stop again is what anyone does when
+ * the lights stay on. It never waits behind a backlog, and with the connection
  * down it is sent as soon as the connection returns. The message is marked, so
  * the connector repeats it even where it thinks the universe is dark already.
  */
