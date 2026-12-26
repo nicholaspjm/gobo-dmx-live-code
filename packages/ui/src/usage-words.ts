@@ -123,6 +123,12 @@ const SITES: [RegExp, string][] = [
   [/(^|\.)patreon\.com$/, 'patreon'],
 ];
 
+/** Apps that open links in a browser of their own and often do not say so. */
+const APPS: [RegExp, string][] = [
+  [/Instagram/, 'instagram'], [/FBAN|FBAV/, 'facebook'], [/LinkedInApp/, 'linkedin'],
+  [/musical_ly|Bytedance|TikTok/i, 'tiktok'], [/Twitter/, 'x'],
+];
+
 /**
  * Where a visit came from, as one of a fixed list.
  *
@@ -130,10 +136,12 @@ const SITES: [RegExp, string][] = [
  * app on a phone does not pass on where it was. Anything not in the list is
  * 'other', and the address is never kept.
  */
-export function sourceOf(referrer: string, search: string, sharedScene: boolean): string {
+export function sourceOf(referrer: string, search: string, sharedScene: boolean, userAgent = ''): string {
   const said = new URLSearchParams(search).get('from');
   if (said !== null && contract.counts.visit.names.includes(said)) return said;
   if (sharedScene) return 'scene-link';
+  const app = APPS.find(([re]) => re.test(userAgent))?.[1];
+  if (app !== undefined) return app;
   let host: string;
   try { host = new URL(referrer).hostname.toLowerCase(); } catch { return 'direct'; }
   if (/^(www\.)?gobolive\.cc$/.test(host)) return 'direct';

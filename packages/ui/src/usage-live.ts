@@ -51,10 +51,13 @@ interface Signals {
   userAgent: string;
 }
 
+/** Programs that open pages and run what is on them, link previews included. */
+const ROBOTS = /headless|bot\b|crawl|spider|slurp|facebookexternalhit|facebookcatalog|externalagent|embedly|preview|lighthouse|pagespeed|inspectiontool|phantom|puppeteer|playwright|selenium|validator|archive\.org/i;
+
 /** Why this copy says nothing whatever is chosen, or null when it may. */
 export function mustStop(nav: Signals, hostname: string, desktop: boolean): UsageStop | null {
   if (nav.doNotTrack === '1' || nav.doNotTrack === 'yes' || nav.globalPrivacyControl === true) return 'asked-not-to';
-  if (nav.webdriver === true || /Headless|bot\b|crawl|spider|Lighthouse|PhantomJS/i.test(nav.userAgent)) return 'robot';
+  if (nav.webdriver === true || nav.userAgent === '' || ROBOTS.test(nav.userAgent)) return 'robot';
   // npm start, a checkout, somebody's own copy: all somebody else's business.
   if (!desktop && !/^(www\.)?gobolive\.cc$/.test(hostname)) return 'elsewhere';
   return null;
@@ -79,7 +82,7 @@ export function startUsage(page: string, version: string, sharedScene = false): 
       // An iPad says it is a Mac.
       system: isHandheld() && /Macintosh/.test(nav.userAgent) ? 'ios' : systemFamily(systemName(nav.userAgent, nav.userAgentData?.platform)),
       stop: mustStop(nav, location.hostname, desktop),
-      source: desktop ? 'direct' : sourceOf(document.referrer, location.search, sharedScene),
+      source: desktop ? 'direct' : sourceOf(document.referrer, location.search, sharedScene, nav.userAgent),
       usedBefore: before,
       offAtInstall: app?.usageOff === true,
     });

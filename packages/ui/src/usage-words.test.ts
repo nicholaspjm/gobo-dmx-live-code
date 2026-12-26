@@ -86,6 +86,13 @@ describe('where a visit came from', () => {
     expect(sourceOf(referrer, search, false)).toBe(name);
     expect(contract.counts.visit.names).toContain(name);
   });
+  it('is the app whose own browser it is, which often gives no address', () => {
+    const phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/23B85';
+    expect(sourceOf('', '', false, `${phone} Instagram 410.0`)).toBe('instagram');
+    expect(sourceOf('', '', false, `${phone} musical_ly_2026`)).toBe('tiktok');
+    expect(sourceOf('', '', false, `${phone} [FBAN/FBIOS]`)).toBe('facebook');
+    expect(sourceOf('', '', false, phone)).toBe('direct');
+  });
   it('is the link when it was opened from a shared scene', () => {
     expect(sourceOf('https://discord.com/', '', true)).toBe('scene-link');
   });
@@ -106,6 +113,8 @@ describe('who is left out', () => {
     expect(mustStop({ ...person, webdriver: true }, 'gobolive.cc', false)).toBe('robot');
     expect(mustStop({ userAgent: 'Mozilla/5.0 HeadlessChrome/143.0' }, 'gobolive.cc', false)).toBe('robot');
     expect(mustStop({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'gobolive.cc', false)).toBe('robot');
+    expect(mustStop({ userAgent: 'facebookexternalhit/1.1' }, 'gobolive.cc', false)).toBe('robot');
+    expect(mustStop({ userAgent: '' }, 'gobolive.cc', false)).toBe('robot');
   });
   it('every other copy', () => {
     for (const host of ['localhost', '127.0.0.1', '192.168.1.4', 'gobolive.cc.example.com', 'notgobolive.cc', '']) {

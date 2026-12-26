@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import contract from './usage-contract.json';
 import { EXAMPLES } from './examples.js';
+import { HELP_ENTRIES } from './help-data.js';
 import type { Settings } from './settings.js';
 import { THEME_LIST } from './themes.js';
 import type { Usage } from './usage.js';
@@ -84,5 +86,34 @@ describe('the contract', () => {
   it('knows every bundled scene and theme', () => {
     expect([...contract.counts.example.names].sort()).toEqual(EXAMPLES.map((e) => e.id).sort());
     expect([...contract.counts.theme.names].sort()).toEqual(THEME_LIST.map((t) => t.id).sort());
+  });
+  it('knows every function in the docs', () => {
+    const known = new Set(contract.events.function.names);
+    const names = HELP_ENTRIES.map((e) => (e.context !== 'command' ? `.${e.label}` : e.label));
+    // The shortcuts have entries too, and are no word in a scene.
+    expect(names.filter((n) => !known.has(n) && !n.includes('+'))).toEqual([]);
+  });
+  // A name that is not in the list is dropped without a word, so a typo would
+  // only show as a number that never moves.
+  it('has every name the code counts', () => {
+    const here = new URL('.', import.meta.url);
+    const missing: string[] = [];
+    let seen = 0;
+    for (const file of readdirSync(here).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+      const text = readFileSync(new URL(file, here), 'utf8');
+      for (const [, call, kind, name] of text.matchAll(/usage\.(count|step|problem|detail)\('([\w-]+)'(?:, '([\w-]+)')?/g)) {
+        seen++;
+        const names: Record<string, string[] | undefined> = {
+          count: (contract.counts as Record<string, { names: string[] }>)[kind]?.names,
+          step: contract.counts.step.names,
+          problem: contract.problems.names,
+          detail: (contract.events as Record<string, { names?: string[] }>)[kind]?.names ?? Object.keys(contract.events.setting.choices),
+        };
+        const word = call === 'count' || call === 'detail' ? name : kind;
+        if (names[call] === undefined || (word !== undefined && !names[call].includes(word))) missing.push(`${file}: ${call} ${kind} ${name ?? ''}`);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(seen).toBeGreaterThan(40);
   });
 });
