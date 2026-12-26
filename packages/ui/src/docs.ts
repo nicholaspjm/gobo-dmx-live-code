@@ -10,7 +10,7 @@
 
 import { APP_VERSION } from '@gobo/core/connector-version';
 
-import { EXAMPLES } from './examples.js';
+import { EXAMPLES, type ExampleKind } from './examples.js';
 import { canTry } from './try-example.js';
 
 /** Raised by a docs link that opens another panel page; main.ts opens it. */
@@ -106,6 +106,16 @@ export const DOC_TABS: Array<{ id: DocCategory; label: string }> = [
 
 const DEFAULT_TAB: DocCategory = 'welcome';
 
+/** The rows of one kind of bundled scene. */
+function bundled(kind: ExampleKind): DocEntry[] {
+  return EXAMPLES.filter((ex) => ex.kind === kind).map((ex) => ({
+    name: ex.label,
+    signature: `${ex.code.split('\n').length} lines`,
+    description: ex.blurb,
+    loadExample: ex.id,
+  }));
+}
+
 export const DOCS: DocSection[] = [
   // ─── examples ───────────────────────────────────────────────────────────
   // Everything that puts a scene in the editor is on this tab, so your own come
@@ -133,15 +143,23 @@ export const DOCS: DocSection[] = [
   // or removed in examples.ts appears or disappears here with no second edit.
   {
     category: 'examples',
-    title: 'bundled scenes',
+    title: 'one idea each',
+    blurb: 'Short scenes to learn from. The commented lines swap in for the live one above them.',
+    entries: bundled('lesson'),
+  },
+  {
+    category: 'examples',
+    title: 'starter scenes',
     blurb:
-      'Working scenes to read or take apart, shortest first. Some of them flash: the showcase, the drop in the self-playing set and any strobe pattern can flash fast enough to trigger seizures, so warn an audience. Each has a short link too: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
-    entries: EXAMPLES.map((ex) => ({
-      name: ex.label,
-      signature: `${ex.code.split('\n').length} lines`,
-      description: ex.blurb,
-      loadExample: ex.id,
-    })),
+      'Common rigs with a few looks ready to pick. Open the closest one, put in your own lights and addresses, and play. Strobe and blinder scenes flash, so warn an audience.',
+    entries: bundled('starter'),
+  },
+  {
+    category: 'examples',
+    title: 'longer scenes',
+    blurb:
+      'To read or take apart. The showcase and the drop in the self-playing set flash fast enough to trigger seizures, so warn an audience. Every bundled scene has a short link: gobolive.cc/#example=showcase opens the showcase. The docs do as well: gobolive.cc/#docs=fixtures opens that tab, and #docs=fadeOut looks up the word.',
+    entries: bundled('longer'),
   },
 
   // ─── welcome ────────────────────────────────────────────────────────────
@@ -166,7 +184,7 @@ export const DOCS: DocSection[] = [
     title: 'steps',
     entries: [
       { name: 'your first ten minutes', signature: 'from one light to two looks, step by step', description: '', href: 'https://gobolive.cc/docs/first-ten-minutes/' },
-      { name: 'try a scene',      signature: 'nine short ones, one idea each',         description: '', panelLink: 'scenes' },
+      { name: 'try a scene',      signature: 'starters for common rigs, and short lessons',       description: '', panelLink: 'scenes' },
       { name: 'write patterns',   signature: "sine · '1 - 1 -' · .slow · .every",       description: '', tabLink: 'patterns' },
       { name: 'chases and fades', signature: '.each · .fadeOut · .across · all',       description: '', tabLink: 'chases and fades' },
       { name: 'looks',            signature: 'verse: { … } · cue(verse, chorus)',       description: '', tabLink: 'looks' },
@@ -663,7 +681,7 @@ export const DOCS: DocSection[] = [
         name: 'chase: .each',
         signature: 'group.each(pattern, spread = 1)',
         description:
-          "Every light in the group runs the pattern, each a step later than the one before: a phase spread. The steps add up to spread cycles across the group. Set a colour first and the chase runs in it.",
+          "Every light in the group runs the pattern, each a step later than the one before: a phase spread. It goes from the first light to the last, and backwards with a minus sign, as in .each(pattern, -1). The steps add up to spread cycles across the group. Set a colour first and the chase runs in it.",
         example: "pars.color(amber)\npars.each('1 - - -'.fadeOut(2))        // a chase with tails\npars.each(sine.slow(4), 4)             // a slow wave",
       },
       {
@@ -1173,7 +1191,7 @@ export const DOCS: DocSection[] = [
         name: '.each',
         signature: '.each(pattern, spread = 1)',
         description:
-          "Run one gesture across the whole group in order: every light runs the pattern, each a step later than the one before, which is what a desk calls a phase spread. The steps add up to spread cycles across the group, one bar by default, so a slow pattern often wants a spread to match its length. It is the same on a strip, so a chase written for one strip works across a rig of mixed fixtures. The pattern is a level; colour stays wherever .color() put it.",
+          "Run one gesture across the whole group in order: every light runs the pattern, each a step later than the one before, which is what a desk calls a phase spread. The steps add up to spread cycles across the group, one bar by default, so a slow pattern often wants a spread to match its length. A negative spread runs it from the last light to the first. It is the same on a strip, so a chase written for one strip works across a rig of mixed fixtures. The pattern is a level; colour stays wherever .color() put it.",
         example:
           "const rig = group(washA, washB, bar.pixels, strip)\nrig.each(sine.slow(4), 4)                  // one ramp, whole rig\nrig.each(mini('1 - - -').fadeOut(2))       // a chase with tails",
       },

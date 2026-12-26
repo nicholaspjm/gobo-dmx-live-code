@@ -136,6 +136,66 @@ describe('the short scenes', () => {
   });
 });
 
+describe('the starter scenes', () => {
+  /** Load one with the public fixtures in place, as the app has them. */
+  async function starter(id: string): Promise<string> {
+    const { getExample } = await import('./examples.js');
+    const { readFileSync } = await import('node:fs');
+    const code = getExample(id)!.code;
+    for (const file of new Set([...code.matchAll(/fixture\(\d+, '([\w-]+)'/g)].map((m) => m[1]))) {
+      const url = new URL(`../../../fixtures/${file}.json`, import.meta.url);
+      let text: string;
+      try { text = readFileSync(url, 'utf8'); } catch { continue; }   // a built-in type
+      const { id: name, def } = JSON.parse(text) as { id: string; def: Parameters<typeof core.defineFixture>[1] };
+      core.defineFixture(name, def);
+    }
+    return code;
+  }
+
+  const LOOKS: Record<string, number> = {
+    'one-light': 4, pars: 4, 'two-heads': 4, blinders: 4, 'pixel-bars': 4, tape: 4, band: 5, 'slow-room': 0,
+  };
+
+  it('are the ones listed as starters', async () => {
+    const { EXAMPLES } = await import('./examples.js');
+    expect(EXAMPLES.filter((e) => e.kind === 'starter').map((e) => e.id).sort())
+      .toEqual([...Object.keys(LOOKS), 'small-rig'].sort());
+  });
+
+  it.each(Object.keys(LOOKS))('%s: every look runs clean and is different, and every light is used', async (id) => {
+    const code = await starter(id);
+    expect(code).not.toContain('=>');
+    core.resetCues();
+    const first = core.evalCode(code);
+    expect(first.error ?? null).toBeNull();
+    expect(first.warning ?? null).toBeNull();
+    const looks = [...core.getCues()];
+    expect(looks).toHaveLength(LOOKS[id]);
+    // The line at the top says which keys, so it has to be right.
+    if (looks.length > 0) expect(code.slice(0, 300)).toContain(`alt+${looks.length}`);
+    const seen = new Set<string>();
+    const lit = new Set<number>();
+    for (const look of looks.length > 0 ? looks : [null]) {
+      if (look !== null) core.selectCue(look);
+      expect(core.evalCode(code).warning ?? null, look ?? id).toBeNull();
+      let light = 0;
+      for (let t = 0.03; t < 8; t += 0.11) {
+        core.tick(t);
+        for (const f of core.getSimFixtures()) {
+          const from = f.startChannel - 1;
+          const on = core.getUniverseBuffer(0).slice(from, from + f.channelCount).some((v) => v > 0);
+          if (on) { lit.add(f.startChannel); light++; }
+        }
+      }
+      expect(light, look ?? id).toBeGreaterThan(0);
+      expect(core.getQueryFailures(), look ?? id).toEqual([]);
+      seen.add(picture());
+    }
+    expect(seen.size).toBe(Math.max(1, looks.length));
+    expect(lit.size).toBe(core.getSimFixtures().length);
+  });
+});
+
 describe('Strudel written as Strudel writes it', () => {
   it('a chain can start on a quoted pattern', () => {
     run("const w = fixture(1, 'dim')\nw.dim(\"1 0\".fast(2))");
@@ -233,6 +293,29 @@ describe('all() is the grand master', () => {
   it('scales the colour of a fixture without one', () => {
     run("const w = fixture(1, 'rgb')\nw.color(red)\nall(mul(0.5))");
     expect(at(0.1)).toBe(128);
+  });
+
+  it.each([
+    ["'1'.across(0)", [128, 0]],
+    ["'1'.across(0).fadeOut(1)", [128, 0]],
+    ["'1 0'.jux(rev)", [128, 0]],
+    ["'0.5'.fan(1)", [0, 128]],
+    ["'1'.gain(0.5)", [64, 64]],
+    ["'1'.velocity(0.5)", [64, 64]],
+    ["'1 0'.echo(2, 0.5, 0.5)", [128, 128]],
+  ])('scales %s', (pattern, levels) => {
+    run(`const g = group(fixture(1, 'dim'), fixture(2, 'dim'))\ng.dim(${pattern})\nall(mul(0.5))`);
+    core.tick(0.1);
+    expect(Array.from(core.getUniverseBuffer(0).slice(0, 2))).toEqual(levels);
+  });
+
+  it('puts every one of them out at 0', () => {
+    run("const g = group(fixture(1, 'dim'), fixture(2, 'dim-rgb'), rgbStrip(10, 4))\ng.color(red)\ng.dim('1*4'.across(rand).fadeOut(2))\nall(mul(0))");
+    for (let t = 0; t < 2; t += 0.07) {
+      core.tick(t);
+      const buf = core.getUniverseBuffer(0);
+      expect([buf[0], buf[1], ...buf.slice(9, 21)].every((v) => v === 0)).toBe(true);
+    }
   });
 
   it('never moves a head', () => {
@@ -601,14 +684,14 @@ describe('a fan', () => {
 describe('a colour chase', () => {
   it('each() of a pattern of colours puts them on the lights a step apart', () => {
     run("const a = fixture(1, 'rgb')\nconst b = fixture(4, 'rgb')\ngroup(a, b).each('<red blue>')");
-    core.tick(0.6);
-    expect(Array.from(core.getUniverseBuffer(0).slice(0, 6))).toEqual([255, 0, 0, 0, 0, 255]);
+    core.tick(1.1);   // the first light is on to blue, the second half a bar behind it
+    expect(Array.from(core.getUniverseBuffer(0).slice(0, 6))).toEqual([0, 0, 255, 255, 0, 0]);
   });
 
   it('rolls a palette along a strip', () => {
     run("const s = rgbStrip(1, 2)\ns.each(mini('<0 1>').palette([red, green]))");
-    core.tick(0.6);
-    expect(Array.from(core.getUniverseBuffer(0).slice(0, 6))).toEqual([255, 0, 0, 0, 255, 0]);
+    core.tick(1.1);
+    expect(Array.from(core.getUniverseBuffer(0).slice(0, 6))).toEqual([0, 255, 0, 255, 0, 0]);
   });
 });
 
@@ -639,12 +722,61 @@ describe('what the review found', () => {
 
   it('a fade keeps where across() put each step', () => {
     run("const ls = [1, 2, 3, 4].map((c) => fixture(c, 'dim'))\ngroup(...ls).dim(mini('1*4').across(mini('0 0.33 0.66 1')).fadeOut(0.5))");
-    core.tick(0.1);
-    expect(Array.from(core.getUniverseBuffer(0).slice(0, 4))).toEqual([255, 0, 0, 0]);
-    core.tick(0.8);
-    const late = Array.from(core.getUniverseBuffer(0).slice(0, 4));
-    expect(late[3]).toBe(255);
-    expect(late[0]).toBe(0);
+    const row = (t: number): number[] => { core.tick(t); return Array.from(core.getUniverseBuffer(0).slice(0, 4)); };
+    // Half a beat of tail is an eighth of a bar, so by 0.1 the last step of
+    // the bar before has a fifth of its tail left.
+    expect(row(0.1)).toEqual([255, 0, 0, 51]);
+    expect(row(0.3125).map((v) => Math.round(v / 51))).toEqual([3, 5, 0, 0]);   // the first light going out as the second is up
+    expect(row(0.8)[3]).toBe(255);
+    expect(row(0.8)[0]).toBe(0);
+  });
+
+  it('a fade after jux() gives each half its own tail', () => {
+    run("const ls = [1, 2, 3, 4].map((c) => fixture(c, 'dim'))\ngroup(...ls).dim('1 - 1 -'.jux(rev).fadeOut(1))");
+    core.tick(0.375);   // the right half is on, the left half halfway out
+    expect(Array.from(core.getUniverseBuffer(0).slice(0, 4))).toEqual([128, 128, 255, 255]);
+  });
+
+  describe('a strip is a row of lights to .across(), .jux() and .fan()', () => {
+    const reds = (t: number, count = 4, stride = 3): number[] => {
+      core.tick(t);
+      return Array.from({ length: count }, (_, i) => core.getUniverseBuffer(0)[i * stride]);
+    };
+
+    it('.dim() places a step on the colour the strip has', () => {
+      run("const s = rgbStrip(1, 4)\ns.color(red)\ns.dim('1 1'.across('0 1'))");
+      expect(reds(0.1)).toEqual([255, 0, 0, 0]);
+      expect(reds(0.6)).toEqual([0, 0, 0, 255]);
+    });
+
+    it('.dim() still puts one level on all of it when nothing is placed', () => {
+      run("const s = rgbStrip(1, 4)\ns.color(red)\ns.dim('1 0.4')");
+      expect(reds(0.1)).toEqual([255, 255, 255, 255]);
+      expect(reds(0.6)).toEqual([102, 102, 102, 102]);
+    });
+
+    it('.jux() splits it in half, on every kind of strip', () => {
+      for (const [strip, stride] of [['rgbStrip', 3], ['rgbwStrip', 4], ['monoStrip', 1]] as const) {
+        core.clearDefs();
+        run(`const s = ${strip}(1, 4)\n${stride === 1 ? 's.fill(1)' : 's.color(red)'}\ns.dim('1 0'.jux(rev))`);
+        expect(reds(0.1, 4, stride), strip).toEqual([255, 255, 0, 0]);
+        expect(reds(0.6, 4, stride), strip).toEqual([0, 0, 255, 255]);
+      }
+    });
+
+    it('a colour, a component and .fan() are placed too', () => {
+      run("const s = rgbStrip(1, 4)\ns.color('red'.across(1))");
+      expect(reds(0.1)).toEqual([0, 0, 0, 255]);
+      run("const s = rgbStrip(1, 4)\ns.red('1'.across(0))");
+      expect(reds(0.1)).toEqual([255, 0, 0, 0]);
+      run("const s = rgbStrip(1, 3)\ns.color(red)\ns.dim('0.5'.fan(1))");
+      expect(reds(0.1, 3)).toEqual([0, 128, 255]);
+    });
+
+    it('follows the picture on a strip wired back and forth', () => {
+      run("const s = rgbStrip(1, 4, 0, { columns: 2, serpentine: true })\ns.color(red)\ns.dim('1'.across(1))");
+      expect(reds(0.1)).toEqual([0, 0, 1, 0].map((v) => v * 255));
+    });
   });
 
   it('a quoted raw DMX number keeps its meaning', () => {
@@ -654,12 +786,36 @@ describe('what the review found', () => {
 });
 
 describe('each() with a pattern', () => {
+  /** Which light is lit in each step of a bar cut into as many steps as lights. */
+  const order = (count: number, stride: number): number[] =>
+    Array.from({ length: count }, (_, k) => {
+      core.tick((k + 0.5) / count);
+      return Array.from({ length: count }, (_u, i) => core.getUniverseBuffer(0)[i * stride]).indexOf(255);
+    });
+
+  it('runs a chase from the first light to the last, and backwards for a negative spread', () => {
+    const rig = "const rig = group(fixture(1, 'dim'), fixture(2, 'dim'), fixture(3, 'dim'), fixture(4, 'dim'))\n";
+    run(`${rig}rig.each('1 - - -')`);
+    expect(order(4, 1)).toEqual([0, 1, 2, 3]);
+    run(`${rig}rig.each('1 - - -', -1)`);
+    expect(order(4, 1)).toEqual([0, 3, 2, 1]);
+    run("rgbStrip(1, 4).each('1 - - -')");
+    expect(order(4, 3)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('eachXY() sweeps left to right, and down', () => {
+    run("rgbStrip(1, 4, 0, { columns: 4 }).eachXY('1 - - -')");
+    expect(order(4, 3)).toEqual([0, 1, 2, 3]);
+    run("rgbStrip(1, 4, 0, { columns: 1 }).eachXY('1 - - -', 0, 1)");
+    expect(order(4, 3)).toEqual([0, 1, 2, 3]);
+  });
+
   it('is the function form with the same phase spread', () => {
     const rig = "const a = fixture(1, 'dim')\nconst b = fixture(2, 'dim')\nconst c = fixture(3, 'dim')\nconst d = fixture(4, 'dim')\nconst rig = group(a, b, c, d)\n";
     run(`${rig}rig.each(sine.slow(2), 2)`);
     const byPattern = [0.3, 1.1].map((t) => { core.tick(t); return Array.from(core.getUniverseBuffer(0).slice(0, 4)); });
     core.clearDefs();
-    run(`${rig}rig.each((p) => sine.early(p).slow(2))`);
+    run(`${rig}rig.each((p) => sine.late(p).slow(2))`);
     const byFunction = [0.3, 1.1].map((t) => { core.tick(t); return Array.from(core.getUniverseBuffer(0).slice(0, 4)); });
     expect(byPattern).toEqual(byFunction);
   });

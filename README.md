@@ -45,7 +45,7 @@ New to it? [Your first ten minutes](docs/first-ten-minutes.md) goes from one lig
 - Follows a MIDI clock from a DJ mixer, Ableton, a drum machine or a Strudel tab
 - Opens with no internet in a browser that has opened it before
 - A share link that holds the whole scene, with no server involved
-- Fifteen bundled scenes, on the scenes tab, from two lines to a full set on a real rig
+- 23 bundled scenes, on the scenes tab: short ones to learn from, starters for common rigs, and a full set
 - 2,271 real lights by make and model, from the [Open Fixture Library](https://github.com/OpenLightingProject/open-fixture-library) and [QLC+](https://github.com/mcallegari/qlcplus), searchable on the fixtures tab and in autocomplete. Imports GDTF, QLC+, Open Fixture Library and gobo files.
 - Built-in, library, saved and session fixtures on one fixtures tab. The add to scene button on any of them writes the `fixture()` lines for as many as you own, at the next free address
 - The outputs panel lists the networks your computer is on and writes the `artnet()` line that reaches them, finds the Art-Net nodes on them, and says when a scene sends somewhere the rig cannot hear
@@ -248,25 +248,27 @@ in two tabs, the one edited last is what a refresh brings back.
 (details below). The same dialog can give you the code as plain text instead, for a scene too long
 to paste as a link.
 
-The bundled scenes live under the panel's **docs** tab, on its examples sub-tab. Nine of them teach
-one idea each in a few lines: a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a
-pixel grid, moving heads, looks and cues, and a scene that needs no lights at all. After those come
-*four pars and a strobe* (a small real rig), *language tour* (most of the language in one file),
-*one custom fixture*, *a set that plays itself*, and *showcase* (a set to perform against a 124 BPM
-track). Most are files in `demos/`. Each has a short link of its own, such as
-`https://gobolive.cc/#example=light-show`; the last word is the scene's id in
-`packages/ui/src/examples.ts`. The docs have links too: `https://gobolive.cc/#docs=fixtures` opens
-that tab, and any other word, `#docs=fadeOut`, is looked up.
+The bundled scenes are on the panel's **scenes** tab, in three lists. **One idea each** has ten short
+ones: a rhythm in quotes, colours in time, fades, a chase, a pixel strip, a pixel grid, moving heads,
+looks and cues, a scene that needs no lights at all, and the two lines gobo opens with. **Starter
+scenes** are common rigs with a few looks ready to pick: one light, a row of pars, two moving heads,
+a strobe and blinders, pixel bars, LED tape, a band on a small stage, a slow room, and four pars with
+a strobe. Open the closest one and put in your own lights and addresses. **Longer scenes** has
+*language tour* (most of the language in one file), *one custom fixture*, *a set that plays itself*
+and *showcase* (a set to perform against a 124 BPM track). Most are files in `demos/`. Each has a
+short link of its own, such as `https://gobolive.cc/#example=light-show`; the last word is the
+scene's id in `packages/ui/src/examples.ts`. The docs have links too:
+`https://gobolive.cc/#docs=fixtures` opens that tab, and any other word, `#docs=fadeOut`, is looked up.
 
-> **Some scenes flash.** The showcase, the drop in the self-playing set and any strobe pattern can
-> flash fast enough to trigger seizures in people with photosensitive epilepsy. Warn an audience
-> before you use them.
+> **Some scenes flash.** The showcase, the drop in the self-playing set, *a strobe and two blinders*
+> and any strobe pattern can flash fast enough to trigger seizures in people with photosensitive
+> epilepsy. Warn an audience before you use them.
 
 ### Files
 
 `Ctrl+S` saves the scene to a `.js` file. `Ctrl+O` (`Cmd+O` on a Mac) opens one, and so does
 dropping it on the page. **new scene**, **open a file** and **save to a file** are also at the top
-of the examples sub-tab. The file is the code and nothing else, so any text editor highlights it,
+of the scenes tab. The file is the code and nothing else, so any text editor highlights it,
 git diffs it line by line, and pasting it into gobo does the same as opening it. A scene that lives
 only in this browser cannot be carried to the laptop going to the gig, kept in git, or backed up.
 

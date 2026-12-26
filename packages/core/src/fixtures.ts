@@ -2785,19 +2785,20 @@ export function rgbStrip(
       if (args.length === 0 || (args.length >= 3 && !everyArgIsColour(args))) {
         const [r, g, b] = channelValues(args, ['r', 'g', 'b'], '.fill()');
         for (let i = 0; i < pixelCount; i++) {
-          const base = startChannel + i * 3;
-          uni(universe, base,     r);
-          uni(universe, base + 1, g);
-          uni(universe, base + 2, b);
+          const base = startChannel + geo.seq(i) * 3;
+          uni(universe, base,     placeAcross(r, i, pixelCount));
+          uni(universe, base + 1, placeAcross(g, i, pixelCount));
+          uni(universe, base + 2, placeAcross(b, i, pixelCount));
         }
         return;
       }
       // A colour, several colours, a palette, or a pattern of colour tokens.
       // Several stops spread across the strip, endpoint to endpoint. One stop
       // repeats by identity, so `.fill(red)` sets every pixel to red.
-      const run = readColorRun(args, pixelCount, '.fill()');
+      const placed = placedColours(args, pixelCount, '.fill()');
+      const run = placed ?? readColorRun(args, pixelCount, '.fill()');
       for (let i = 0; i < pixelCount; i++) {
-        const base = startChannel + i * 3;
+        const base = startChannel + (placed ? geo.seq(i) : i) * 3;
         const c = run[i];
         const [r, g, b] = channelValues([c.r, c.g, c.b], ['r', 'g', 'b'], `.fill() pixel ${i}`);
         uni(universe, base,     r);
@@ -2814,7 +2815,7 @@ export function rgbStrip(
     },
 
     dim(...v) {
-      dimWithout({ universe, channels: lamps, white: lamps }, channelValue(v, '.dim()'));
+      dimStrip(channelValue(v, '.dim()'), { universe, startChannel, pixelCount, stride: 3, order: (i) => geo.seq(i) });
     },
 
     full() {
@@ -2915,21 +2916,21 @@ export function rgbStrip(
     red(...args) {
       const v = channelValue(args, '.red()');
       for (let i = 0; i < pixelCount; i++) {
-        uni(universe, startChannel + i * 3, v);
+        uni(universe, startChannel + geo.seq(i) * 3, placeAcross(v, i, pixelCount));
       }
     },
 
     green(...args) {
       const v = channelValue(args, '.green()');
       for (let i = 0; i < pixelCount; i++) {
-        uni(universe, startChannel + i * 3 + 1, v);
+        uni(universe, startChannel + geo.seq(i) * 3 + 1, placeAcross(v, i, pixelCount));
       }
     },
 
     blue(...args) {
       const v = channelValue(args, '.blue()');
       for (let i = 0; i < pixelCount; i++) {
-        uni(universe, startChannel + i * 3 + 2, v);
+        uni(universe, startChannel + geo.seq(i) * 3 + 2, placeAcross(v, i, pixelCount));
       }
     },
 
@@ -3101,7 +3102,7 @@ export function monoStrip(
     },
 
     dim(...v) {
-      dimWithout({ universe, channels: lamps, white: lamps }, channelValue(v, '.dim()'));
+      dimStrip(channelValue(v, '.dim()'), { universe, startChannel, pixelCount, stride: 1, order: (i) => geo.seq(i) });
     },
 
     full() {
@@ -3138,7 +3139,7 @@ export function monoStrip(
         );
       }
       const level = channelValue(v, '.fill()');
-      for (let i = 0; i < pixelCount; i++) set(i, level);
+      for (let i = 0; i < pixelCount; i++) set(geo.seq(i), placeAcross(level, i, pixelCount));
     },
 
     pixel(index, ...v) {
@@ -3540,9 +3541,10 @@ export function rgbwStrip(
       // lights every emitter.
       // Several stops spread across the strip; one repeats by identity.
       if (everyArgIsColour(args) || (args.length === 1 && (isPalette(args[0]) || isPatternLike(args[0]) || typeof args[0] === 'string'))) {
-        const run = readColorRun(args, pixelCount, '.fill()');
+        const placed = placedColours(args, pixelCount, '.fill()');
+        const run = placed ?? readColorRun(args, pixelCount, '.fill()');
         for (let i = 0; i < pixelCount; i++) {
-          const base = startChannel + i * STRIDE;
+          const base = startChannel + (placed ? geo.seq(i) : i) * STRIDE;
           const c = run[i];
           const [r, g, b] = channelValues([c.r, c.g, c.b], ['r', 'g', 'b'], `.fill() pixel ${i}`);
           uni(universe, base,     r);
@@ -3556,11 +3558,11 @@ export function rgbwStrip(
       // written only when the call names it.
       const [r, g, b, w] = rgbwArgs(args, '.fill()');
       for (let i = 0; i < pixelCount; i++) {
-        const base = startChannel + i * STRIDE;
-        uni(universe, base,     r);
-        uni(universe, base + 1, g);
-        uni(universe, base + 2, b);
-        if (w !== undefined) uni(universe, base + 3, w);
+        const base = startChannel + geo.seq(i) * STRIDE;
+        uni(universe, base,     placeAcross(r, i, pixelCount));
+        uni(universe, base + 1, placeAcross(g, i, pixelCount));
+        uni(universe, base + 2, placeAcross(b, i, pixelCount));
+        if (w !== undefined) uni(universe, base + 3, placeAcross(w, i, pixelCount));
       }
     },
 
@@ -3572,7 +3574,7 @@ export function rgbwStrip(
     },
 
     dim(...v) {
-      dimWithout({ universe, channels: lamps, white: lamps.filter((_, i) => i % 4 < 3) }, channelValue(v, '.dim()'));
+      dimStrip(channelValue(v, '.dim()'), { universe, startChannel, pixelCount, stride: STRIDE, order: (i) => geo.seq(i) });
     },
 
     full() {
@@ -3678,10 +3680,10 @@ export function rgbwStrip(
       }
     },
 
-    red(...a)   { const v = channelValue(a, '.red()');   for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE,     v); },
-    green(...a) { const v = channelValue(a, '.green()'); for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE + 1, v); },
-    blue(...a)  { const v = channelValue(a, '.blue()');  for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE + 2, v); },
-    white(...a) { const v = channelValue(a, '.white()'); for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + i * STRIDE + 3, v); },
+    red(...a)   { const v = channelValue(a, '.red()');   for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + geo.seq(i) * STRIDE, placeAcross(v, i, pixelCount)); },
+    green(...a) { const v = channelValue(a, '.green()'); for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + geo.seq(i) * STRIDE + 1, placeAcross(v, i, pixelCount)); },
+    blue(...a)  { const v = channelValue(a, '.blue()');  for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + geo.seq(i) * STRIDE + 2, placeAcross(v, i, pixelCount)); },
+    white(...a) { const v = channelValue(a, '.white()'); for (let i = 0; i < pixelCount; i++) uni(universe, startChannel + geo.seq(i) * STRIDE + 3, placeAcross(v, i, pixelCount)); },
 
     viz(...args: VizKind[]): RgbwStripInstance {
       _vizRegistry.push({
@@ -4085,8 +4087,8 @@ export type EachArg<R> = PatternLike | ((phase: number, i: number, count: number
  * the same pattern, each a step later than the one before, so
  * `rig.each(sine)` is a wave travelling along the rig and
  * `rig.each(mini('1 - - -').fadeOut(2))` is a chase with tails. The step
- * adds up to `spread` cycles across the whole group, one by default, so the
- * last light is the first one a cycle on. The function form, which receives
+ * adds up to `spread` cycles across the whole group, one by default, so a
+ * light past the last one would be back in step with the first. The function form, which receives
  * the position and the index, is kept for what a pattern cannot express.
  */
 function eachFunction<R>(arg: EachArg<R>, spread: number | undefined): (phase: number, i: number, count: number) => R {
@@ -4116,7 +4118,9 @@ function eachFunction<R>(arg: EachArg<R>, spread: number | undefined): (phase: n
     throw new Error('.each(pattern, spread): spread is how many cycles the steps add up to across the lights, as in rig.each(sine, 0.5).');
   }
   checkColours(arg, '.each()');
-  return (phase) => shiftEarly<R>(pattern, phase * amount);
+  // Negative, as in .chase(): a light further along runs later, so the chase
+  // travels in the order the lights were named.
+  return (phase) => shiftEarly<R>(pattern, -phase * amount);
 }
 
 /**
@@ -4174,7 +4178,8 @@ function eachXYFunction<R>(
     throw new Error('.eachXY(pattern, across, down): across and down are how many cycles the steps add up to, as in grid.eachXY(sine, 1, 1).');
   }
   checkColours(arg, '.eachXY()');
-  return (x, y, w, h) => shiftEarly<R>(pattern, (x / w) * sx + (y / h) * sy);
+  // Negative for the same reason as .each().
+  return (x, y, w, h) => shiftEarly<R>(pattern, -((x / w) * sx + (y / h) * sy));
 }
 
 /**
@@ -4245,6 +4250,35 @@ function placeAcross(value: PatternOrValue, index: number, count: number): Patte
     const gain = (v as { gain?: unknown }).gain;
     return { ...(v as object), gain: (typeof gain === 'number' ? gain : 1) * share };
   });
+}
+
+/** The colours of a run of lights when a pattern of them is placed along the
+ *  run, one each; null when nothing is, and one pattern serves them all. */
+function placedColours(given: readonly unknown[], count: number, what: string): Color[] | null {
+  if (given.length !== 1 || !isPatternLike(given[0]) || !carriesPlacement(given[0])) return null;
+  const pattern = given[0] as PatternOrValue;
+  return Array.from({ length: count }, (_, i) => readColorRun([placeAcross(pattern, i, count)], 1, what)[0]);
+}
+
+/**
+ * .dim() on a strip. One level for all of it, unless the pattern places its
+ * steps along the strip: then every pixel has a dimmer of its own.
+ */
+function dimStrip(
+  value: PatternOrValue,
+  at: { universe: number; startChannel: number; pixelCount: number; stride: number; order: (i: number) => number },
+): void {
+  const placed = carriesPlacement(value);
+  const run = placed ? at.pixelCount : 1;
+  const width = placed ? at.stride : at.pixelCount * at.stride;
+  for (let i = 0; i < run; i++) {
+    const base = at.startChannel + (placed ? at.order(i) * at.stride : 0);
+    const channels = Array.from({ length: width }, (_, k) => base + k);
+    dimWithout(
+      { universe: at.universe, channels, white: at.stride === 4 ? channels.filter((_, k) => k % 4 < 3) : channels },
+      placeAcross(value, i, at.pixelCount),
+    );
+  }
 }
 
 /**
@@ -4360,10 +4394,7 @@ export function group(...members: GroupMember[]): GroupInstance {
         // .fan(), is read once per light with that light's share applied, the
         // way a level is. Anything else is read once and shared, which keeps
         // the per-tick cost of one pattern on a long strip.
-        const placed = given.length === 1 && isPatternLike(given[0]) && carriesPlacement(given[0]);
-        const run = placed
-          ? cells.map((_, i) => readColorRun([placeAcross(given[0] as PatternOrValue, i, cells.length)], 1, 'group.color()')[0])
-          : readColorRun(given, cells.length, 'group.color()');
+        const run = placedColours(given, cells.length, 'group.color()') ?? readColorRun(given, cells.length, 'group.color()');
         paintRun(run, 'group.color()');
         return;
       }

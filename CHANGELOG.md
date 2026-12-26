@@ -4,6 +4,29 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Eight starter scenes** for common rigs: one light, a row of pars, two moving
+  heads, a strobe and blinders, pixel bars, LED tape, a band on a small stage and a
+  slow room. Each has a few looks ready to pick. Open the closest one, put in your
+  own lights and addresses, and play.
+- The scenes tab has three lists: one idea each, starter scenes and longer scenes.
+
+### Changed
+
+- **`.each()` runs from the first light to the last**, and `.eachXY()` from left to
+  right and top to bottom, as the docs always said. They ran the other way. A
+  negative spread, `.each(pattern, -1)`, brings the old direction back.
+
+### Fixed
+
+- `all(mul(…))` left a light at full when its pattern used `.across()`, `.jux()`,
+  `.fan()`, `.gain()` or `.echo()`. A master at 0 now puts every light out.
+- Fades after `.across()` and `.jux()` keep the tail of the step before.
+- `.across()`, `.jux()` and `.fan()` work along a single strip.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

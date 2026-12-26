@@ -268,7 +268,12 @@ function asStrudelPattern(value: unknown): unknown {
     return pure(value > 1 ? value / 255 : value);
   }
   const v = value as { fmap?: unknown; queryArc?: (b: number, e: number) => Array<Record<string, unknown>> };
-  if (typeof v.fmap === 'function') return value;
+  if (typeof v.fmap === 'function') {
+    // A step can carry its level inside an object: .across(), .jux(), .gain()
+    // and .echo() all leave one. Strudel does no arithmetic on those, so a
+    // master would leave the light at full. The level comes out first.
+    return (v.fmap as (fn: (x: unknown) => unknown) => unknown)((x) => (x !== null && typeof x === 'object' ? levelOf(x) ?? x : x));
+  }
   // A colour component is a value source rather than a Strudel pattern; wrap
   // it in one so the change has methods to call.
   const kit = _patternKit;

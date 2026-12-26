@@ -28,6 +28,17 @@ import headsCode from '../../../demos/heads.js?raw';
 import looksCode from '../../../demos/looks.js?raw';
 import pageCode from '../../../demos/page.js?raw';
 import lightShowCode from '../../../demos/light-show.js?raw';
+import oneLightCode from '../../../demos/setup-one-light.js?raw';
+import parsCode from '../../../demos/setup-pars.js?raw';
+import twoHeadsCode from '../../../demos/setup-two-heads.js?raw';
+import blindersCode from '../../../demos/setup-blinders.js?raw';
+import pixelBarsCode from '../../../demos/setup-pixel-bars.js?raw';
+import tapeCode from '../../../demos/setup-tape.js?raw';
+import bandCode from '../../../demos/setup-band.js?raw';
+import slowRoomCode from '../../../demos/setup-slow-room.js?raw';
+
+/** Which list on the scenes tab an example is in. */
+export type ExampleKind = 'lesson' | 'starter' | 'longer';
 
 export interface Example {
   /** Stable id, safe to persist in a menu or a URL. Never reuse an id for
@@ -38,6 +49,7 @@ export interface Example {
   label: string;
   /** One line saying what the example demonstrates, shown in the menu. */
   blurb: string;
+  kind: ExampleKind;
   code: string;
 }
 
@@ -46,6 +58,7 @@ export const EXAMPLES: Example[] = [
     id: 'hello',
     label: 'start here',
     blurb: 'Two lines: patch an RGB wash and fade a colour across it.',
+    kind: 'lesson',
     // What a new browser opens on.
     //
     // Patch a fixture and give a channel a pattern, the same shape as every
@@ -64,60 +77,128 @@ wash.color(sine.slow(2), 0, cosine.slow(2))
     id: 'rhythm',
     label: 'a rhythm in quotes',
     blurb: 'One light and one string: steps, rests, brackets and euclid.',
+    kind: 'lesson',
     code: rhythmCode,
   },
   {
     id: 'colours',
     label: 'colours in time',
     blurb: 'Colour names in a pattern, and a palette stepped by number.',
+    kind: 'lesson',
     code: coloursCode,
   },
   {
     id: 'fades',
     label: 'fades and tails',
     blurb: 'What each step does after it lands, in beats.',
+    kind: 'lesson',
     code: fadesCode,
   },
   {
     id: 'chase',
     label: 'a chase across four pars',
     blurb: 'One pattern, every light a step behind the last.',
+    kind: 'lesson',
     code: chaseCode,
   },
   {
     id: 'strip',
     label: 'a pixel strip',
     blurb: 'A gradient along 24 pixels with a pattern running over it.',
+    kind: 'lesson',
     code: stripCode,
   },
   {
     id: 'grid',
     label: 'a pixel grid',
     blurb: 'Sweeps across, down and corner to corner.',
+    kind: 'lesson',
     code: gridCode,
   },
   {
     id: 'heads',
     label: 'moving heads',
     blurb: 'Four heads in a fan that sweeps.',
+    kind: 'lesson',
     code: headsCode,
   },
   {
     id: 'looks',
     label: 'two looks and a cue',
     blurb: 'Named blocks picked with alt+1 and alt+2.',
+    kind: 'lesson',
     code: looksCode,
   },
   {
     id: 'page',
     label: 'no lights needed',
     blurb: 'The page behind the code is the light.',
+    kind: 'lesson',
     code: pageCode,
+  },
+  // A common rig each, with a few looks ready to pick. They use lights from the
+  // library, so somebody with that rig swaps the ids and addresses and plays.
+  {
+    id: 'one-light',
+    label: 'one light',
+    blurb: 'A single LED par.',
+    kind: 'starter',
+    code: oneLightCode,
+  },
+  {
+    id: 'pars',
+    label: 'a row of pars',
+    blurb: 'Six RGBW pars, side by side.',
+    kind: 'starter',
+    code: parsCode,
+  },
+  {
+    id: 'two-heads',
+    label: 'two moving heads and four pars',
+    blurb: 'A small mobile rig.',
+    kind: 'starter',
+    code: twoHeadsCode,
+  },
+  {
+    id: 'blinders',
+    label: 'a strobe and two blinders',
+    blurb: 'Flashes hard on the last look. It starts gently.',
+    kind: 'starter',
+    code: blindersCode,
+  },
+  {
+    id: 'pixel-bars',
+    label: 'two pixel bars',
+    blurb: 'Sixteen pixels as one row, and a swatch for the colour.',
+    kind: 'starter',
+    code: pixelBarsCode,
+  },
+  {
+    id: 'tape',
+    label: 'LED tape',
+    blurb: '150 pixels on one controller, such as WLED.',
+    kind: 'starter',
+    code: tapeCode,
+  },
+  {
+    id: 'band',
+    label: 'a band on a small stage',
+    blurb: 'Steady light on faces, and a look for each part of a song.',
+    kind: 'starter',
+    code: bandCode,
+  },
+  {
+    id: 'slow-room',
+    label: 'a slow room',
+    blurb: 'No beat. For a gallery, a shop window or a dinner.',
+    kind: 'starter',
+    code: slowRoomCode,
   },
   {
     id: 'small-rig',
     label: 'four pars and a strobe',
     blurb: 'A small hardware rig: patch by address, a palette across a group, a chase, a strobe fill.',
+    kind: 'starter',
     // A typical first rig, using built-in fixture types only so it runs
     // against hardware with nothing defined. Each commented alternate swaps
     // in for the line above it.
@@ -161,6 +242,7 @@ all(mul(slider(1)))
     id: 'starter',
     label: 'language tour',
     blurb: 'Most of the language in one scene: patching, mini-notation, waveforms, groups, layering.',
+    kind: 'longer',
     code: `// gobo · ctrl+enter run · ctrl+space stop · ☰ top right for the full reference
 // commented lines are alternates: swap one in and run again
 
@@ -280,6 +362,7 @@ spot.color(amber)
     id: 'four-color-bar',
     label: 'one custom fixture',
     blurb: 'One custom fixture end to end: defineFixture, pixel effects, movement.',
+    kind: 'longer',
     code: `// four-colour bar · live demo
 // every line at the bottom runs on ctrl+enter; comment one out to turn it off.
 
@@ -350,12 +433,14 @@ bar.pixels.each(cosine.slow(2).range(-7, 1), 2)                      // walk
     id: 'light-show',
     label: 'a set that plays itself',
     blurb: 'Four looks on pars, moving heads and a strip, changing every eight bars.',
+    kind: 'longer',
     code: lightShowCode,
   },
   {
     id: 'showcase',
     label: 'showcase',
     blurb: 'A full set for a 124 BPM track: moving bars, Atomics, pars and the page as a light, played live.',
+    kind: 'longer',
     code: showcaseCode,
   },
 ];

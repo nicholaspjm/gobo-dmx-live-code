@@ -5,7 +5,6 @@
  */
 
 import { DOC_TABS, DOCS, escapeHtml, type DocEntry } from './docs.js';
-import { EXAMPLES } from './examples.js';
 
 /** A word as an anchor: `.fadeOut(beats)` is #fadeout. */
 export function anchor(name: string): string {
@@ -50,12 +49,13 @@ export function referenceHtml(): string {
     }
     contents.push(`<li><strong>${escapeHtml(tab.label)}</strong> ${links.join(' · ')}</li>`);
   }
-  const examples = EXAMPLES
-    .map((ex) => `<li><a href="/#example=${ex.id}">${escapeHtml(ex.label)}</a>: ${escapeHtml(ex.blurb)}</li>`).join('\n');
+  const examples = DOCS.filter((s) => s.entries.some((e) => e.loadExample)).map((s) => `<h3>${escapeHtml(s.title)}</h3>
+<ul>${s.entries.map((e) =>
+    `<li><a href="/#example=${e.loadExample}">${escapeHtml(e.name)}</a>: ${escapeHtml(e.description)}</li>`).join('\n')}</ul>`).join('\n');
   return `<h1>Every word gobo knows</h1>
 <p>The same reference as the docs panel in the app, where an example goes into your scene with one click. New here? Start with <a href="/docs/first-ten-minutes/">your first ten minutes</a>.</p>
 <ul class="contents">${contents.join('\n')}</ul>
 ${parts.join('\n')}
 <h2 id="${id('bundled scenes')}">bundled scenes</h2>
-<ul>${examples}</ul>`;
+${examples}`;
 }

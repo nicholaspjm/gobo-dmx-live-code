@@ -150,6 +150,34 @@ function carriedGain(v: unknown): number {
   return (typeof gain === 'number' ? gain : 1) * (typeof velocity === 'number' ? velocity : 1);
 }
 
+/** Where along a group a step goes: its .across() position and .jux() side. */
+function placeOf(v: unknown): string {
+  if (v === null || typeof v !== 'object') return '';
+  const { pan, side } = v as { pan?: unknown; side?: unknown };
+  return pan === undefined && side === undefined ? '' : `${String(pan)} ${String(side)}`;
+}
+
+/**
+ * A step's value with the fade in it. Its other fields ride along (a position
+ * from .across(), a side from .jux()), so a group still places it. gain and
+ * velocity are already folded into the level, so they go.
+ */
+function fadedValue(v: unknown, level: number): unknown {
+  if (levelOf(v) === null) {
+    // A colour, bare or carried: it keeps its fields, and the fade rides as
+    // the gain. Any gain it had is already in `level`.
+    const fields: Record<string, unknown> =
+      v !== null && typeof v === 'object' && 'value' in v ? (v as Record<string, unknown>) : { value: v };
+    const { gain: _gain, velocity: _velocity, ...rest } = fields;
+    return { ...rest, gain: level };
+  }
+  if (v !== null && typeof v === 'object') {
+    const { gain: _gain, velocity: _velocity, ...rest } = v as Record<string, unknown>;
+    return { ...rest, value: level };
+  }
+  return level;
+}
+
 /** Longest look back for a tail, so a typo of 1000 beats cannot stall a tick. */
 const MAX_TAIL_CYCLES = 16;
 
@@ -193,9 +221,10 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
       ? wide
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       : [...wide.filter((h: any) => h.whole), ...src.query(state.setSpan(new TimeSpan(Fraction(t), to))).filter((h: any) => !h.whole)];
-    let best: number | null = null;
+    // The brightest step for each place along a group: a step sent to one light
+    // must not put out the tail another light is still showing.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let bestHap: any = null;
+    const best = new Map<string, { level: number; hap: any }>();
     for (const hap of haps) {
       // A colour step has no level of its own: it is full, and the fade
       // becomes a gain on it (see rgbOf in colors.ts).
@@ -214,29 +243,12 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
         const f = shapedLevel(t, on, hap.whole.end.valueOf(), a, d, merged.sustain, rs);
         shaped = f === null ? null : level * f;
       }
-      if (shaped !== null && (best === null || shaped > best)) {
-        best = shaped;
-        bestHap = hap;
-      }
+      if (shaped === null) continue;
+      const place = placeOf(hap.value);
+      const rival = best.get(place);
+      if (rival === undefined || shaped > rival.level) best.set(place, { level: shaped, hap });
     }
-    if (best === null) return [];
-    // The step's own fields ride along with the faded level (a position from
-    // .across(), a side from .jux()), so a group still places it. gain and
-    // velocity are already folded into the level, so they go.
-    const v = bestHap.value;
-    let value: unknown = best;
-    if (levelOf(v) === null) {
-      // A colour, bare or carried: it keeps its fields, and the fade rides as
-      // the gain. Any gain it had is already in `best`.
-      const fields: Record<string, unknown> =
-        v !== null && typeof v === 'object' && 'value' in v ? (v as Record<string, unknown>) : { value: v };
-      const { gain: _gain, velocity: _velocity, ...rest } = fields;
-      value = { ...rest, gain: best };
-    } else if (v !== null && typeof v === 'object') {
-      const { gain: _gain, velocity: _velocity, ...rest } = v as Record<string, unknown>;
-      value = { ...rest, value: best };
-    }
-    return [new Hap(undefined, span, value, bestHap.context)];
+    return [...best.values()].map(({ level, hap }) => new Hap(undefined, span, fadedValue(hap.value, level), hap.context));
   };
 
   // The last answer, for the same instant asked again: the red, green and
