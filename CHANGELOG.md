@@ -4,7 +4,7 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-26
 
 ### Added
 
@@ -22,7 +22,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **Shutters open by themselves.** A light whose shutter is shut at 0 gives light
   when it is dimmed up, unless the scene runs the shutter. A definition of your own
   says where with `open`.
-
 - **Colour wheels take a colour.** `.color(red)` on a head with a wheel picks the
   nearest slot, so one line can colour a mixed row, and the drawn light shows it.
 
@@ -34,7 +33,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **Closing a tab that is lighting a rig asks first**, and so does the app.
 - **Every theme can be read on a dim screen.** Labels, panel text and code in the
   docs were too faint in many of them.
-
 - **The Mac app is signed and checked by Apple.** It opens without a trip to
   System Settings. If you have 0.9.0, download it again.
 
@@ -1369,7 +1367,7 @@ First public release. There was never a published 0.1.0. Everything below landed
 - The sim panel was hard-coded to one scene's channel layout and showed ghost fixtures after a scene switch. It is now rebuilt from the fixtures registered during the last eval. Its "off" state also reads the theme background instead of a hardcoded colour, so blackout looks dark on every theme.
 - The `ultratronics 11` template called `spot.dim()` on an RGBW fixture that has no dimmer channel, throwing on every run. The instrument palette was remapped onto discrete colour channels. The fixed version is the one in the **examples** menu; a copy you saved under the old scene model still holds the broken call, so re-load the example if you kept one.
 
-[Unreleased]: https://github.com/nicholaspjm/gobo-dmx-live-code/compare/v0.9.0...HEAD
+[0.10.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.10.0
 [0.9.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.9.0
 [0.8.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.8.0
 [0.7.5]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.7.5

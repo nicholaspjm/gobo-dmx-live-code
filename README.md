@@ -507,6 +507,11 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 
 ---
 
+## Code signing policy
+
+What is signed, by whom, who approves a release, and what gobo sends over the
+network: [code signing policy](docs/code-signing.md).
+
 ## Licence
 
 gobo is AGPL-3.0-or-later: you can use, study, change and share it. A changed

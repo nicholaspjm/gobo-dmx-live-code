@@ -51,7 +51,9 @@ in the app says so and how to change it.
 
 The Mac app is signed and checked by Apple, so it opens like any
 other. The connector and the Windows app are not signed, so your
-system will say it cannot check who made them.
+system will say it cannot check who made them. The
+[code signing policy](https://github.com/nicholaspjm/gobo-dmx-live-code/blob/main/docs/code-signing.md)
+says who builds and approves each one.
 
 - **macOS connector:** a browser download loses the execute bit, so
   run `chmod +x gobo-connector-macos` first. Open it once and let it
