@@ -125,11 +125,15 @@ describe('the connector', () => {
     two.dmx(200);
     await until(() => a.levels.includes(200), 'the second page');
     one.dmx(101);
-    await until(() => one.heard.some((m) => m.type === 'held'), 'the first page to be told');
-    expect(one.heard.at(-1)).toEqual({ type: 'held', universes: [0] });
+    // Status messages come and go in between, so only these are looked at. The
+    // frame and the message travel apart, so each is waited for.
+    const told = (): unknown[] => one.heard.filter((m) => m.type === 'held').map((m) => m.universes);
+    await until(() => told().length >= 1, 'the first page to be told');
+    expect(told()).toEqual([[0]]);
     two.ws.close();
     await until(() => a.levels.at(-1) === 101, 'the first page to have them back');
-    expect(one.heard.at(-1)).toEqual({ type: 'held', universes: [] });
+    await until(() => told().length >= 2, 'the first page to be told again');
+    expect(told()).toEqual([[0], []]);
     expect(a.levels).not.toContain(0);
   }, 30_000);
 
