@@ -22,7 +22,8 @@ other websites.
 gobo assumes one operator, on a machine they trust, on a network they trust: a laptop
 running the editor and the connector, wired to a lighting rig or a dedicated Art-Net VLAN.
 It is not multi-tenant, has no accounts and no roles, and nothing it stores is secret. The
-only thing kept on a server is usage data, which holds no code and no addresses (`docs/privacy.md`). Everything lives in the browser (`localStorage`, under the `gobo-*-v1`
+only thing kept on a server is usage data, which holds no code and no addresses
+(`docs/privacy.md`). Everything else lives in the browser (`localStorage`, under the `gobo-*-v1`
 keys: the working scene buffer, saved fixtures, settings; the settings blob and the fixture
 library adopt their pre-rename `lumen-*-v1` values on first load, and the old multi-scene
 store `gobo-scenes-v1` is read but never written) and in a local Node process that speaks

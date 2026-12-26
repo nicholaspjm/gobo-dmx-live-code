@@ -649,10 +649,10 @@ function row(r: Row): string {
 }
 
 const USAGE_STOPS: Record<UsageStop, string> = {
-  'asked-not-to': 'off, because this browser asks sites not to track it.',
-  robot: 'off, because this browser is run by a program.',
-  elsewhere: 'off, because this copy of gobo is not gobolive.cc or the app.',
-  region: 'off. gobo leaves out the EU, the EEA and the UK, and computers that do not say where they are.',
+  'asked-not-to': 'off: this browser has Do Not Track or Global Privacy Control on.',
+  robot: 'off: this browser is automated.',
+  elsewhere: 'off: only gobolive.cc and the app send usage data.',
+  region: 'off: nothing is collected in the EU, EEA or UK, or where the time zone is unknown.',
 };
 
 /** What gobo may say about how it is used. Not one of the settings above, so
@@ -671,9 +671,9 @@ function usageRow(state: { choice: UsageChoice; stop: UsageStop | null }): strin
         <select class="setting-select" id="setting-usage" data-setting-key="usage"${state.stop === null ? '' : ' disabled'}>${options}</select>
       </div>
       <div class="setting-hint">${state.stop === null
-        ? 'counts say what gets used, once a day, with no ID. details add when, in what order and which functions, with a random ID. never your code, names or addresses.'
+        ? 'counts: what was used that day, with no ID. details: times, order and functions used, with a random ID. code, names and addresses are never sent.'
         : USAGE_STOPS[state.stop]}
-        <a href="https://gobolive.cc/docs/privacy/" target="_blank" rel="noopener">everything that is sent</a></div>
+        <a href="https://gobolive.cc/docs/privacy/" target="_blank" rel="noopener">privacy policy</a></div>
     </div>
   `;
 }
