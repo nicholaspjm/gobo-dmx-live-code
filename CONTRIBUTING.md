@@ -97,7 +97,7 @@ the hosted app a few minutes later.
 
 ## Dev setup
 
-Clone, `npm install`, `npm run dev`. The [README](README.md#run-it-from-a-checkout)
+Clone, `npm install`, `npm run dev`. The [Ways to run gobo](docs/running.md#run-it-from-a-checkout)
 has the commands. `npm run dev` starts both workspaces: the UI on
 http://localhost:3000 (Vite) and the bridge on ws://localhost:3001 (`tsx watch`,
 restarts on save). It needs Node 22.12 or
