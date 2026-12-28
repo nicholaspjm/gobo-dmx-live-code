@@ -35,7 +35,7 @@ import { createHeartbeat, PING_EVERY_MS } from './heartbeat.js';
 import { dropLoginItem, ensureLoginItem, loginItemPath, type LoginItemSystem } from './login-item.js';
 import { createOutput } from './output.js';
 import { isInsideRoot } from './serve-ui.js';
-import { createShutdown, stopOnSignals } from './shutdown.js';
+import { createShutdown, ignoreLostOutput, stopOnSignals } from './shutdown.js';
 import { createStatusBoard } from './status.js';
 import { connectorHello, CONNECTOR_VERSION } from './version.js';
 import { createNetworkWatch, localNetworks, ownAddressOn } from './networks.js';
@@ -1205,6 +1205,8 @@ export const shutdown: () => Promise<void> = createShutdown({
 export function onDriving(listener: (driving: boolean) => void): void {
   _drivingListeners.add(listener);
 }
+
+ignoreLostOutput([process.stdout, process.stderr]);
 
 // Inside the desktop app the process is Electron's, and it decides how a signal
 // ends it. It calls shutdown() on the way.

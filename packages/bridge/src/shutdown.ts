@@ -52,7 +52,19 @@ export function createShutdown(steps: ShutdownSteps, limitMs = SHUTDOWN_LIMIT_MS
   };
 }
 
-/** The part of `process` this needs. */
+/**
+ * Carry on when there is nowhere left to print.
+ *
+ * Closing the terminal takes the output away as well. Every line after that is
+ * an error on the stream, and an error nobody listens for ends up in the
+ * handler below, which prints it, which is the next error. So the connector
+ * would never get as far as leaving.
+ */
+export function ignoreLostOutput(streams: readonly SignalSource[]): void {
+  for (const stream of streams) stream.on('error', () => { /* nobody to tell */ });
+}
+
+/** The part of `process`, or of a stream, this needs. */
 export interface SignalSource {
   // any, because each event passes its own arguments.
   on(event: string, listener: (...args: any[]) => void): unknown;

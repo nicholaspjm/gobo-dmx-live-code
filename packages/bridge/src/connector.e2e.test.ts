@@ -235,4 +235,19 @@ describe('the connector', () => {
     },
     30_000,
   );
+
+  it('stops when its terminal has gone and nothing can be printed', async () => {
+    const rig = await connector();
+    const page = await rig.page();
+    const a = await node();
+    page.artnet(a.port);
+    page.dmx(255);
+    await until(() => a.levels.includes(255), 'light');
+    rig.child.stdout?.destroy();
+    rig.child.stderr?.destroy();
+    rig.child.kill('SIGHUP');
+    const left = await Promise.race([rig.exited, wait(5000).then(() => 'still running')]);
+    expect(left).toBe(0);
+    expect(a.levels.at(-1)).toBe(0);
+  }, 30_000);
 });

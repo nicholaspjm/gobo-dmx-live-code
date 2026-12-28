@@ -1,5 +1,6 @@
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
-import { createShutdown, stopOnSignals, type ShutdownSteps } from './shutdown.js';
+import { createShutdown, ignoreLostOutput, stopOnSignals, type ShutdownSteps } from './shutdown.js';
 
 function steps(over: Partial<ShutdownSteps> = {}): { order: string[]; steps: ShutdownSteps } {
   const order: string[] = [];
@@ -74,5 +75,13 @@ describe('being told to stop', () => {
     await new Promise((r) => setTimeout(r));
     expect(exits).toEqual([1]);
     said.mockRestore();
+  });
+});
+
+describe('when the terminal has gone', () => {
+  it('takes an error from the output as nothing to report', () => {
+    const out = new EventEmitter();
+    ignoreLostOutput([out]);
+    expect(() => out.emit('error', new Error('EPIPE'))).not.toThrow();
   });
 });
