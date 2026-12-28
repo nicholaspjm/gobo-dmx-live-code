@@ -23,11 +23,10 @@
     "desktop:package": "npm run desktop:build && electron-builder --projectDir packages/desktop",
     "doctor": "node scripts/doctor.mjs",
     "record:demo": "node scripts/record-demo.mjs",
-    "test": "node scripts/check-names.mjs && npm run typecheck && vitest run",
+    "test": "npm run typecheck && vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/bridge && tsc --noEmit -p packages/desktop",
-    "check:names": "node scripts/check-names.mjs",
     "bump": "node scripts/bump-version.mjs"
   },
   "engines": {

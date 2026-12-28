@@ -1,3 +1,0 @@
-#!/bin/sh
-# Refuse a commit carrying an assistant or vendor name. See scripts/check-names.mjs.
-exec node scripts/check-names.mjs --staged

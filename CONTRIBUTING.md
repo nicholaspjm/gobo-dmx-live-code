@@ -120,7 +120,7 @@ The rest of the scripts:
 | `npm run record:demo` | re-record `docs/media/demo.gif` and `screenshot.png` from the current build, with headless Chrome and ffmpeg. Do it before a release that changes what the app looks like |
 | `npm run bridge:build` / `npm run bridge:start` | compile the bridge with `tsc`, then run it from `dist` |
 | `npm run bridge:selftest` | send a known ramp straight to the wire, bypassing browser and bridge; `--help` for options |
-| `npm test` / `npm run test:watch` | names, types and vitest / vitest on its own |
+| `npm test` / `npm run test:watch` | types and vitest / vitest on its own |
 | `npm run smoke` | open the build in headless Chrome, run a scene, and check the Art-Net that comes out. Build both halves first; needs port 3001 free |
 
 Tests live next to the source they cover. The root `vitest.config.ts` scopes the

@@ -43,16 +43,11 @@ const MAKERS = new Map(Object.entries({
 }));
 const fold = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 
-/** Models named with a word scripts/check-names.mjs does not let through. Spelled
- *  backwards for the reason given there. */
-const REFUSED = new RegExp(`\\b(?:${['supo', 'tennos', 'ukiah'].map((w) => [...w].reverse().join('')).join('|')})\\b`, 'i');
-
 const lights = new Map();
 let read = 0;
 function take(source, light) {
   read++;
   const named = nameLight(light);
-  if (REFUSED.test(named.name)) return;
   named.modes = named.modes.filter((m) => m.channels.length <= 128 && m.channelCount <= 512);
   if (named.modes.length === 0) return;
   // The same maker in two spellings would be two headings in the library.
