@@ -22,7 +22,7 @@ import {
 class FakeWriter {
   written: Uint8Array[] = [];
   private pending: Array<() => void> = [];
-  constructor(private mode: 'instant' | 'manual' | 'reject' = 'instant') {}
+  constructor(public mode: 'instant' | 'manual' | 'reject' = 'instant') {}
   write(bytes: Uint8Array): Promise<void> {
     this.written.push(bytes);
     if (this.mode === 'reject') return Promise.reject(new Error('device gone'));
@@ -50,6 +50,14 @@ function stubSerial(writer: FakeWriter, opts: { failOpen?: boolean } = {}) {
     },
   };
   return port;
+}
+
+/** Connect, and get the dark frame that opens every connection out of the way. */
+async function connectPast(out: { written: unknown[]; flush?: () => void }): Promise<void> {
+  await connectUsbDmx();
+  out.flush?.();
+  await new Promise((r) => setTimeout(r, 0));
+  out.written.length = 0;
 }
 
 beforeEach(async () => {
@@ -125,7 +133,7 @@ describe('sending', () => {
   it('writes one frame per call while the port keeps up', async () => {
     const writer = new FakeWriter('instant');
     stubSerial(writer);
-    await connectUsbDmx();
+    await connectPast(writer);
 
     sendUsbDmx(new Uint8Array([1]));
     await Promise.resolve(); await Promise.resolve();
@@ -141,7 +149,7 @@ describe('sending', () => {
     // one, which is why the blackout test below exists.
     const writer = new FakeWriter('manual');
     stubSerial(writer);
-    await connectUsbDmx();
+    await connectPast(writer);
     const before = getUsbDroppedFrames();
 
     sendUsbDmx(new Uint8Array([1]));   // in flight, never resolves yet
@@ -169,7 +177,7 @@ describe('sending', () => {
     // this; the USB path had no equivalent.
     const writer = new FakeWriter('manual');
     stubSerial(writer);
-    await connectUsbDmx();
+    await connectPast(writer);
 
     sendUsbDmx(new Uint8Array([255, 255, 255]));   // lit, in flight
     sendUsbDmx(new Uint8Array([0, 0, 0]));         // the blackout, mid-write
@@ -183,9 +191,10 @@ describe('sending', () => {
   });
 
   it('disconnects when the interface is unplugged mid-show', async () => {
-    const writer = new FakeWriter('reject');
+    const writer = new FakeWriter();
     stubSerial(writer);
-    await connectUsbDmx();
+    await connectPast(writer);
+    writer.mode = 'reject';
     expect(isUsbConnected()).toBe(true);
 
     sendUsbDmx(new Uint8Array([1]));
@@ -204,13 +213,13 @@ describe('reconnecting after a drop', () => {
     // dark with no error anywhere.
     const stalled = new FakeWriter('manual');
     stubSerial(stalled);
-    await connectUsbDmx();
+    await connectPast(stalled);
     sendUsbDmx(new Uint8Array([1]));      // never settles
     await disconnectUsbDmx();             // unplugged mid-write
 
     const fresh = new FakeWriter('instant');
     stubSerial(fresh);
-    await connectUsbDmx();
+    await connectPast(fresh);
     sendUsbDmx(new Uint8Array([9]));
     await Promise.resolve(); await Promise.resolve();
 
@@ -263,11 +272,39 @@ function plugIn(...ports: FakeBox[]) {
 const level = (v: number): Uint8Array => new Uint8Array(512).fill(v);
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
 
+describe('opening the interface', () => {
+  it('darkens a box still holding the look of a page that crashed', async () => {
+    const box = new FakeBox();
+    plugIn(box);
+    await reconnectUsbDmx();                 // what a page does as it loads
+    await settle();
+    expect(box.written).toEqual([0]);
+  });
+
+  it('darkens it when it is chosen by hand as well, for a browser that forgot it', async () => {
+    const box = new FakeBox();
+    plugIn(box);
+    await connectUsbDmx();
+    await settle();
+    expect(box.written).toEqual([0]);
+  });
+
+  it('asks for room for a whole frame, so the last one leaves with the page', async () => {
+    const box = new FakeBox();
+    const open = vi.spyOn(box, 'open');
+    plugIn(box);
+    await connectUsbDmx();
+    const [options] = open.mock.calls[0] as unknown as [{ baudRate: number; bufferSize: number }];
+    expect(options.baudRate).toBe(115200);
+    expect(options.bufferSize).toBeGreaterThanOrEqual(buildEnttecFrame(level(0)).length);
+  });
+});
+
 describe('letting go of the interface', () => {
   it('leaves the rig dark when it is disconnected by hand', async () => {
     const box = new FakeBox();
     plugIn(box);
-    await connectUsbDmx();
+    await connectPast(box);
     sendUsbDmx(level(200));
     await disconnectUsbDmx();
     expect(box.written).toEqual([200, 0]);
@@ -312,7 +349,7 @@ describe('unplugging and plugging back in', () => {
   it('notices with no frame being sent, and picks up again with no click', async () => {
     const box = new FakeBox();
     const usb = plugIn(box);
-    await connectUsbDmx();
+    await connectPast(box);
     usb.unplug(box);
     expect(isUsbConnected()).toBe(false);
     expect(isUsbLost()).toBe(true);
@@ -323,13 +360,13 @@ describe('unplugging and plugging back in', () => {
     expect(isUsbLost()).toBe(false);
     sendUsbDmx(level(80));
     await settle();
-    expect(box.written).toEqual([80]);
+    expect(box.written).toEqual([0, 80]);
   });
 
   it('brings back the look a stopped rig was holding', async () => {
     const box = new FakeBox();
     const usb = plugIn(box);
-    await connectUsbDmx();
+    await connectPast(box);
     sendUsbDmx(level(80));
     await settle();
     usb.unplug(box); await settle();
@@ -340,7 +377,7 @@ describe('unplugging and plugging back in', () => {
   it('comes back dark when stop was pressed while it was out', async () => {
     const box = new FakeBox();
     const usb = plugIn(box);
-    await connectUsbDmx();
+    await connectPast(box);
     sendUsbDmx(level(80));
     await settle();
     usb.unplug(box); await settle();

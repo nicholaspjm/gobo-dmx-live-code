@@ -8,10 +8,13 @@ import { describe, it, expect } from 'vitest';
 import type { MenuItemConstructorOptions, SerialPort } from 'electron';
 
 import { AWAKE_AFTER_DARK_MS, createAwake } from './awake.js';
+import { AGAIN_MS, createComeback, createFrozen, isStopKey } from './frozen.js';
 import { menuTemplate } from './menu.js';
 import { pageFile } from './page-files.js';
+import { isAllowed } from './permissions.js';
 import { createTakeOver, isGobo, portTakenPage } from './port-taken.js';
 import { choosePort, portLabel } from './serial-ports.js';
+import { isMetaStop, runKey } from '../../ui/src/run-keys.js';
 
 describe('choosing a serial port', () => {
   const box: SerialPort = { portId: 'a', portName: 'cu.usbserial-1', displayName: 'DMX USB PRO', vendorId: '1027', serialNumber: 'EN1' };
@@ -156,5 +159,91 @@ describe('the files the window is shown', () => {
     }
     expect(file('http://localhost:3001/..%2f..%2fetc/passwd')).toBeNull();
     expect(file('http://localhost:3001/..%2fui-old/a')).toBeNull();
+  });
+});
+
+describe('a page that has stopped answering', () => {
+  const never = (): Promise<unknown> => new Promise(() => {});
+
+  function harness(answers: () => Promise<unknown>, ask: () => Promise<boolean> = async () => true) {
+    const seen = { asked: 0, ended: 0 };
+    const frozen = createFrozen({
+      answers,
+      ask: () => { seen.asked++; return ask(); },
+      end: () => { seen.ended++; },
+    }, 20);
+    return { frozen, seen };
+  }
+
+  it('is ended by the stop key, without a question', async () => {
+    const { frozen, seen } = harness(never);
+    await frozen.stopPressed();
+    expect(seen).toEqual({ asked: 0, ended: 1 });
+  });
+
+  it('is left alone while it answers, or is on its way out', async () => {
+    for (const answers of [async () => 0, async () => { throw new Error('gone'); }]) {
+      const { frozen, seen } = harness(answers);
+      await frozen.stopPressed();
+      expect(seen.ended).toBe(0);
+    }
+  });
+
+  it('is ended once, however often the key is pressed', async () => {
+    const { frozen, seen } = harness(never);
+    await Promise.all([frozen.stopPressed(), frozen.stopPressed(), frozen.stopPressed()]);
+    expect(seen.ended).toBe(1);
+  });
+
+  it('asks after any other key, one question at a time', async () => {
+    let answer: (yes: boolean) => void = () => {};
+    const { frozen, seen } = harness(never, () => new Promise((done) => { answer = done; }));
+    const first = frozen.unresponsive();
+    await frozen.unresponsive();
+    expect(seen).toEqual({ asked: 1, ended: 0 });
+    answer(false);
+    await first;
+    expect(seen.ended).toBe(0);
+    const second = frozen.unresponsive();
+    answer(true);
+    await second;
+    expect(seen).toEqual({ asked: 2, ended: 1 });
+  });
+
+  it('comes back, but not over and over', () => {
+    let now = 0;
+    const comeback = createComeback(() => now);
+    expect(comeback()).toBe(true);
+    now += AGAIN_MS - 1;
+    expect(comeback()).toBe(false);
+    now += AGAIN_MS;
+    expect(comeback()).toBe(true);
+  });
+
+  it('knows the same stop keys as the page', () => {
+    const keys = [['.', 'Period'], [' ', 'Space'], ['≥', 'Period'], ['\u00a0', 'Space'], ['Enter', 'Enter'], ['a', 'KeyA']];
+    for (const [key, code] of keys) {
+      for (let held = 0; held < 8; held++) {
+        const [control, alt, meta] = [1, 2, 4].map((bit) => (held & bit) !== 0);
+        const press = { key, code, ctrlKey: control, altKey: alt, metaKey: meta, repeat: false };
+        expect(isStopKey({ type: 'keyDown', key, code, control, alt, meta }), JSON.stringify(press))
+          .toBe(runKey(press) === 'stop' || isMetaStop(press));
+      }
+    }
+    expect(isStopKey({ type: 'keyUp', key: '.', code: 'Period', control: true, alt: false, meta: false })).toBe(false);
+  });
+});
+
+describe('what the page may use', () => {
+  it('allows what gobo uses', () => {
+    for (const name of ['midi', 'midiSysex', 'serial', 'clipboard-sanitized-write', 'fileSystem', 'screen-wake-lock', 'fullscreen']) {
+      expect(isAllowed(name), name).toBe(true);
+    }
+  });
+
+  it('refuses the rest, a name it has never heard of included', () => {
+    for (const name of ['media', 'display-capture', 'geolocation', 'notifications', 'clipboard-read', 'local-fonts', 'hid', 'usb', 'unknown', 'new-in-a-later-version']) {
+      expect(isAllowed(name), name).toBe(false);
+    }
   });
 });

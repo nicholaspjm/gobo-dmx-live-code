@@ -338,6 +338,9 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
   }
   const kind: RunKind = opts.remaining ? 'block' : opts.rig !== undefined ? 'cue'
     : session.source === null || session.replaced ? 'new' : session.source === toRun ? 'same' : 'edited';
+  // A loop that never ends freezes the page here, and the save that was waiting
+  // for a pause in the typing would never come.
+  if (getSettings().autosave) saver.saveEdits();
   let result = evalCode(tagged.code, { rig });
   // If the tagged copy fails but the original runs, the tagging is at fault:
   // drop the outlines and keep the scene. The retry runs once, on the

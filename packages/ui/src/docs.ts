@@ -294,7 +294,7 @@ export const DOCS: DocSection[] = [
       { name: "a venue's lights", signature: 'what to ask',
         description: 'The make and model of each light, and the mode, address and universe it is set to. How you can send to them: a node on their network and its address, or a DMX cable for your own box. And what their desk does while you play, because two things sending to the same lights fight.' },
       { name: 'if something crashes', signature: 'what the lights do',
-        description: 'If the page closes or crashes, the app or the connector darkens the lights it had. If the whole computer goes down, a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.' },
+        description: 'On Art-Net, sACN and OSC, the app or the connector darkens the lights when the page closes or crashes. A USB box can keep the last look until gobo is open again, which darkens it. If a scene freezes the page, ctrl+. in the app ends it and the lights go dark; in a browser, close the tab. If the whole computer goes down, a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.' },
     ],
   },
 

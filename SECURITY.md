@@ -60,8 +60,14 @@ closed with a link to this section.
 
 The desktop app does not widen this. Its window runs with `contextIsolation`, `sandbox` and
 no `nodeIntegration`, and the preload exposes one frozen object, `window.gobo`, holding a
-flag and a version string (`packages/desktop/src/preload.cts`). Scene code there has the same
-access as in a browser tab, and no access to Node.
+flag and a version string (`packages/desktop/src/preload.cts`). Scene code there has no more
+access than in a browser tab, and no access to Node.
+
+There is no browser to ask permission in the app, so the app answers. MIDI, a USB box, copying,
+saving a file, full screen and keeping the screen on are allowed, because gobo uses them.
+Everything else is refused, the microphone, the camera, location and reading the clipboard
+included (`packages/desktop/src/permissions.ts`). The page also cannot load plain `http:`
+addresses other than its own.
 
 ## Share links carry someone else's code into your browser
 

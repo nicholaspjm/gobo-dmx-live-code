@@ -60,7 +60,11 @@ Take a network cable, and an adapter if your laptop has no port for one. DMX plu
 
 ## What happens to the lights if something crashes?
 
-If the page closes or crashes, the app or the connector darkens the lights it had. If the whole computer goes down, nothing is left to do that: a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.
+On Art-Net, sACN and OSC, the app or the connector darkens the lights when the page closes or crashes. A USB box is driven by the page itself, so after a crash it can keep the last look. Open gobo again: it darkens the box as it connects.
+
+If a scene freezes the page, press `ctrl+.` in the app. gobo ends the scene, the lights go dark and the editor restarts. In a browser, close the tab.
+
+If the whole computer goes down, a node or a USB box keeps the last look or goes dark, depending on how it is set. The scene is saved as you type, so open gobo again and run it.
 
 ## Can I play it from a MIDI controller?
 

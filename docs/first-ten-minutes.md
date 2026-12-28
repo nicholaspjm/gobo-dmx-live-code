@@ -39,6 +39,8 @@ Try each of these in its place:
 - `'1(3,8)'` spreads three hits over eight steps
 - `'<1 0.3> - 1 -'` takes the next number in the `< >` each bar
 
+> **Fast flashing can trigger seizures.** `'[1 -]*8'` is four flashes a second at 120 BPM. Warn people before you send that to real lights, and keep it short.
+
 ## 3. Make it move smoothly
 
 A rhythm switches. A wave glides.
@@ -131,8 +133,6 @@ Click the connection light, top right. It opens the list of things gobo can send
 Add the line to the top of the scene and run it. Then make the number in `fixture(1, …)` match the address on the back of the light. The word after it has to match the light too: the fixtures page behind the ☰ button lists the ones gobo knows, and lets you add your own.
 
 Once the addresses are right, copy them into **my rig** on that same page. Every scene can then use those lights without patching them again.
-
-> **Fast flashing can trigger seizures.** Warn people before a strobe, and keep it short.
 
 ## Where to go next
 

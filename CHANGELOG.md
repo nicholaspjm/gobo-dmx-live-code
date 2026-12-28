@@ -4,6 +4,23 @@ All notable changes to gobo are recorded here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Stop works when a scene freezes the app.** A loop that never ends held the lights
+  on the last look, and stop did nothing. Now `ctrl+.` ends the scene, the lights go
+  dark within about a second, and the editor restarts with your code. Any other key or
+  click brings up a question after about 15 seconds.
+- **A USB box no longer keeps a crashed page's look.** gobo darkens the box when it
+  connects to it, and the last frame has room to leave whole when the page closes.
+- **The app refuses the microphone, the camera, location and reading the clipboard.**
+  Scenes could use them without a question. The app also no longer fetches pages from
+  other `http:` addresses for a scene.
+- The connector quits when its terminal is closed. It could stay running and use more
+  and more memory.
+- A scene is saved before it runs, so one that freezes the page is not lost.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

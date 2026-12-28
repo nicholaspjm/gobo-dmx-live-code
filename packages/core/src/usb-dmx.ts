@@ -31,10 +31,16 @@ const ENTTEC_END = 0xe7;
 const LABEL_SEND_DMX = 6;
 const DMX_START_CODE = 0x00;
 const BAUD = 115200;
+/**
+ * Room for two whole frames on their way out. A browser's own is 255 bytes,
+ * less than half of one, so a page that closed straight after sending its last
+ * frame took the rest of it along, and the box went on with the frame before.
+ */
+const BUFFER_BYTES = 2 * (512 + 6);
 
 /** Minimal shape of the WebSerial API, so this file builds without DOM serial types. */
 interface SerialPortLike {
-  open(options: { baudRate: number }): Promise<void>;
+  open(options: { baudRate: number; bufferSize?: number }): Promise<void>;
   close(): Promise<void>;
   readonly writable: WritableStream<Uint8Array> | null;
 }
@@ -167,7 +173,7 @@ export async function reconnectUsbDmx(preferred?: unknown): Promise<boolean> {
 }
 
 async function openPort(port: SerialPortLike): Promise<boolean> {
-  await port.open({ baudRate: BAUD });
+  await port.open({ baudRate: BAUD, bufferSize: BUFFER_BYTES });
   if (!port.writable) return false;
   const wasLost = _lost;
   _port = port;
@@ -179,7 +185,10 @@ async function openPort(port: SerialPortLike): Promise<boolean> {
   // A box that has been unplugged comes back dark. A running scene sends its
   // next frame in a moment; a rig stopped on a held look would stay dark, and
   // one blacked out during the outage has to be told.
-  if (wasLost && _last) writeFrame(_last);
+  // Any other box may be holding the last look of a page that crashed, which
+  // had no time to darken it. Nothing has been sent from here yet, so dark is
+  // what it should be showing.
+  writeFrame(wasLost && _last ? _last : buildEnttecFrame(new Uint8Array(512)));
   for (const fn of _onStatusChange) fn(true);
   return true;
 }

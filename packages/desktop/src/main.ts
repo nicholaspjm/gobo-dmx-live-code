@@ -24,8 +24,10 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAwake } from './awake.js';
+import { createComeback, createFrozen, isStopKey } from './frozen.js';
 import { menuTemplate } from './menu.js';
 import { pageFile } from './page-files.js';
+import { isAllowed } from './permissions.js';
 import { createTakeOver, isGobo, portTakenPage } from './port-taken.js';
 import { choosePort } from './serial-ports.js';
 
@@ -139,11 +141,17 @@ function askPort(): Promise<string | null> {
   });
 }
 
-/** Answer the window's own address from the files in the app. */
+/**
+ * Answer the window's own address from the files in the app, and no other.
+ *
+ * Every http: address the page asks for comes here. Fetching the rest from this
+ * process would hand a scene the page of any device on the network, which a
+ * browser does not let it read. gobo itself asks for none.
+ */
 function servePage(uiDir: string): void {
   protocol.handle('http', (request) => {
     const file = pageFile(uiDir, request.url, APP_URL);
-    if (file === undefined) return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    if (file === undefined) return new Response('not allowed', { status: 403 });
     if (file === null || !existsSync(file)) return new Response('not found', { status: 404 });
     return net.fetch(pathToFileURL(file).href);
   });
@@ -257,6 +265,7 @@ function createWindow(): BrowserWindow {
 
   w.once('ready-to-show', () => w.show());
   w.on('closed', () => { win = null; });
+  rescue(w);
 
   // The page asks before it closes while a scene is lighting a rig. A browser
   // puts the question itself; here nobody does, and the window would only
@@ -298,19 +307,61 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
+/** Keep stop working when a scene has frozen the page, and put the editor back after. */
+function rescue(w: BrowserWindow): void {
+  const page = w.webContents;
+  const frozen = createFrozen({
+    // A page still loading would only answer once it had finished.
+    answers: async () => page.isLoadingMainFrame() || page.executeJavaScript('0'),
+    ask: async () => (await dialog.showMessageBox(w, {
+      type: 'warning',
+      message: 'gobo is not responding',
+      detail: 'The lights are holding the last look. Go dark restarts the editor and keeps your code.',
+      buttons: ['Go dark', 'Wait'],
+      defaultId: 0,
+      cancelId: 1,
+    })).response === 0,
+    end: () => { if (!w.isDestroyed()) page.forcefullyCrashRenderer(); },
+  });
+  const comeback = createComeback();
+
+  // Seen here before the page gets it, so it arrives however stuck the page is.
+  page.on('before-input-event', (_event, input) => { if (isStopKey(input)) void frozen.stopPressed(); });
+  page.on('unresponsive', () => void frozen.unresponsive());
+  page.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || w.isDestroyed()) return;
+    if (!comeback()) {
+      void showFailure('The editor keeps stopping', [
+        'It stopped again as soon as it was restarted.',
+        `<a href="${RETRY_URL}">Try again</a>, or quit gobo and open it again.`,
+      ]);
+      return;
+    }
+    void openEditor().then(() => {
+      if (w.isDestroyed()) return;
+      void dialog.showMessageBox(w, {
+        type: 'info',
+        message: 'The editor stopped and was restarted',
+        detail: 'Your code is still here. A loop that never ends would stop it again, so check the last change before you run it.',
+        buttons: ['OK'],
+      });
+    });
+  });
+}
+
 /** Hand a URL to the user's browser, http and https only. */
 function openExternally(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
   void shell.openExternal(url);
 }
 
-/**
- * Answer the page's request for a serial port, which usb() makes.
- *
- * Only this. A permission handler would also have to answer for everything
- * else the page asks for, midi() and the clipboard among them, which Electron
- * allows while there is none.
- */
+/** Turn down whatever gobo does not use. See permissions.ts. */
+function limitPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((_page, permission, answer) => answer(isAllowed(permission)));
+  session.defaultSession.setPermissionCheckHandler((_page, permission) => isAllowed(permission));
+}
+
+/** Answer the page's request for a serial port, which usb() makes. */
 function offerSerialPorts(): void {
   session.defaultSession.on('select-serial-port', (event, ports, _contents, choose) => {
     event.preventDefault();
@@ -353,6 +404,7 @@ async function main(): Promise<void> {
   await app.whenReady();
   stopWhenTold();
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, app.isPackaged)));
+  limitPermissions();
   offerSerialPorts();
   servePage(payloadPaths().uiDir);
   win = createWindow();
