@@ -310,6 +310,8 @@ function createWindow(): BrowserWindow {
 /** Keep stop working when a scene has frozen the page, and put the editor back after. */
 function rescue(w: BrowserWindow): void {
   const page = w.webContents;
+  /** The page was ended from here, by a stop key or by Go dark. */
+  let ended = false;
   const frozen = createFrozen({
     // A page still loading would only answer once it had finished.
     answers: async () => page.isLoadingMainFrame() || page.executeJavaScript('0'),
@@ -321,7 +323,11 @@ function rescue(w: BrowserWindow): void {
       defaultId: 0,
       cancelId: 1,
     })).response === 0,
-    end: () => { if (!w.isDestroyed()) page.forcefullyCrashRenderer(); },
+    end: () => {
+      if (w.isDestroyed()) return;
+      ended = true;
+      page.forcefullyCrashRenderer();
+    },
   });
   const comeback = createComeback();
 
@@ -329,8 +335,10 @@ function rescue(w: BrowserWindow): void {
   page.on('before-input-event', (_event, input) => { if (isStopKey(input)) void frozen.stopPressed(); });
   page.on('unresponsive', () => void frozen.unresponsive());
   page.on('render-process-gone', (_event, { reason }) => {
+    const byHand = ended;
+    ended = false;
     if (reason === 'clean-exit' || w.isDestroyed()) return;
-    if (!comeback()) {
+    if (!comeback(byHand)) {
       void showFailure('The editor keeps stopping', [
         'It stopped again as soon as it was restarted.',
         `<a href="${RETRY_URL}">Try again</a>, or quit gobo and open it again.`,

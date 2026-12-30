@@ -70,10 +70,15 @@ export function createFrozen(steps: FrozenSteps, ms = ANSWER_MS): { stopPressed:
   };
 }
 
-/** Whether to put the editor back after the page has gone. Not when it has only just been put back. */
-export function createComeback(now: () => number = Date.now): () => boolean {
+/**
+ * Whether to put the editor back after the page has gone. Not when it has only
+ * just been put back, unless a person ended it: that is no loop, and the editor
+ * coming back is what darkens a USB box.
+ */
+export function createComeback(now: () => number = Date.now): (ended?: boolean) => boolean {
   let last = -Infinity;
-  return () => {
+  return (ended = false) => {
+    if (ended) return true;
     const at = now();
     const again = at - last < AGAIN_MS;
     last = at;

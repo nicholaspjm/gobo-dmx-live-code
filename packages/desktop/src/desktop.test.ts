@@ -220,6 +220,19 @@ describe('a page that has stopped answering', () => {
     expect(comeback()).toBe(true);
   });
 
+  it('always puts the editor back after a page somebody ended', () => {
+    let now = 0;
+    const comeback = createComeback(() => now);
+    expect(comeback(true)).toBe(true);
+    now += 1;
+    expect(comeback(true)).toBe(true);
+    // One that then stops by itself still counts from its own first time.
+    now += 1;
+    expect(comeback()).toBe(true);
+    now += 1;
+    expect(comeback()).toBe(false);
+  });
+
   it('knows the same stop keys as the page', () => {
     const keys = [['.', 'Period'], [' ', 'Space'], ['≥', 'Period'], ['\u00a0', 'Space'], ['Enter', 'Enter'], ['a', 'KeyA']];
     for (const [key, code] of keys) {
