@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { APP_VERSION } from '@gobo/core/connector-version';
-import { proseMatcher, isCodeName, docsTarget, DOCS } from './docs.js';
+import { proseMatcher, isCodeName, docsTarget, searchDocs, DOCS } from './docs.js';
 
 /** Does the query match this text as prose? */
 function hits(q: string, text: string): boolean {
@@ -46,6 +46,25 @@ describe('isCodeName', () => {
   for (const name of prose) {
     it(`treats "${name}" as a note`, () => expect(isCodeName(name)).toBe(false));
   }
+});
+
+describe('a word gobo does not use itself', () => {
+  it.each([
+    ['blink', 'square'], ['Blinking', '.flash'], ['ip address', 'artnet'], ['IP', 'sacn'],
+    ['faster', '.fast(n)'], ['slow down', '.slow(n)'], ['led strip', 'rgbStrip'],
+  ])('%s finds %s', (typed, found) => {
+    expect(searchDocs(typed).names).toContain(`>${found}<`);
+  });
+
+  it.each([['warm white', '.temp'], ['all lights', 'grand master'], ['pause', 'freeze last frame']])('%s finds %s in the guide', (typed, found) => {
+    expect(searchDocs(typed).mentions).toContain(found);
+  });
+
+  it('comes after the entry with that name', () => {
+    const { names } = searchDocs('flash');
+    expect(names.indexOf('>.flash<')).toBeGreaterThan(-1);
+    expect(searchDocs('dim').names).not.toContain('>artnet<');
+  });
 });
 
 describe('proseMatcher', () => {

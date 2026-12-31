@@ -48,6 +48,8 @@ export interface DocEntry {
   signature: string;
   description: string;
   example?: string;
+  /** Other words people search for it by. Found by the search, never shown. */
+  also?: readonly string[];
   /**
    * Provenance pills shown beside the name. Only the fixtures orientation
    * uses them: an entry about fixtures you saved wears the same tag the
@@ -212,6 +214,7 @@ export const DOCS: DocSection[] = [
     entries: [
       {
         name: 'artnet',
+        also: ['ip', 'ip address', 'ethernet'],
         signature: "artnet(host='127.0.0.1', port=6454)",
         description:
           'Needs the gobo app, or the connector beside this page. Sends Art-Net DMX packets. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. While the app or the connector is running, the outputs page has a button that finds the nodes on your network and writes the line for each. Universes count from 0 here, as they do in Art-Net; a box that counts from 1 calls the first one universe 1. Port defaults to 6454. One ArtDmx packet per universe per frame, 40 a second by default, so multi-universe works by putting fixtures on different universes.',
@@ -219,6 +222,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'osc',
+        also: ['ip', 'ip address'],
         signature: "osc(host='127.0.0.1', port=9000)",
         description:
           'Needs the gobo app or the connector, like Art-Net. Sends every active channel as an OSC message. host is the destination: the machine running the receiver, or 127.0.0.1 if that is this machine. Address format: /gobo/<universe>/<channel>, one float arg in [0,1]. Works with the TouchDesigner OSC In CHOP.',
@@ -226,6 +230,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'sacn',
+        also: ['ip', 'ip address', 'ethernet', 'e1.31', 'streaming acn'],
         signature: "sacn(universe=1, priority=100, network='')",
         description:
           'Needs the gobo app or the connector, like Art-Net. Sends multicast sACN (E1.31) packets. Priority 0-200, universe 1-63999. With two networks on, wifi and a cable say, the computer picks which one it leaves by. To choose, give any address on the lighting network last: this computer\'s, or the node\'s.',
@@ -451,6 +456,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'rgbStrip',
+        also: ['led strip', 'led tape', 'pixel tape'],
         signature: 'rgbStrip(startChannel, pixelCount, universe=0)',
         description:
           'Variable-length RGB pixel strip. Each pixel = 3 channels (R,G,B) laid out contiguously, so 40 pixels = 120 channels. Returns an object with .fill(), .pixel(i, r, g, b), .red(), .green(), .blue(), plus .pixelCount / .channelCount / .startChannel.',
@@ -496,6 +502,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'freeze last frame',
+        also: ['pause', 'hold'],
         signature: 'for a stage you do not want dark',
         description:
           'Stops the clock and leaves the rig on whatever it was doing, so fixing something in the code does not black the stage out. Nothing is driven after that; the rig holds the last frame.',
@@ -766,6 +773,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'grand master: all',
+        also: ['all lights', 'every light'],
         signature: 'all(change)',
         description:
           'A change for every light at once, after the rest of the scene. all(mul(slider(1))) is a grand master fader: it scales the dimmers, or the colour where there is no dimmer, and never moves a head.',
@@ -874,6 +882,7 @@ export const DOCS: DocSection[] = [
     entries: [
       {
         name: '.flash',
+        also: ['blink', 'blinking', 'bump'],
         signature: "sine.fast(2).flash()",
         description:
           "Pulses the editor line's background on each rising edge above mid-scale. Best for anything with a clear on/off shape: beats, strobes, square waves. It fades over about 170 ms, and a level that stays high does not pulse again.",
@@ -1473,6 +1482,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: '.temp · white in Kelvin',
+        also: ['warm white', 'cool white', 'cold white'],
         signature: 'wash.temp(3200)',
         description:
           'White at a colour temperature. 2000 is candlelight, 2700 a domestic lamp, 3200 tungsten, 5600 daylight, 6500 neutral, and past that it goes blue. Warmer is a smaller number. It sets what colour the white is, not how bright: that is .dim(). .mono() after it is a plain white again, since that sets every emitter alike. It takes a pattern too. Works on a fixture, a group and a colour strip. A single-channel strip has no colour to set.',
@@ -1612,6 +1622,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: 'square',
+        also: ['blink', 'blinking', 'strobe'],
         signature: 'square',
         description: 'Square wave 0/1. Instant on/off.',
         example: 'spot.dim(square.fast(2))',
@@ -1757,6 +1768,7 @@ export const DOCS: DocSection[] = [
     entries: [
       {
         name: '.slow(n)',
+        also: ['slower', 'slow down', 'half time'],
         signature: 'pat.slow(n)',
         description:
           "Stretch the pattern to take n cycles instead of one. slow(4) = 4x slower, one full wave every 4 bars.",
@@ -1764,6 +1776,7 @@ export const DOCS: DocSection[] = [
       },
       {
         name: '.fast(n)',
+        also: ['faster', 'speed up', 'double time'],
         signature: 'pat.fast(n)',
         description: 'Squeeze pattern into 1/n of a cycle. fast(2) = twice as fast.',
         example: 'strb.dim(square.fast(8))',
@@ -2493,6 +2506,8 @@ function scoreEntry(
   if (name.startsWith(q)) return named(7_500 - name.length);
   if (shortName.includes(q)) return named(6_000 - shortName.indexOf(q) * 10 - shortName.length);
   if (name.includes(q)) return named(5_000 - name.indexOf(q) * 10 - name.length);
+
+  if (q.length > 1 && entry.also?.some((word) => word === q || (q.length > 2 && word.startsWith(q)))) return named(4_000);
 
   // Signature hits: `mul` matches `sine.mul(n)` as a word after a dot
   // or opening paren, meaning the method itself, not a random substring.

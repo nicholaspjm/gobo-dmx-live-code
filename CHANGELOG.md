@@ -16,10 +16,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   each frame could cost. At 120 BPM a strip of 150 pixels dropped to about nine frames
   a second an hour and fifty minutes in, and again later on. Frames now cost the same
   however long the set has run, and less than half of what they did at the start.
+- **Docs search knows more words.** Blink, faster, IP address, LED strip, warm white and others
+  find the entry that does it.
+- **The question before closing is there from the first second** of a run, in the app and in a tab.
 - **The Mac app's menu says gobo.** About, Hide and Quit had its internal name, gobo-desktop.
 - **Large pixel rigs start at once.** Running a chase over 1,360 pixels held the page, and
   the lights, for about two seconds. It takes a few hundredths of a second.
-- **The lights come back within two seconds of the connector.** After an outage of more
+- **The lights come back about two seconds after the connector does.** After an outage of more
   than half a minute the page could take another half minute to notice. It now tries
   every two seconds while a scene sends through the connector or the outputs panel is
   open. `td()` does the same.
