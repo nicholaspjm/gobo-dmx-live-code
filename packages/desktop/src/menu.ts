@@ -21,8 +21,23 @@ export function menuTemplate(platform: string, packaged: boolean): MenuItemConst
     view.push({ type: 'separator' }, { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' });
   }
   return [
-    // On macOS the first menu is the app's own, and holds Quit.
-    mac ? { role: 'appMenu' } : { label: 'File', submenu: [{ role: 'quit' }] },
+    // On macOS the first menu is the app's own, and holds Quit. Written out,
+    // because the ready-made one calls the app gobo-desktop. That is the name
+    // Electron keeps people's scenes under, so the name itself has to stay.
+    mac ? {
+      label: 'gobo',
+      submenu: [
+        { role: 'about', label: 'About gobo' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide', label: 'Hide gobo' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit', label: 'Quit gobo' },
+      ],
+    } : { label: 'File', submenu: [{ role: 'quit' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: view },
     ...(mac ? [{ label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'front' }] } as MenuItemConstructorOptions] : []),
