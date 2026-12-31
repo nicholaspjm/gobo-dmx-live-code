@@ -38,6 +38,7 @@ import {
 } from './dmx.js';
 import { validateFixture } from './fixture-validator.js';
 import { stringPattern } from './string-patterns.js';
+import { nearestName } from './nearest-name.js';
 import {
   readTemperature,
   readColor,
@@ -1257,6 +1258,10 @@ export function findFixtureDef(id: string): FixtureDef | undefined {
 
 /** Resolve fixture id → FixtureDef (alias → built-in first, then custom). */
 function resolveFixture(id: string): FixtureDef {
+  if (typeof id !== 'string') {
+    // fixture(1, rgb) hands over a function, and fixture(1, dim-rgb) a sum.
+    throw new Error("The kind of light goes in quotes, as in fixture(1, 'rgb'). The fixtures tab lists every kind.");
+  }
   const def = findFixtureDef(id);
   if (!def) {
     const available = [
@@ -1264,9 +1269,10 @@ function resolveFixture(id: string): FixtureDef {
       ...Object.keys(_customFixtures),
     ].join(', ');
     const letters = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const meant = listFixtures().find((known) => letters(known) === letters(String(id)));
-    throw new Error(meant === undefined
-      ? `Unknown fixture "${id}". Available: ${available}`
+    const known = listFixtures();
+    const meant = known.find((k) => letters(k) === letters(id)) ?? nearestName(id, known);
+    throw new Error(meant === null
+      ? `Unknown fixture "${id}". Search the fixtures tab for a light by make and model, or use one of these: ${available}`
       : `Unknown fixture "${id}". Did you mean "${meant}"?`);
   }
   return def;
@@ -1607,8 +1613,8 @@ function everyArgIsColour(args: readonly unknown[]): boolean {
 /** The message for a call that paints one position and was handed a run. */
 function oneColourOnly(what: string, count: number): Error {
   return new Error(
-    `${what}: takes one colour, not ${count}. Take one stop with warm[0], ` +
-    `or put the palette in time with '<0 1 2>'.palette(warm).`,
+    `${what}: takes one colour, not ${count}. Use one of them, or play them in turn with '<red blue>', ` +
+    `or with '<0 1 2>'.palette(warm) for a list called warm.`,
   );
 }
 
@@ -1881,6 +1887,14 @@ export function fixture(
     throw new Error(
       `fixture(${JSON.stringify(startChannel)}, ${fixtureId}) has its arguments the other way round: `
       + `the address comes first, as in fixture(${fixtureId}, ${JSON.stringify(startChannel)}).`,
+    );
+  }
+  if (typeof startChannel === 'string') {
+    const kind = fixtureId ?? (Number.isNaN(Number(startChannel)) ? startChannel : 'rgb');
+    throw new Error(
+      Number.isNaN(Number(startChannel)) || startChannel === ''
+        ? `fixture() needs the address set on the light first, as in fixture(1, ${JSON.stringify(kind)}).`
+        : `The address is a number with no quotes, as in fixture(${Number(startChannel)}, ${JSON.stringify(kind)}).`,
     );
   }
   if (fixtureId === undefined) {

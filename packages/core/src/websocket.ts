@@ -86,8 +86,12 @@ export function bridgeHost(): string {
  *
  * Doubling from two seconds to thirty still finds a bridge started a moment
  * after the page within a couple of seconds, and settles to a slow poll for
- * everyone else. Picking an output that needs the connector resets it, so
- * nobody waits half a minute for a bridge that is already running.
+ * everyone else.
+ *
+ * While something is waiting for the connection it stays at two seconds: a
+ * scene that sends through it, or somebody reading the outputs panel to set it
+ * up. A connector that is restarted mid-show would otherwise leave the lights
+ * out for up to half a minute after it was back.
  */
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
@@ -367,9 +371,19 @@ export function connectBridge(url = BRIDGE_URL): void {
 }
 
 function scheduleReconnect(url: string): void {
-  const delay = _reconnectDelay;
-  _reconnectDelay = Math.min(_reconnectDelay * 2, RECONNECT_MAX_MS);
+  const waiting = _lastConfig !== null || _panelWaiting;
+  const delay = waiting ? RECONNECT_MIN_MS : _reconnectDelay;
+  _reconnectDelay = waiting ? RECONNECT_MIN_MS : Math.min(_reconnectDelay * 2, RECONNECT_MAX_MS);
   _reconnectTimer = setTimeout(() => connectBridge(url), delay);
+}
+
+let _panelWaiting = false;
+
+/** Say whether the outputs panel is open, where a new connector shows first. */
+export function watchForConnector(on: boolean): void {
+  if (on === _panelWaiting) return;
+  _panelWaiting = on;
+  if (on) retryBridgeNow();
 }
 
 /**
@@ -655,9 +669,6 @@ let _direct: WebSocket | null = null;
 let _directUrl: string | null = null;
 let _directConnected = false;
 let _directReconnectTimer: ReturnType<typeof setTimeout> | null = null;
-let _directReconnectDelay = RECONNECT_MIN_MS;
-/** True while the backoff timer is the one calling connectDirect. */
-let _directRetrying = false;
 const _onDirectStatusChange = new Set<(connected: boolean) => void>();
 
 export function onDirectStatusChange(fn: (connected: boolean) => void): void {
@@ -692,10 +703,6 @@ export function connectDirect(host = 'localhost', port = 9980): void {
     && (_direct.readyState === WebSocket.OPEN || _direct.readyState === WebSocket.CONNECTING)) return;
   if (_directUrl !== null && url !== _directUrl) disconnectDirect();
   _directUrl = url;
-  // A scene calling td() is someone acting on the connection, often because
-  // they just opened the receiver, so go back to retrying quickly.
-  if (!_directRetrying) _directReconnectDelay = RECONNECT_MIN_MS;
-
   if (_directReconnectTimer) {
     clearTimeout(_directReconnectTimer);
     _directReconnectTimer = null;
@@ -711,7 +718,6 @@ export function connectDirect(host = 'localhost', port = 9980): void {
 
   _direct.onopen = () => {
     _directConnected = true;
-    _directReconnectDelay = RECONNECT_MIN_MS;
     if (_directLink.owesDark) blackoutLink(_directLink);
     for (const fn of _onDirectStatusChange) fn(true);
     console.log(`[gobo] direct output connected (${url})`);
@@ -763,28 +769,16 @@ function closeDirectSocket(): void {
 function scheduleDirectReconnect(): void {
   if (!_directUrl) return;
   if (_directReconnectTimer) return;
-  // Same backoff as the bridge, for the same reason: a scene that names a
-  // receiver nobody is running should not fail at it twice a second for the
-  // whole show. Reset on connect, and on the next td() call, which is what
-  // someone who has just started TouchDesigner will run.
-  const delay = _directReconnectDelay;
-  _directReconnectDelay = Math.min(_directReconnectDelay * 2, RECONNECT_MAX_MS);
+  // Every two seconds. There is an address only while a scene names one, so
+  // there is always something waiting for it.
   _directReconnectTimer = setTimeout(() => {
     _directReconnectTimer = null;
     if (_directUrl) {
       const [, host, port] = /^ws:\/\/([^:]+):(\d+)$/.exec(_directUrl) ?? [];
       if (!host || !port) return;
-      // Marked so connectDirect knows this is the backoff continuing (not a
-      // scene asking again) and does not reset the delay to two seconds on
-      // every attempt.
-      _directRetrying = true;
-      try {
-        connectDirect(host, Number(port));
-      } finally {
-        _directRetrying = false;
-      }
+      connectDirect(host, Number(port));
     }
-  }, delay);
+  }, RECONNECT_MIN_MS);
 }
 
 /**

@@ -2601,8 +2601,10 @@ export function docsTarget(topic: string):
   if (word === 'examples' || word === 'scenes') return { page: 'scenes' };
   if (word === 'reference') return { tab: 'fixtures', section: 'low-level dmx' };
   const tab = DOC_TABS.find((t) => t.id === word || t.label === word);
-  if (tab) return { tab: tab.id };
   const section = DOCS.find((s) => s.title.toLowerCase() === word);
+  // A tab and the section it is named after: the section, which may be a long
+  // way down the tab.
+  if (tab) return section?.category === tab.id ? { tab: tab.id, section: section.title } : { tab: tab.id };
   if (section?.category === 'examples') return { page: 'scenes' };
   if (section) return { tab: section.category ?? 'patterns', section: section.title };
   return { search: topic };

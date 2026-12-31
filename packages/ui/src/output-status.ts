@@ -24,6 +24,8 @@ export interface Links {
   held?: readonly number[];
   /** The universes the scene drives. */
   universes?: readonly number[];
+  /** False when the scene names no output and uses the one it was left. */
+  named?: boolean;
   /** What runs the scene here, which takes them back. */
   runKeys?: string;
   usb: {
@@ -108,7 +110,9 @@ export function runningStatus(
   const out = describeLinks(links);
   if (out && !out.delivered) {
     const msg = out.short !== 'usb()'
-      ? `${running}, but ${out.short} is not getting through. ${hint}`
+      ? links.named === false
+        ? `${running}, but ${out.short}, kept from an earlier run, is not getting through. ${hint} Reload the page to drop it.`
+        : `${running}, but ${out.short} is not getting through. ${hint}`
       : links.usb.lost
         ? `${running}, but the usb interface is unplugged. Plug it back in and it picks up where the scene is.`
         : `${running}, but the usb interface is disconnected. ${hint}`;

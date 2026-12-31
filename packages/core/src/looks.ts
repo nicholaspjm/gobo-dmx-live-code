@@ -124,7 +124,7 @@ function topLevelStarts(code: string): number[] {
 }
 
 /** The index just past the string literal that opens at `i`. */
-function skipString(code: string, i: number): number {
+export function skipString(code: string, i: number): number {
   const quote = code[i];
   let j = i + 1;
   let nest = 0;
@@ -160,7 +160,7 @@ const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'case', 'do', 'else', 'in'
  * does where a value is expected, after an operator, an opening bracket, a
  * comma, the start of the scene or a word like return.
  */
-function opensRegex(code: string, i: number): boolean {
+export function opensRegex(code: string, i: number): boolean {
   let j = i - 1;
   while (j >= 0 && /\s/.test(code[j])) j--;
   if (j < 0) return true;
@@ -258,7 +258,7 @@ function matchingBrace(code: string, open: number): number {
 }
 
 /** Skip spaces and comments on the same statement, returning the next index. */
-function skipGap(code: string, i: number): number {
+export function skipGap(code: string, i: number): number {
   for (;;) {
     while (i < code.length && /\s/.test(code[i])) i++;
     if (code.startsWith('//', i)) {

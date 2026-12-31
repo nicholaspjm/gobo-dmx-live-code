@@ -737,3 +737,33 @@ describe('what people type for everything else', () => {
     expect(at(0.1)).toBe(102);
   });
 });
+
+describe('what a first scene gets wrong', () => {
+  const cases: Array<[string, RegExp]> = [
+    ['fixture(1, rgb)', /goes in quotes, as in fixture\(1, 'rgb'\)/],
+    ['fixture(1, dim-rgb)', /goes in quotes/],
+    ["fixture('rgb')", /needs the address set on the light first, as in fixture\(1, "rgb"\)/],
+    ["fixture('1', 'dim-rgb')", /a number with no quotes, as in fixture\(1, "dim-rgb"\)/],
+    ["fixture(1, 'dim-rbg')", /Did you mean "dim-rgb"/],
+    ["fixture(1, 'slimpar')", /Search the fixtures tab/],
+    ["wash.dim(1)", /make it first: const wash = fixture\(1, 'rgb'\)/],
+    ["wash = fixture(1, 'rgb')", /with const: const wash =/],
+    ["const wash = fixture(1, 'rgb')\nwash,color(red)", /after a full stop: wash\.color\(…\)/],
+    ["const wash = fixture(1, 'rgb')\nwash.blink(1)", /on and off is a pattern: wash\.dim/],
+    ["const wash = fixture(1, 'rgb')\nwash.dim(pulse(wash))", /needs a number or a pattern/],
+    ['blackout()', /hush\(\)/],
+    ['artnet(1)', /artnet\(\) takes an address in quotes/],
+    ['td(9980)', /td\(\) takes an address in quotes, as in td\('localhost'\)/],
+    ["sacn('192.168.0.50')", /takes a universe number/],
+    ['wash.color(#ff0000)', /^line 1: a hex colour goes in quotes/],
+  ];
+  it.each(cases)('%s', (code, message) => { expect(errorOf(code)).toMatch(message); });
+});
+
+describe('signals that count in fractions', () => {
+  it('open rises over its bars and stays, and close does the opposite', () => {
+    run(`${RIG}w.dim(open.slow(4))\nx.dim(close.slow(4))`);
+    expect(over([0, 1, 2, 3, 4.5])).toEqual([0, 64, 128, 191, 255]);
+    expect(over([0, 1, 2, 3, 4.5], 2)).toEqual([255, 191, 128, 64, 0]);
+  });
+});

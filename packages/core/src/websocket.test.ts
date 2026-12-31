@@ -86,6 +86,29 @@ describe('the connector socket', () => {
     ws.sendConfig({ mode: 'sacn' });
     expect(FakeSocket.all).toHaveLength(n + 1);
   });
+
+  it('tries every two seconds while a scene is waiting for it, however long it has been away', () => {
+    ws.connectBridge(); last().up();
+    ws.sendConfig({ mode: 'artnet' });
+    for (let i = 0; i < 40; i++) { last().down(); vi.advanceTimersByTime(2000); }
+    expect(FakeSocket.all).toHaveLength(41);
+  });
+
+  it('does the same while the outputs panel is open, and backs off once it is shut', () => {
+    ws.connectBridge();
+    for (let i = 0; i < 8; i++) { last().down(); vi.advanceTimersByTime(30000); }
+    const n = FakeSocket.all.length;
+    last().down();
+    ws.watchForConnector(true);
+    for (let i = 0; i < 5; i++) { last().down(); vi.advanceTimersByTime(2000); }
+    expect(FakeSocket.all).toHaveLength(n + 6);
+    ws.watchForConnector(false);
+    for (let i = 0; i < 8; i++) { last().down(); vi.advanceTimersByTime(30000); }
+    last().down();
+    const after = FakeSocket.all.length;
+    vi.advanceTimersByTime(29000);
+    expect(FakeSocket.all).toHaveLength(after);
+  });
 });
 
 /** The first level of universe 0 in each dmx message, in the order sent. */

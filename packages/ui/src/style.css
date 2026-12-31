@@ -1569,9 +1569,11 @@ html[data-panel='bottom'] .panel.open {
   width: 22px;
   height: 14px;
   padding: 0;
-  /* The swatch is the colour, with nothing drawn round it. */
   border: none;
   border-radius: 3px;
+  /* Faint enough to see only where the colour is close to the page behind it:
+     a white swatch on a white theme would otherwise be nothing to click. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
   cursor: pointer;
 }
 

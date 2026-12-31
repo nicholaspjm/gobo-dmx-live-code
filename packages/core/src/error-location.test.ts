@@ -22,7 +22,8 @@ import { describe, it, expect } from 'vitest';
 const g = globalThis as { window?: { location: { hostname: string } } };
 if (g.window === undefined) g.window = { location: { hostname: 'localhost' } };
 
-const { locatedError, methodHint, nearestName, reservedNameHint } = await import('./eval.js');
+const { locatedError, methodHint, reservedNameHint } = await import('./eval.js');
+const { nearestName } = await import('./nearest-name.js');
 
 /** Compile and run `code` the way the sandbox does, returning what it threw. */
 function runAndCatch(code: string, names: string[] = []): unknown {

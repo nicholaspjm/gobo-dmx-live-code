@@ -23,6 +23,12 @@ describe('the status line of a running scene', () => {
     expect(out).toEqual({ kind: 'error', msg: 'running, but artnet() is not getting through. HINT' });
   });
 
+  it('says when the output that is not reached came from an earlier run', () => {
+    const left = { td: { url: 'ws://localhost:9980', connected: false }, named: false };
+    expect(line(left).msg).toBe('running, but td(), kept from an earlier run, is not getting through. HINT Reload the page to drop it.');
+    expect(line({ ...left, named: true }).msg).toBe('running, but td() is not getting through. HINT');
+  });
+
   it('says so for as long as another scene is in the editor', () => {
     const swapped = (links: Partial<Links>) => runningStatus({ ...none, ...links }, null, 'HINT', 'ctrl+enter');
     expect(swapped({ connector: artnet })).toEqual({

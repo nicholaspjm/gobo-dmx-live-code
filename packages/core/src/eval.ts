@@ -58,6 +58,8 @@ import { COLORS, MORE_COLORS, colorFromToken, hueColor, isColor, makeColor, mix,
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
 import { exactTime } from './exact-time.js';
+import { nearestName } from './nearest-name.js';
+import { findSlip } from './syntax-slips.js';
 import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, callsAny, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
@@ -547,7 +549,11 @@ export async function initStrudel(): Promise<void> {
     for (const name of [...OPTIONAL_VALUES, ...OPTIONAL_SIGNALS]) {
       const exported = exportOf(name);
       if (exported === undefined) continue;
-      _optionalCtx[name] = (OPTIONAL_SIGNALS as readonly string[]).includes(name) ? wrap(exported) : exported;
+      // open, close, time and the lengths count in Strudel's fractions, which
+      // are not levels until they are numbers.
+      _optionalCtx[name] = (OPTIONAL_SIGNALS as readonly string[]).includes(name)
+        ? wrap((exported as { fmap(f: (v: unknown) => unknown): unknown }).fmap(Number))
+        : exported;
     }
 
     // Mini-notation lives in a separate @strudel/mini package and is not
@@ -901,6 +907,12 @@ function stageConfig(config: BridgeConfig): void {
   buffer.config = config;
 }
 
+/** The address an output call was given, or an error when it is not text. */
+function addressOf(host: unknown, call: string, example = '192.168.0.50'): string | undefined {
+  if (host === undefined || typeof host === 'string') return host;
+  throw new Error(`${call}() takes an address in quotes, as in ${call}('${example}').`);
+}
+
 /** Route a tempo change into the running eval's transaction. See stageConfig(). */
 function stageBPM(value: number): void {
   const buffer = _activeBuffer;
@@ -924,12 +936,17 @@ function stageBPM(value: number): void {
  * they stand in for.
  */
 const sandboxOutputBindings: Record<string, unknown> = {
-  artnet: (host?: string, port?: number): void => stageConfig(artnetConfig(host, port)),
-  sacn: (universe?: number, priority?: number, network?: string): void =>
-    stageConfig(sacnConfig(universe, priority, network)),
-  osc: (host?: string, port?: number): void => stageConfig(oscConfig(host, port)),
+  artnet: (host?: string, port?: number): void => stageConfig(artnetConfig(addressOf(host, 'artnet'), port)),
+  sacn: (universe?: number, priority?: number, network?: string): void => {
+    if (typeof universe === 'string') {
+      throw new Error('sacn() takes a universe number, as in sacn(1), and sends to the whole network. '
+        + "One address is artnet('192.168.0.50').");
+    }
+    stageConfig(sacnConfig(universe, priority, network));
+  },
+  osc: (host?: string, port?: number): void => stageConfig(oscConfig(addressOf(host, 'osc'), port)),
   mock: (): void => stageConfig(mockConfig()),
-  td: (host?: string, port?: number): void => stageDirect(host, port),
+  td: (host?: string, port?: number): void => stageDirect(addressOf(host, 'td', 'localhost'), port),
   usb: (universe?: number): void => requireUsb(universe),
   // A quoted tempo, setBPM('140'), is read as the number it spells rather than
   // dropped with the non-finite values stageBPM() filters out.
@@ -1032,6 +1049,13 @@ function applyUsb(universe: number | null): void {
 
 let _usbNamed = false;
 
+let _outputNamed = false;
+
+/** Whether the scene on the rig names an output, or uses the one it was left. */
+export function isOutputNamed(): boolean {
+  return _outputNamed;
+}
+
 /**
  * Whether the scene's output is usb(), as opposed to a box that is only
  * plugged in. Tells the status line whether an unplugged interface matters.
@@ -1065,6 +1089,7 @@ function setSceneTempo(bpm: number): void {
 
 /** Apply a run's buffered calls. Call after the staged defs are committed. */
 function flushSideEffects(buffer: SideEffectBuffer): void {
+  _outputNamed = buffer.config !== null || buffer.direct !== null || buffer.usb !== null;
   // Outputs the last scene used and this one does not are darkened and let go,
   // so changing the output line moves the show instead of leaving the old rig
   // on its last look. A run that names no output keeps the ones it has.
@@ -1728,6 +1753,7 @@ const METHOD_HINTS: Record<string, string> = {
   dim: ".dim() is the brightness of a light, so it goes on the light itself, ahead of a chase: strip.dim(0.5).chase(red).",
   each: '.each() belongs to a group or a strip, and runs a pattern along it. group(LIGHT).each(0.5) puts a level on one light.',
   brightness: 'brightness is spelled .dim(), as in LIGHT.dim(0.5).',
+  blink: "on and off is a pattern: LIGHT.dim('1 0 1 0').",
   intensity: 'intensity is spelled .dim(), as in LIGHT.dim(0.5).',
   level: 'a level is .dim(), as in LIGHT.dim(0.5).',
   white:
@@ -1771,6 +1797,7 @@ const MUSIC_NAMES: Record<string, string> = {
   n: 'n() picks notes from a scale, and a light has none. A channel takes a level from 0 to 1: \'0 0.5 1\'.',
   samples: 'samples() loads sounds, which a light does not use. Fixtures are what a scene loads: fixture(1, \'rgb\'), or defineFixture() for your own.',
   cc: 'a MIDI fader is midi(number) here, on any device: wash.dim(midi(1)).',
+  blackout: 'hush() turns every light off from inside a scene, and the stop button does it from outside.',
   bpm: 'setBPM(120) sets the tempo, and so does setcpm(30): 30 bars a minute.',
   hsl: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
   hsv: 'a place on the colour wheel is hue(), from 0 to 1: wash.color(hue(0.6)), and .dim() is how bright.',
@@ -1830,9 +1857,14 @@ export function methodHint(
   // typo: `sinee()` rather than `sine()`.
   const undefinedName = /^([\p{ID_Continue}$]+) is not defined$/u.exec(message);
   if (undefinedName) {
-    const music = MUSIC_NAMES[undefinedName[1]];
+    const name = undefinedName[1];
+    const music = MUSIC_NAMES[name];
     if (music) return `${message}. ${music}`;
-    const near = nearestName(undefinedName[1], [...scene.declared, ...globals]);
+    // wash,dim(1): a comma for a full stop, or no light at all.
+    if (lightMethodNames().has(name) && nearestName(name, scene.declared) === null) {
+      return `${message}. ${name}() goes on a light, after a full stop: ${[...scene.lights][0] ?? 'wash'}.${name}(…).`;
+    }
+    const near = nearestName(name, [...scene.declared, ...globals]);
     return near ? `${message}. Did you mean ${near}?` : message;
   }
 
@@ -1951,53 +1983,6 @@ export function methodHint(
 }
 
 /**
- * The closest of `candidates` to a name that was mistyped, or null.
- *
- * Deliberately strict: one edit for a short name and two for a longer one, and
- * a change of case counts as none. A guess that is wrong sends someone
- * mid-set to the wrong function, which is worse than the plain message.
- */
-export function nearestName(word: string, candidates: Iterable<string>): string | null {
-  const w = word.toLowerCase();
-  const limit = w.length <= 4 ? 1 : 2;
-  let best: string | null = null;
-  let bestDistance = limit + 1;
-  for (const c of candidates) {
-    if (c === word) continue;
-    const d = editDistance(w, c.toLowerCase(), bestDistance);
-    if (d < bestDistance) {
-      best = c;
-      bestDistance = d;
-    }
-  }
-  return best;
-}
-
-/**
- * Edit distance, giving up once it reaches `cap`. Two swapped letters count as
- * one edit, because `slwo` is one slip of the fingers, not two.
- */
-function editDistance(a: string, b: string, cap: number): number {
-  if (Math.abs(a.length - b.length) >= cap) return cap;
-  let before: number[] = [];
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    let rowMin = i;
-    for (let j = 1; j <= b.length; j++) {
-      let v = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, before[j - 2] + 1);
-      row.push(v);
-      if (v < rowMin) rowMin = v;
-    }
-    if (rowMin >= cap) return cap;
-    before = prev;
-    prev = row;
-  }
-  return prev[b.length];
-}
-
-/**
  * Every method name a scene can call on something: the pattern engine's, and
  * each light's, including fixtures the scene defined itself. Read at the moment
  * of the error, so a defineFixture() from this run is already in it.
@@ -2008,7 +1993,8 @@ function knownMethodNames(): Set<string> {
   const names = lightMethodNames();
   if (_patternProto) {
     for (const key of Object.getOwnPropertyNames(_patternProto)) {
-      if (key.startsWith('_') || key === 'constructor' || _soundNames.has(key)) continue;
+      // bind and apply are the engine's own workings, and every function's.
+      if (key.startsWith('_') || key === 'constructor' || key in Function.prototype || _soundNames.has(key)) continue;
       try {
         if (typeof _patternProto[key] === 'function') names.add(key);
       } catch {
@@ -2201,6 +2187,15 @@ export function locatedError(
     message = `${missing[1]} is not defined. ${missing[1]}: on one line runs that line and names nothing; `
       + `a look is a block, ${missing[1]}: { … }, which cue(${missing[1]}, …) can pick.`;
   }
+  // A light nobody has made yet, or one made without const in front.
+  const bare = /^([\p{ID_Continue}]+) is not defined$/u.exec(message)?.[1];
+  if (bare !== undefined && new RegExp(`^\\s*${bare}\\s*=[^=]`, 'mu').test(code)) {
+    message += `. Start the line that makes it with const: const ${bare} = …`;
+  } else if (bare !== undefined && new RegExp(`(?<![\\p{ID_Continue}$.])${bare}\\s*\\.`, 'u').test(code)) {
+    message += `. If it is a light, make it first: const ${bare} = fixture(1, 'rgb').`;
+  }
+  // What the pattern engine says when it is handed a light, or text, for a number.
+  if (message === 'Invalid argument') message = 'something here needs a number or a pattern, and got neither.';
   const line = sceneLine(err, code);
   if (line === null && rig !== null) {
     // After the scene and the bracket that closes it: see assembled().
@@ -2221,6 +2216,8 @@ function syntaxMessage(message: string, code: string, reserved: string[]): strin
     const hint = 'a scene imports nothing: everything in the docs is already here, so take this line out.';
     return at === -1 ? hint : `line ${at + 1}: ${hint}`;
   }
+  const slip = findSlip(code, message);
+  if (slip !== null) return `line ${slip.line}: ${slip.message}`;
   const known = explainSyntaxError(code, message);
   if (known === null) return reservedNameHint(message, reserved);
   return `line ${known.line}: ${reservedNameHint(known.message, reserved)}`;

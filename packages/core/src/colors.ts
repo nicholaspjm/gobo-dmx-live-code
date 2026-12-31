@@ -648,8 +648,8 @@ export function readColor(args: readonly unknown[], what: string): Color {
   const stops = readColorStops(args, what);
   if (stops.length === 1) return stops[0];
   throw new Error(
-    `${what}: takes one colour, not ${stops.length}. Take one stop with warm[0], ` +
-    `or put the palette in time with '<0 1 2>'.palette(warm).`,
+    `${what}: takes one colour, not ${stops.length}. Use one of them, or play them in turn with '<red blue>', ` +
+    `or with '<0 1 2>'.palette(warm) for a list called warm.`,
   );
 }
 

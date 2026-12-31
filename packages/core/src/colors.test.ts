@@ -638,8 +638,8 @@ describe('readColorStops', () => {
 describe('readColor', () => {
   it('refuses a palette rather than quietly taking its first stop', () => {
     const refusal =
-      '.color(): takes one colour, not 2. Take one stop with warm[0], ' +
-      "or put the palette in time with '<0 1 2>'.palette(warm).";
+      ".color(): takes one colour, not 2. Use one of them, or play them in turn with '<red blue>', " +
+      "or with '<0 1 2>'.palette(warm) for a list called warm.";
     expect(messageOf(() => readColor([[COLORS.red, COLORS.blue]], '.color()'))).toBe(refusal);
     expect(messageOf(() => readColor([COLORS.red, COLORS.blue], '.color()'))).toBe(refusal);
   });

@@ -44,6 +44,7 @@ import {
   getStrudelError,
   connectBridge,
   retryBridgeNow,
+  watchForConnector,
   getConnectorInfo,
   APP_VERSION,
   onStatusChange,
@@ -66,6 +67,7 @@ import {
   isUsbConnected,
   isUsbLost,
   isUsbNamed,
+  isOutputNamed,
   watchUsbPorts,
   connectUsbDmx,
   disconnectUsbDmx,
@@ -541,6 +543,7 @@ function outputLinks(): Links {
     problems: getConnectorProblems(),
     held: getHeldUniverses(),
     universes: getActiveUniverses().filter((u) => u !== SCREEN_UNIVERSE),
+    named: isOutputNamed(),
     runKeys: runKeys(),
     usb: { connected: isUsbConnected(), named: isUsbNamed(), lost: isUsbLost() },
   };
@@ -750,6 +753,11 @@ const recent = new RecentScenes(
 );
 recent.landed(boot.code);
 
+function lineCount(code: string): string {
+  const n = code.split('\n').length;
+  return `${n} line${n === 1 ? '' : 's'}`;
+}
+
 /** Fill in the list on the scenes page. It is redrawn as the panel opens, so
  *  there is nothing to do while it is shut. */
 function showRecent(): void {
@@ -758,7 +766,7 @@ function showRecent(): void {
   scenesPanel.showRecent(rows.map((s) => ({
     id: s.id,
     name: recentName(s.code),
-    about: `${ago(s.at, Date.now())} · ${s.code.split('\n').length} lines`,
+    about: `${ago(s.at, Date.now())} · ${lineCount(s.code)}`,
     gone: s === _forgotten,
   })));
 }
@@ -1354,6 +1362,7 @@ setInterval(() => {
   keepAwake(isRunning());
   // The desktop app asks for the same when it opens its window.
   keepPace(isRunning() && !isDesktopBuild() && hasLightsToSendTo());
+  watchForConnector(_panel?.isOpen('outputs') ?? false);
   // A cue can bring in a universe that the last run did not use.
   refreshVisualizerLabel();
   reclaimRunningLine();
@@ -1400,6 +1409,8 @@ bpmValEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
     bpmValEl.blur();      // triggers commit
+    // Back to the code. Left on the page, a t in the next word would tap.
+    editorView.focus();
   } else if (e.key === 'Escape') {
     e.preventDefault();
     bpmValEl.textContent = _bpmBeforeEdit;  // put back, so nothing is committed
@@ -1917,9 +1928,9 @@ function updateGlobeRGB(el: HTMLElement, rr: number, gg: number, bb: number): vo
     el.style.boxShadow = 'none';
     return;
   }
-  const glowR = Math.min(255, Math.round(rr * 1.5));
-  const glowG = Math.min(255, Math.round(gg * 1.5));
-  const glowB = Math.min(255, Math.round(bb * 1.5));
+  // Brighter than the lamp, by the same amount in all three, or amber glows yellow.
+  const lift = Math.min(1.5, 255 / Math.max(rr, gg, bb));
+  const [glowR, glowG, glowB] = [rr, gg, bb].map((v) => Math.round(v * lift));
   el.style.background = `rgb(${rr},${gg},${bb})`;
   el.style.boxShadow = `0 0 ${Math.round(brightness * 24)}px ${Math.round(brightness * 12)}px rgba(${glowR},${glowG},${glowB},${(brightness * 0.7).toFixed(2)})`;
 }
@@ -2725,6 +2736,7 @@ shareCopyEl.addEventListener('click', () => {
   void (async (): Promise<void> => {
     if (await copyText(shareUrlEl.value)) {
       flashCopied(shareCopyEl, 'copy link');
+      shareResultEl.textContent = '✓ link copied to the clipboard';
       return;
     }
     shareCopyEl.textContent = 'copy it by hand';
@@ -2744,6 +2756,7 @@ shareCodeEl.addEventListener('click', () => {
     const { code } = withRig(editorView.state.doc.toString(), getRig());
     if (await copyText(code)) {
       flashCopied(shareCodeEl, 'copy the code instead');
+      shareResultEl.textContent = '✓ code copied to the clipboard';
       setStatus('ok', `copied ${code.length} characters · paste it somewhere you keep files`);
       return;
     }
@@ -3511,7 +3524,10 @@ function showConnectorBanner(target: string): void {
   _connectorPromptTimer = setTimeout(() => {
     _connectorPromptTimer = null;
     const out = describeOutput();
-    if (!out || out.delivered || !needsConnector(out)) return;
+    if (!out || out.delivered || !needsConnector(out)) {
+      setConnectorBannerOpen(false);
+      return;
+    }
     renderConnectorBanner(target);
   }, CONNECT_GRACE_MS);
 }

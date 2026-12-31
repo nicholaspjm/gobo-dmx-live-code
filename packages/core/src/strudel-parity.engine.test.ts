@@ -44,6 +44,8 @@ interface Outcome { levels?: number[]; error?: string }
 function levelOf(v: unknown): number {
   if (typeof v === 'number') return v;
   if (typeof v === 'boolean') return v ? 1 : 0;
+  // open, close and time count in fractions, which read as numbers.
+  if (typeof v?.valueOf() === 'number') return Number(v);
   const { value, gain } = (v ?? {}) as { value?: unknown; gain?: unknown };
   return typeof value === 'number' ? value * (typeof gain === 'number' ? gain : 1) : 0;
 }

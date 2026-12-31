@@ -92,8 +92,8 @@ describe('proseMatcher', () => {
 
 describe('docsTarget', () => {
   it('opens a tab by its name', () => {
-    expect(docsTarget('patterns')).toEqual({ tab: 'patterns' });
-    expect(docsTarget('Fixtures')).toEqual({ tab: 'fixtures' });
+    expect(docsTarget('patterns')).toEqual({ tab: 'patterns', section: 'patterns' });
+    expect(docsTarget('Fixtures')).toEqual({ tab: 'fixtures', section: 'fixtures' });
     expect(docsTarget('lights')).toEqual({ tab: 'fixtures' });
   });
 
