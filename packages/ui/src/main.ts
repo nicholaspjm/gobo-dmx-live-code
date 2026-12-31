@@ -417,6 +417,8 @@ async function runEval(code: string, opts: { format?: boolean; remaining?: Hunk[
     showRecent();
     turnOnMidiIfUsed(true);
     whenIdle(() => noteRun(usage, { kind, code: toRun, theme: getSettings().theme, rig: rig.trim() !== '' }));
+    // Armed now, not at the next look: closing can follow a run within the second.
+    watchForClosing();
     return true;
   } else {
     // A scene that does not parse never ran, so it has no line from the
