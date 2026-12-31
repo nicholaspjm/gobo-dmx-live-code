@@ -10,6 +10,12 @@
 
 import type { PatternLike } from './dmx.js';
 
+/** What a count of 0 or 0.5 comes back as, from every(), chunk(), euclid() and the rest. */
+export function countInPlainWords(message: string): string | null {
+  if (message !== 'Invalid array length') return null;
+  return "a count here is not a whole number from 1 up, such as the 4 in .every(4, …) or the 3 in '1(3,8)'.";
+}
+
 /** What withoutOffsets() needs of a Strudel pattern. */
 interface Located {
   withContext?: (change: () => object) => Located;
@@ -54,6 +60,8 @@ export function stringPattern(source: string, what: string): PatternLike | null 
   } catch (err) {
     if (err instanceof PatternTextError) throw new Error(`${what}: ${err.message}`, { cause: err });
     const reason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    const count = countInPlainWords(reason);
+    if (count !== null) throw new Error(`${what}: in "${source}", ${count}`, { cause: err });
     throw new Error(`${what}: "${source}" is not a pattern: ${reason}`);
   }
 }
