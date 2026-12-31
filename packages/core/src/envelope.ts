@@ -28,7 +28,7 @@
  * that have ended recently, and lets the brightest of them win.
  */
 
-import { levelOf } from './dmx.js';
+import { frameNow, levelOf } from './dmx.js';
 import { exactTime } from './exact-time.js';
 import { getBPM } from './scheduler.js';
 import { stringPattern } from './string-patterns.js';
@@ -179,11 +179,59 @@ function fadedValue(v: unknown, level: number): unknown {
   return level;
 }
 
+/**
+ * The stretch of time a fade at `t` with a tail of `r` cycles has to read.
+ *
+ * Rounded outwards to binary fractions, which are exact as they stand and
+ * quick to work with. A step that only the rounding lets in is dropped by
+ * shapedLevel().
+ */
+function lookBack(t: number, r: number): { from: number; to: number } {
+  return {
+    from: Math.floor((t - r) * 65536) / 65536,
+    to: Math.ceil((t + 1e-6) * 1048576) / 1048576,
+  };
+}
+
+/** Two readings of one step, which can turn up in several slices. */
+function sameStep(x: Step, y: Step): boolean {
+  if (x.on !== y.on || x.off !== y.off) return false;
+  const [v, w] = [x.hap.value, y.hap.value];
+  if (v === w) return true;
+  if (v === null || w === null || typeof v !== 'object' || typeof w !== 'object') return false;
+  const keys = Object.keys(v);
+  return keys.length === Object.keys(w).length && keys.every((k) => v[k] === w[k]);
+}
+
 /** Longest look back for a tail, so a typo of 1000 beats cannot stall a tick. */
 const MAX_TAIL_CYCLES = 16;
 
 /** Finer than this, a query is one sample; coarser, it is cut into samples. */
 const SAMPLE_CYCLES = 1 / 64;
+
+/**
+ * How many lights may ask one fade in a frame before the rest share a reading.
+ *
+ * A chase asks once for every pixel it runs along, each a step later, and each
+ * answer is a query of its own. Over a thousand pixels that was most of the
+ * frame. Past this many, the steps are read a slice of the bar at a time and
+ * kept until the frame is over. A few lights are quicker asked one by one.
+ */
+const ASKED_ALONE = 32;
+const SLICES = 8;
+
+/** A step as the fades need it, with its times out of Strudel's fractions. */
+interface Step {
+  on: number;
+  off: number;
+  /** The part of it this slice gave: a step can be longer than it sounds. */
+  from: number;
+  to: number;
+  level: number;
+  place: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  hap: any;
+}
 
 /**
  * `pattern` with every step shaped by `shape`, merged with any shape it was
@@ -207,11 +255,9 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
       : merged.release;
     const r = Math.min(cyclesOf(release, bpm), MAX_TAIL_CYCLES);
     const patterned = !!(merged.attack?.pattern || merged.decay?.pattern || merged.release?.pattern);
-    // Rounded outwards to binary fractions, which are exact as they stand and
-    // quick to work with. A step that only the rounding lets in is dropped by
-    // shapedLevel().
-    const from = Fraction(exactTime(Math.floor((t - r) * 65536) / 65536));
-    const to = Fraction(exactTime(Math.ceil((t + 1e-6) * 1048576) / 1048576));
+    const back = lookBack(t, r);
+    const from = Fraction(exactTime(back.from));
+    const to = Fraction(exactTime(back.to));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wide: any[] = src.query(state.setSpan(new TimeSpan(from, to)));
     // A continuous signal has no steps to shape, and a query as wide as the
@@ -252,6 +298,82 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
     return [...best.values()].map(({ level, hap }) => new Hap(undefined, span, fadedValue(hap.value, level), hap.context));
   };
 
+  let frame = 0;
+  let asked = 0;
+  /** This frame's steps, a slice at a time. Null once they cannot be shared. */
+  let slices: Map<number, Step[]> | null = null;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const slice = (state: any, at: number): Step[] | null => {
+    const known = slices!.get(at);
+    if (known !== undefined) return known;
+    const steps: Step[] = [];
+    try {
+      const span = new TimeSpan(Fraction(exactTime(at / SLICES)), Fraction(exactTime((at + 1) / SLICES)));
+      for (const hap of src.query(state.setSpan(span))) {
+        // A continuous signal is read at the instant itself.
+        if (!hap.whole) return null;
+        steps.push({
+          on: hap.whole.begin.valueOf(),
+          off: hap.whole.end.valueOf(),
+          from: hap.part.begin.valueOf(),
+          to: hap.part.end.valueOf(),
+          level: levelOf(hap.value) ?? carriedGain(hap.value),
+          place: placeOf(hap.value),
+          hap,
+        });
+      }
+    } catch {
+      // Asked alone, the error comes up only where it is.
+      return null;
+    }
+    slices!.set(at, steps);
+    return steps;
+  };
+
+  /** sampleAt() from the shared steps, or null when it has to be asked alone. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sharedAt = (state: any, t: number, span: any): unknown[] | null => {
+    if (merged.attack?.pattern || merged.decay?.pattern || merged.release?.pattern) return null;
+    const now = frameNow();
+    if (now === 0) return null;
+    if (now !== frame) {
+      frame = now;
+      asked = 0;
+      slices = new Map();
+    }
+    asked += 1;
+    if (asked <= ASKED_ALONE || slices === null) return null;
+    const bpm = getBPM();
+    const a = cyclesOf(merged.attack, bpm);
+    const d = cyclesOf(merged.decay, bpm);
+    const r = Math.min(cyclesOf(merged.release, bpm), MAX_TAIL_CYCLES);
+    const best = new Map<string, { level: number; step: Step }>();
+    const { from, to } = lookBack(t, r);
+    for (let at = Math.floor(from * SLICES); at / SLICES < to; at++) {
+      const steps = slice(state, at);
+      if (steps === null) {
+        slices = null;
+        return null;
+      }
+      for (const step of steps) {
+        if (step.from >= to || step.to <= from) continue;
+        const f = shapedLevel(t, step.on, step.off, a, d, merged.sustain, r);
+        if (f === null) continue;
+        const level = step.level * f;
+        const rival = best.get(step.place);
+        if (rival === undefined || level > rival.level) {
+          best.set(step.place, { level, step });
+        } else if (level === rival.level && !sameStep(step, rival.step)) {
+          // Two steps as bright as each other: which one wins is the order the
+          // pattern gives them in, and slices do not keep it.
+          return null;
+        }
+      }
+    }
+    return [...best.values()].map(({ level, step }) => new Hap(undefined, span, fadedValue(step.hap.value, level), step.hap.context));
+  };
+
   // The last answer, for the same instant asked again: the red, green and
   // blue of one pixel all ask, and the look back is the expensive part.
   let memoBegin = NaN;
@@ -268,7 +390,9 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
     memoBegin = begin;
     memoEnd = end;
     memoBpm = bpm;
-    memo = end - begin <= SAMPLE_CYCLES ? sampleAt(state, begin, state.span) : sampleSpan(state, begin, end);
+    memo = end - begin <= SAMPLE_CYCLES
+      ? sharedAt(state, begin, state.span) ?? sampleAt(state, begin, state.span)
+      : sampleSpan(state, begin, end);
     return memo;
   });
 

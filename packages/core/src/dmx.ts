@@ -1212,6 +1212,26 @@ const TIME_STEPS = 65536;
 const FRAME_SLICE = 1 / 8192;
 
 export function tick(rawCyclePos: number): void {
+  _frame += 1;
+  _inFrame = true;
+  try {
+    workOut(rawCyclePos);
+  } finally {
+    _inFrame = false;
+  }
+}
+
+let _frame = 0;
+let _inFrame = false;
+
+/** Which frame is being worked out, or 0 between frames. A pattern may keep
+ *  what it has read for as long as this stays the same, and no longer: a
+ *  slider can move before the next one. */
+export function frameNow(): number {
+  return _inFrame ? _frame : 0;
+}
+
+function workOut(rawCyclePos: number): void {
   // Strudel keeps time as exact fractions, and turning an arbitrary decimal
   // like 1.0500000000000003 into one takes it up to 16µs; a binary fraction
   // takes about 1µs. Every channel does it twice a frame, so a rig of a few
