@@ -1831,6 +1831,22 @@ function patternHas(name: string): boolean {
   return typeof pure === 'function' && typeof pure(0)[name] === 'function';
 }
 
+/** Brackets after something that takes none: wash('1 0'), red(1), wash.color(red)('1 0'). */
+function calledHint(message: string, scene: SceneNames): string {
+  const called = /^(.+) is not a function$/.exec(message)?.[1];
+  if (called === undefined) return message;
+  if (/^"[^"]*"$/.test(called)) {
+    return `a pattern takes no brackets of its own. Put a full stop and a name before them, as in '1 0'.fast(2).`;
+  }
+  if (called.endsWith('(...)')) {
+    return `${message}. Two pairs of brackets in a row need a full stop and a name between them, as in wash.color(red).dim(1).`;
+  }
+  if (new Set(scene.lights).has(called)) return `${message}. ${called} is a light, so say what to set on it: ${called}.dim(1).`;
+  if (Object.hasOwn(COLORS, called)) return `${message}. ${called} is a colour and takes no brackets: wash.color(${called}).`;
+  if (new Set(scene.declared).has(called)) return `${message}. ${called} is a value and takes no brackets: write ${called} on its own.`;
+  return message;
+}
+
 /**
  * Turn "x.y is not a function" into something that says what to write.
  *
@@ -1917,7 +1933,7 @@ export function methodHint(
     return near ? `${head}. Did you mean .${near}()?` : head;
   }
   const m = /^(.+)\.([\p{ID_Continue}$]+) is not a function$/u.exec(message);
-  if (!m) return message;
+  if (!m) return calledHint(message, scene);
   const [, receiver, method] = m;
 
   // A factory called as an object: `screen.flash()` rather than `screen()`.

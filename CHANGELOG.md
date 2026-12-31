@@ -34,7 +34,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **`open` and `close` fade.** Used as a level they stayed at 0 or full, then jumped.
 - **Clearer errors for common slips.** Curly quotes, a missing quote, `#ff0000` or an
   address without quotes, `001`, a light's name without quotes, a light used before it is
-  made, a count of 0 or 0.5 and a mistyped fixture name each say what to type, with the line.
+  made, a count of 0 or 0.5, a stray pair of brackets and a mistyped fixture name each say
+  what to type, with the line.
 - About thirty statements in the docs did not match what gobo does. `flash()` hits once a
   bar and `flash(4)` on every beat, `.echoWith()` repeats without fading, `.solo()` goes on
   the last line, and the connector's first terminal window has to stay open until you next
