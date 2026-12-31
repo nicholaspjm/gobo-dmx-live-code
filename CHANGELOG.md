@@ -21,7 +21,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **The question before closing is there from the first second** of a run, in the app and in a tab.
 - **The Mac app's menu says gobo.** About, Hide and Quit had its internal name, gobo-desktop.
 - **Edit > Redo works in the app.** Only its keys did.
-- **A stopped page rests.** The channel strip was drawn thirty times a second with nothing changing.
+- **A page with nothing moving uses less of the computer.** It redrew levels, colours and the tempo
+  many times a second with nothing changing.
 - **Large pixel rigs start at once.** Running a chase over 1,360 pixels held the page, and
   the lights, for about two seconds. It takes a few hundredths of a second.
 - **A chase with fades over a large pixel rig keeps its full rate.** Over 1,360 pixels it
