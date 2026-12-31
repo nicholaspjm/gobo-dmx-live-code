@@ -690,6 +690,11 @@ export function checkOptions(
   const unknown = Object.keys(opts)
     .filter((k) => !allowed.includes(k) && !internal.includes(k));
   if (unknown.length === 0) return;
+  // The value on its own, as in pick('warm', amber): its letters or its r, g
+  // and b are no names anybody typed.
+  if (typeof opts === 'string' || Array.isArray(opts) || isColor(opts)) {
+    throw new Error(`${what}: an option goes in braces with its name, as in { ${allowed[0]}: … }. Accepts: ${allowed.join(', ')}.`);
+  }
   const near = unknown
     .map((k) => ({ k, hit: allowed.find((a) => a.toLowerCase() === k.toLowerCase() || near1(a, k)) }))
     .filter((x) => x.hit);

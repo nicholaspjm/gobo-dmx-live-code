@@ -31,6 +31,13 @@ describe('checkOptions', () => {
       .toThrow(/Did you mean columns/);
   });
 
+  it('asks for the name when a value is given on its own', () => {
+    for (const bare of ['#ffffff', COLORS.red, ['a', 'b']]) {
+      expect(() => checkOptions(bare as unknown as Record<string, unknown>, ['start'], 'pick()'))
+        .toThrow('pick(): an option goes in braces with its name, as in { start: … }. Accepts: start.');
+    }
+  });
+
   it('reports every unknown key at once', () => {
     expect(() => checkOptions({ a: 1, b: 2 }, ['columns'], 'screen()'))
       .toThrow(/no options named "a", "b"/);
