@@ -64,7 +64,7 @@ import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, callsAny, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
 } from './looks.js';
-import { setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors, withSteps } from './string-patterns.js';
+import { countInPlainWords, setStringPatternParser, stringPattern, withoutOffsets, withPatternErrors, withSteps } from './string-patterns.js';
 import {
   fixture,
   defineFixture,
@@ -1853,6 +1853,8 @@ export function methodHint(
 ): string {
   // The call gobo puts around a name that holds text is not the scene's.
   message = message.replace(/\$text\(\.\.\.\)/g, 'mini(...)');
+  const count = countInPlainWords(message);
+  if (count !== null) return count;
   // A name that is nothing at all, which under pressure is nearly always a
   // typo: `sinee()` rather than `sine()`.
   const undefinedName = /^([\p{ID_Continue}$]+) is not defined$/u.exec(message);

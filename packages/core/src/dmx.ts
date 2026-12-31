@@ -20,7 +20,7 @@
  * below.
  */
 
-import { stringPattern } from './string-patterns.js';
+import { countInPlainWords, stringPattern } from './string-patterns.js';
 
 export interface PatternLike {
   queryArc(begin: number, end: number): Array<{ value: unknown }>;
@@ -931,6 +931,8 @@ function recordQueryFailure(def: ChannelDef, err: unknown): void {
 
 /** The pattern engine's own errors about a value that should be a number. */
 function inPlainWords(message: string): string {
+  const count = countInPlainWords(message);
+  if (count !== null) return count;
   const text = /^cannot parse as numeral: (".*")$/.exec(message)?.[1];
   if (text !== undefined) return `${text} in a pattern is not a number, so that step is dark.`;
   if (message === 'Invalid argument') return 'something in this pattern is not a number, so that step is dark.';

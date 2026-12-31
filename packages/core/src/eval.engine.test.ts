@@ -758,6 +758,9 @@ describe('what a first scene gets wrong', () => {
     ["const wash = fixture(1, 'rgb')\nwash.color(red, 0, 0)", /got a colour\. A colour goes on its own, as in \.color\(red\)/],
     ['wash.color(#ff0000)', /^line 1: a hex colour goes in quotes/],
     ['const pars = []\npars[9].color(red)', /^line 2: \.color\(\) has no light in front of it/],
+    ["ch(1, '1 0'.every(0, fast(2)))", /^line 1: a count here is not a whole number from 1 up, such as the 4 in \.every\(4, …\)/],
+    ["ch(1, '1 0'.chunk(0.5, fast(2)))", /^line 1: a count here is not a whole number/],
+    ["const wash = fixture(1, 'dim')\nwash.dim('1(0.5,8)')", /in "1\(0\.5,8\)", a count here is not a whole number from 1 up/],
     ['const par = null\npar.color(red)', /^line 2: \.color\(\) has no light in front of it/],
   ];
   it.each(cases)('%s', (code, message) => { expect(errorOf(code)).toMatch(message); });
@@ -768,6 +771,12 @@ describe('a step that is not a number, inside a pattern that does sums', () => {
     run(`${RIG}w.dim('1 p1'.mul(0.5))`);
     at(0.6);
     expect(core.getQueryFailures()[0]?.message).toBe('"p1" in a pattern is not a number, so that step is dark.');
+  });
+
+  it('a count that is a pattern says what is wrong with the step that is 0', () => {
+    run(`${RIG}w.dim('1 0'.every('<0 4>', fast(2)))`);
+    at(0.1);
+    expect(core.getQueryFailures()[0]?.message).toMatch(/^a count here is not a whole number from 1 up/);
   });
 });
 
