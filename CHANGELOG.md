@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
   each frame could cost. At 120 BPM a strip of 150 pixels dropped to about nine frames
   a second an hour and fifty minutes in, and again later on. Frames now cost the same
   however long the set has run, and less than half of what they did at the start.
+- **The Mac app's menu says gobo.** About, Hide and Quit had its internal name, gobo-desktop.
 - **Large pixel rigs start at once.** Running a chase over 1,360 pixels held the page, and
   the lights, for about two seconds. It takes a few hundredths of a second.
 - **The lights come back within two seconds of the connector.** After an outage of more

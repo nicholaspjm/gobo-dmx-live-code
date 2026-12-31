@@ -63,7 +63,15 @@ describe('the menu', () => {
     }
     expect(all).toContain('editMenu');
     expect(all).toContain('togglefullscreen');
-    expect(all).toContain(platform === 'darwin' ? 'appMenu' : 'quit');
+    expect(all).toContain('quit');
+  });
+
+  it('calls the app gobo in its own menu on a Mac', () => {
+    const [own] = menuTemplate('darwin', true);
+    const items = own.submenu as Array<{ role?: string; label?: string }>;
+    expect(own.label).toBe('gobo');
+    expect(items.filter((i) => ['about', 'hide', 'quit'].includes(i.role ?? '')).map((i) => i.label))
+      .toEqual(['About gobo', 'Hide gobo', 'Quit gobo']);
   });
 
   it('keeps reload for development', () => {
