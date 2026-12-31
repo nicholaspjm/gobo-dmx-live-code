@@ -8,8 +8,25 @@
 
 import type { MenuItemConstructorOptions } from 'electron';
 
-export function menuTemplate(platform: string, packaged: boolean): MenuItemConstructorOptions[] {
+export function menuTemplate(platform: string, packaged: boolean, redo: () => void = () => {}): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
+  // Written out for Redo: the ready-made one asks the browser's own history,
+  // which has nothing to redo, because the editor keeps a history of its own.
+  // It also offers smart quotes, which do not work in a scene.
+  const edit: MenuItemConstructorOptions[] = [
+    { role: 'undo' },
+    { label: 'Redo', accelerator: mac ? 'Shift+Command+Z' : 'Control+Y', click: redo },
+    { type: 'separator' },
+    { role: 'cut' },
+    { role: 'copy' },
+    { role: 'paste' },
+    { role: 'pasteAndMatchStyle' },
+    { role: 'delete' },
+    { role: 'selectAll' },
+  ];
+  if (mac) {
+    edit.push({ type: 'separator' }, { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] });
+  }
   const view: MenuItemConstructorOptions[] = [
     { role: 'resetZoom' },
     { role: 'zoomIn' },
@@ -38,7 +55,7 @@ export function menuTemplate(platform: string, packaged: boolean): MenuItemConst
         { role: 'quit', label: 'Quit gobo' },
       ],
     } : { label: 'File', submenu: [{ role: 'quit' }] },
-    { role: 'editMenu' },
+    { label: 'Edit', submenu: edit },
     { label: 'View', submenu: view },
     ...(mac ? [{ label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'front' }] } as MenuItemConstructorOptions] : []),
   ];

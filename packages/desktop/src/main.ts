@@ -357,6 +357,22 @@ function rescue(w: BrowserWindow): void {
   });
 }
 
+/**
+ * Edit > Redo. The editor listens for the event a browser sends when it has
+ * something to redo itself. Anywhere else, such as the search box, the
+ * browser's own history is the one to ask.
+ */
+const REDO_IN_EDITOR = `(() => {
+  const editor = document.activeElement?.closest('.cm-content');
+  editor?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'historyRedo', bubbles: true, cancelable: true }));
+  return !!editor;
+})()`;
+
+function redo(): void {
+  const page = win?.webContents;
+  void page?.executeJavaScript(REDO_IN_EDITOR).then((done) => { if (done !== true) page.redo(); });
+}
+
 /** Hand a URL to the user's browser, http and https only. */
 function openExternally(url: string): void {
   if (!/^https?:\/\//i.test(url)) return;
@@ -411,7 +427,7 @@ async function main(): Promise<void> {
 
   await app.whenReady();
   stopWhenTold();
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, app.isPackaged)));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, app.isPackaged, redo)));
   limitPermissions();
   offerSerialPorts();
   servePage(payloadPaths().uiDir);
