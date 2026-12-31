@@ -52,7 +52,7 @@ The connector is a small program that starts with your computer and sends what t
 - [Windows](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-windows.exe)
 - [Linux](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-linux)
 
-The [README](../README.md#website-and-connector) says how to install it with Homebrew or Node, and how to stop it. The app and the connector get along: with both on one computer, the app sends through the connector while it is running.
+[Ways to run gobo](running.md#website-and-connector) says how to install it with Homebrew or Node, and how to stop it. The app and the connector get along: with both on one computer, the app sends through the connector while it is running.
 
 ## Code signing policy
 

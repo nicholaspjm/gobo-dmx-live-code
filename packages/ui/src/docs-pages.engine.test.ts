@@ -43,6 +43,15 @@ describe('the docs pages', () => {
     }
   });
 
+  it('and the README have scenes that run', () => {
+    const all = scenes('../README.md');
+    expect(all.length).toBeGreaterThan(2);
+    for (const code of all) {
+      expect(core.evalCode(code), code).toEqual({ success: true });
+      expect(code).not.toContain('=>');
+    }
+  });
+
   it('have the rhythms the first page suggests', () => {
     for (const m of read('first-ten-minutes.md').matchAll(/^- `('.*?')`/gm)) {
       expect(core.evalCode(`const w = fixture(1, 'dim-rgb')\nw.color(red)\nw.dim(${m[1]})`), m[1]).toEqual({ success: true });
@@ -86,7 +95,7 @@ describe('the docs pages', () => {
 describe('a link in the markdown', () => {
   it('goes to the page here, or to the repository', () => {
     expect(siteLink('faq.md#where-do-my-scenes-go')).toBe('/docs/faq/#where-do-my-scenes-go');
-    expect(siteLink('../README.md#ways-to-run')).toBe('https://github.com/nicholaspjm/gobo-dmx-live-code/blob/main/README.md#ways-to-run');
+    expect(siteLink('../README.md#installation')).toBe('https://github.com/nicholaspjm/gobo-dmx-live-code/blob/main/README.md#installation');
     expect(siteLink('https://gobolive.cc/docs/reference/')).toBe('/docs/reference/');
     expect(siteLink('https://strudel.cc')).toBe('https://strudel.cc');
     expect(() => siteLink('nope.md')).toThrow(/not there/);

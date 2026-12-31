@@ -248,7 +248,7 @@ export function createEditor(
       // exists, meaning always: it does not check whether there is anything to
       // complete. If autocomplete is asked first it always wins, the stop never
       // runs, and Ctrl+Space opens a popup instead of going dark. Ctrl+Space is
-      // a panic key, and this file's header and the README both say it stops.
+      // a panic key, and this file's header and docs/scenes.md both say it stops.
       evalKeybinding,
       vizDecorationsField,
       changeListener,

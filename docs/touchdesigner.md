@@ -18,8 +18,8 @@ OSC goes over UDP, which a web page is not allowed to send, so the connector has
 
 ## Setup
 
-**1. Start a UDP sender on this computer.** Any of the routes in the
-[README](../README.md#ways-to-run) does it: the desktop app, `npm start` from a checkout, or the
+**1. Start a UDP sender on this computer.** Any of the
+[ways to run gobo](running.md) does it: the desktop app, `npm start` from a checkout, or the
 website with the connector running beside it (`npx gobo-connector@latest` is the quickest way to try it).
 
 The connection light in gobo's top bar reads `connector ready` once it is up, or `no output chosen`
