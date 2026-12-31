@@ -21,6 +21,10 @@ let _targetValues = new Float32Array(CHANNEL_COUNT);  // from scheduler
 let _rafId: number | null = null;
 let _lastFrameTime = 0;
 const _FRAME_INTERVAL = 1000 / TARGET_FPS;
+/** The size and colours last drawn. Empty when the canvas has to be drawn again. */
+let _drawn = '';
+/** Closer to its target than this, a bar is there: it is under a tenth of a pixel. */
+const SETTLED = 0.05;
 
 export function initVisualizer(canvas: HTMLCanvasElement): void {
   _canvas = canvas;
@@ -34,6 +38,8 @@ export function initVisualizer(canvas: HTMLCanvasElement): void {
   const ro = new ResizeObserver(() => resize());
   ro.observe(canvas);
   resize();
+  // The browser can drop a canvas's picture, and hands it back blank.
+  canvas.addEventListener('contextrestored', () => { _drawn = ''; });
 
   requestAnimationFrame(renderLoop);
 }
@@ -58,6 +64,8 @@ function resize(): void {
   // store throws on some draw calls, so never go below one pixel.
   _canvas.width = Math.max(1, Math.round(rect.width * devicePixelRatio));
   _canvas.height = Math.max(1, Math.round(rect.height * devicePixelRatio));
+  // Setting either one clears the canvas, even to the size it was.
+  _drawn = '';
 }
 
 function renderLoop(now: number): void {
@@ -82,10 +90,19 @@ function renderLoop(now: number): void {
   }
 
   // Smooth toward targets
+  let moved = false;
   for (let i = 0; i < CHANNEL_COUNT; i++) {
-    _displayValues[i] += (_targetValues[i] - _displayValues[i]) * (1 - SMOOTHING);
+    const gap = _targetValues[i] - _displayValues[i];
+    if (gap === 0) continue;
+    moved = true;
+    _displayValues[i] = Math.abs(gap) < SETTLED ? _targetValues[i] : _displayValues[i] + gap * (1 - SMOOTHING);
   }
 
+  // A stopped or still scene looks the same every frame. Drawing it again
+  // thirty times a second kept the machine awake for nothing.
+  const look = [_canvas.width, _canvas.height, COLORS.surface, COLORS.accent, COLORS.accent2, COLORS.border].join();
+  if (!moved && look === _drawn) return;
+  _drawn = look;
   draw();
 }
 
