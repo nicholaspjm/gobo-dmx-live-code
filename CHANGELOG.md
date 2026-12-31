@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Fixed
 
+- **A long set no longer slows down.** The longer a scene had been running, the more
+  each frame could cost. At 120 BPM a strip of 150 pixels dropped to about nine frames
+  a second an hour and fifty minutes in, and again later on. Frames now cost the same
+  however long the set has run, and less than half of what they did at the start.
 - **Stop works when a scene freezes the app.** A loop that never ends held the lights
   on the last look, and stop did nothing. Now `ctrl+.` ends the scene, the lights go
   dark within about a second, and the editor restarts with your code. Any other key or

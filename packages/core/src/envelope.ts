@@ -29,6 +29,7 @@
  */
 
 import { levelOf } from './dmx.js';
+import { exactTime } from './exact-time.js';
 import { getBPM } from './scheduler.js';
 import { stringPattern } from './string-patterns.js';
 
@@ -206,11 +207,11 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
       : merged.release;
     const r = Math.min(cyclesOf(release, bpm), MAX_TAIL_CYCLES);
     const patterned = !!(merged.attack?.pattern || merged.decay?.pattern || merged.release?.pattern);
-    // Rounded outwards to binary fractions, which Strudel makes exact at once;
-    // an arbitrary decimal takes it many times longer. A step that only the
-    // rounding lets in is dropped by shapedLevel().
-    const from = Fraction(Math.floor((t - r) * 65536) / 65536);
-    const to = Fraction(Math.ceil((t + 1e-6) * 1048576) / 1048576);
+    // Rounded outwards to binary fractions, which are exact as they stand and
+    // quick to work with. A step that only the rounding lets in is dropped by
+    // shapedLevel().
+    const from = Fraction(exactTime(Math.floor((t - r) * 65536) / 65536));
+    const to = Fraction(exactTime(Math.ceil((t + 1e-6) * 1048576) / 1048576));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wide: any[] = src.query(state.setSpan(new TimeSpan(from, to)));
     // A continuous signal has no steps to shape, and a query as wide as the
@@ -220,7 +221,7 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
     const haps: any[] = wide.every((h: any) => h.whole)
       ? wide
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      : [...wide.filter((h: any) => h.whole), ...src.query(state.setSpan(new TimeSpan(Fraction(t), to))).filter((h: any) => !h.whole)];
+      : [...wide.filter((h: any) => h.whole), ...src.query(state.setSpan(new TimeSpan(Fraction(exactTime(t)), to))).filter((h: any) => !h.whole)];
     // The brightest step for each place along a group: a step sent to one light
     // must not put out the tail another light is still showing.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -278,7 +279,7 @@ export function fade(kit: StrudelKit, pattern: unknown, shape: Shape): unknown {
     const out: unknown[] = [];
     for (let b = begin; b < end; b += SAMPLE_CYCLES) {
       const e = Math.min(end, b + SAMPLE_CYCLES);
-      out.push(...sampleAt(state, b, new TimeSpan(Fraction(b), Fraction(e))));
+      out.push(...sampleAt(state, b, new TimeSpan(Fraction(exactTime(b)), Fraction(exactTime(e)))));
     }
     return out;
   }
@@ -297,8 +298,9 @@ function shorten(kit: StrudelKit, pattern: unknown, fraction: number): unknown {
     const begin = hap.whole.begin.valueOf();
     const end = begin + (hap.whole.end.valueOf() - begin) * fraction;
     if (hap.part.begin.valueOf() >= end) return [];
-    const whole = new TimeSpan(hap.whole.begin, Fraction(end));
-    const part = hap.part.end.valueOf() > end ? new TimeSpan(hap.part.begin, Fraction(end)) : hap.part;
+    const stop = Fraction(exactTime(end));
+    const whole = new TimeSpan(hap.whole.begin, stop);
+    const part = hap.part.end.valueOf() > end ? new TimeSpan(hap.part.begin, stop) : hap.part;
     return [new Hap(whole, part, hap.value, hap.context)];
   }));
 }

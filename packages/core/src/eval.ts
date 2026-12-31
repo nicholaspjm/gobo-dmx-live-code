@@ -57,6 +57,7 @@ import {
 import { COLORS, MORE_COLORS, colorFromToken, hueColor, isColor, makeColor, mix, toColorValue, type Color } from './colors.js';
 import { setBPM } from './scheduler.js';
 import { installFades } from './envelope.js';
+import { exactTime } from './exact-time.js';
 import {
   danglingPatternLines, explainSyntaxError, lineOf, namedReceivers, callsAny, quotedReceivers, rewriteLooks, unrunLooks,
   type LookRewrite,
@@ -308,10 +309,16 @@ function applyAllChanges(): void {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function installThrowingQuery(proto: any, State: any, TimeSpan: any): void {
   if (typeof State !== 'function' || typeof TimeSpan !== 'function') return;
+  const exact = (time: unknown): unknown => (typeof time === 'number' && Number.isFinite(time) ? exactTime(time) : time);
+  // A frame asks every channel about the same moment, so its span is made once.
+  let last: { begin: unknown; end: unknown; span: unknown } | null = null;
   proto.queryArc = function (this: { query(state: unknown): unknown[] }, begin: number, end: number, controls = {}) {
+    if (last === null || last.begin !== begin || last.end !== end) {
+      last = { begin, end, span: new TimeSpan(exact(begin), exact(end)) };
+    }
     // Strudel's stack() swallows an error in one part and plays the rest. Here
     // the tick reports it against its channel, so it has to come through.
-    return this.query(new State(new TimeSpan(begin, end), { propagateExceptions: true, ...controls }));
+    return this.query(new State(last.span, { propagateExceptions: true, ...controls }));
   };
 }
 
