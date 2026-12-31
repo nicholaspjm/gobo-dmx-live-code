@@ -119,7 +119,7 @@ describe('a pattern that throws while it plays', () => {
     expect(core.getQueryFailures()).toEqual([]);
     expect(at(1.1)).toBe(0);
     expect(at(1.1, 2)).toBe(255);
-    expect(core.getQueryFailures()).toMatchObject([{ universe: 0, channel: 1, message: 'Invalid argument' }]);
+    expect(core.getQueryFailures()).toMatchObject([{ universe: 0, channel: 1, message: 'something in this pattern is not a number, so that step is dark.' }]);
   });
 
   it('is reported from a bare signal too', () => {
@@ -758,6 +758,14 @@ describe('what a first scene gets wrong', () => {
     ['wash.color(#ff0000)', /^line 1: a hex colour goes in quotes/],
   ];
   it.each(cases)('%s', (code, message) => { expect(errorOf(code)).toMatch(message); });
+});
+
+describe('a step that is not a number, inside a pattern that does sums', () => {
+  it('is named as what was typed', () => {
+    run(`${RIG}w.dim('1 p1'.mul(0.5))`);
+    at(0.6);
+    expect(core.getQueryFailures()[0]?.message).toBe('"p1" in a pattern is not a number, so that step is dark.');
+  });
 });
 
 describe('signals that count in fractions', () => {

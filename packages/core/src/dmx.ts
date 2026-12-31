@@ -897,7 +897,7 @@ function recordQueryFailure(def: ChannelDef, err: unknown): void {
     // rather than losing the record to one bad message.
     let message = 'unknown error';
     try {
-      message = String(err instanceof Error ? err.message : err);
+      message = inPlainWords(String(err instanceof Error ? err.message : err));
     } catch {
       // Keep the fallback.
     }
@@ -920,6 +920,14 @@ function recordQueryFailure(def: ChannelDef, err: unknown): void {
     // something that throws. Losing one status-bar entry is cheaper than losing
     // the frame.
   }
+}
+
+/** The pattern engine's own errors about a value that should be a number. */
+function inPlainWords(message: string): string {
+  const text = /^cannot parse as numeral: (".*")$/.exec(message)?.[1];
+  if (text !== undefined) return `${text} in a pattern is not a number, so that step is dark.`;
+  if (message === 'Invalid argument') return 'something in this pattern is not a number, so that step is dark.';
+  return message;
 }
 
 /**
