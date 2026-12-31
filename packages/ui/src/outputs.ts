@@ -270,7 +270,7 @@ export function outputVerdict(id: OutputId): OutputVerdict {
       ready: false,
       badge: 'needs touchdesigner',
       reason:
-        'Open TouchDesigner on this computer with a Web Server DAT listening, then run td().'
+        'Open TouchDesigner on this computer with a Web Server DAT listening, then run td(). The docs have the script it needs.'
         + (isDesktopBuild() ? '' : ' Over https a page can reach only this computer.'),
     };
   }

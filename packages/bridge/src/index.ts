@@ -917,8 +917,9 @@ function removeLoginItem(): void {
   }
 }
 
-if (PACKAGED && process.argv.includes('--uninstall')) {
-  removeLoginItem();
+if (process.argv.includes('--uninstall')) {
+  if (PACKAGED) removeLoginItem();
+  else console.log('[gobo] only the downloaded connector adds a login item, so there is nothing to remove here.');
   process.exit(0);
 }
 

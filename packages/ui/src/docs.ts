@@ -235,7 +235,7 @@ export const DOCS: DocSection[] = [
         name: 'td',
         signature: "td(host='localhost', port=9980)",
         description:
-          'Sends straight to a TouchDesigner Web Server DAT from the browser, with no connector running. TouchDesigner puts the Art-Net on the wire. Over https a page can only reach localhost this way, because browsers block insecure WebSockets to any other host, so TouchDesigner has to be on this machine. The setup recipe is in docs/touchdesigner.md in the repository (github.com/nicholaspjm/gobo-dmx-live-code).',
+          'Sends straight to a TouchDesigner Web Server DAT from the browser, with no connector running. TouchDesigner puts the Art-Net on the wire. Over https a page can only reach localhost this way, because browsers block insecure WebSockets to any other host, so TouchDesigner has to be on this machine. The TouchDesigner page of the guide has the setup and the script the DAT needs: gobolive.cc/docs/touchdesigner/.',
         example: "td('localhost', 9980)",
       },
       {

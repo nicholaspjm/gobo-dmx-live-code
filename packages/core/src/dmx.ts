@@ -59,6 +59,7 @@ function describeValue(v: unknown): string {
   const t = typeof v;
   if (t === 'string') return `a string (${JSON.stringify(v)})`;
   if (t === 'function') return 'a function';
+  if (isColourValue(v)) return 'a colour';
   if (t === 'object') return 'an object';
   // NaN and ±Infinity are the only numbers that get here. The message names
   // them; they usually come out of a division that had no business dividing.
@@ -66,8 +67,14 @@ function describeValue(v: unknown): string {
   return `a ${t}`;
 }
 
+/** A colour, by its shape: colors.ts reads this file. */
+function isColourValue(v: unknown): boolean {
+  return typeof v === 'object' && v !== null && 'r' in v && 'g' in v && 'b' in v;
+}
+
 /** Suggest the fix for the common mistakes. */
 function valueHint(v: unknown): string {
+  if (isColourValue(v)) return ' A colour goes on its own, as in .color(red).';
   if (typeof v === 'string') {
     return Number.isFinite(Number(v))
       ? ` Drop the quotes: ${Number(v)}.`
