@@ -65,3 +65,15 @@ describe('a long set', () => {
     for (const cycle of [3334, 5000, 10000, 50000]) expect(levels(cycle)).toEqual(start);
   });
 });
+
+describe('starting a scene with a lot of pixels', () => {
+  it('reads a chase once, not once for every pixel', () => {
+    const strips = 'const l = []\nfor (let u = 0; u < 8; u++) l.push(rgbStrip(1, 170, u))\nconst rig = group(...l)\nrig.dim(1)\n';
+    for (const chase of ["'1 - - - - - - -'.fadeOut(2)", "'<red blue>*2'.fadeOut(2)"]) {
+      const t = performance.now();
+      const r = core.evalCode(`${strips}rig.each(${chase}, 2)`);
+      expect(r.error).toBeUndefined();
+      expect(performance.now() - t, chase).toBeLessThan(400);
+    }
+  });
+});

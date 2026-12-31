@@ -1537,9 +1537,9 @@ function spreadIfColor(result: unknown): unknown {
   // Read by looking at what the pattern holds over its first cycle, the way
   // colorPattern checks its tokens; a pattern of numbers stays a level.
   if (isPatternLike(result) && carriesColour(result)) {
-    // Once per light, so it looks one bar ahead; eachFunction() has already
-    // looked further, once, at the pattern they all share.
-    const c = colorPattern(result as Parameters<typeof colorPattern>[0], '.each()', 1);
+    // Once per light, so it looks one bar ahead, or not at all when
+    // eachFunction() has already read the pattern they all share.
+    const c = colorPattern(result as Parameters<typeof colorPattern>[0], '.each()', _coloursRead.has(result as object) ? 0 : 1);
     return [c.r, c.g, c.b];
   }
   return result;
@@ -1547,11 +1547,31 @@ function spreadIfColor(result: unknown): unknown {
 
 /** Refuse a misspelt colour in a pattern of them. */
 function checkColours(pattern: unknown, what: string): void {
-  if (isPatternLike(pattern) && carriesColour(pattern)) colorPattern(pattern as Parameters<typeof colorPattern>[0], what);
+  if (!isPatternLike(pattern) || !carriesColour(pattern)) return;
+  colorPattern(pattern as Parameters<typeof colorPattern>[0], what);
+  _coloursRead.add(pattern as object);
 }
 
-/** Whether a pattern's values over its first cycle are colours rather than levels. */
+/** The patterns of colours checkColours() has passed, and their shifted copies. */
+const _coloursRead = new WeakSet<object>();
+
+/**
+ * Whether a pattern's values over its first cycle are colours rather than levels.
+ *
+ * Remembered per pattern, and passed on to the copies shiftEarly() makes: a
+ * chase asks for every light it runs along, which on a thousand pixels held up
+ * a run for two seconds.
+ */
+const _colourful = new WeakMap<object, boolean>();
 function carriesColour(pattern: unknown): boolean {
+  const known = _colourful.get(pattern as object);
+  if (known !== undefined) return known;
+  const found = hasColourIn(pattern);
+  _colourful.set(pattern as object, found);
+  return found;
+}
+
+function hasColourIn(pattern: unknown): boolean {
   try {
     const haps = (pattern as { queryArc(b: number, e: number): Array<{ value: unknown }> }).queryArc(0, 1);
     for (const h of haps.slice(0, 8)) {
@@ -4202,7 +4222,13 @@ function eachFunction<R>(arg: EachArg<R>, spread: number | undefined): (phase: n
 function shiftEarly<R>(pattern: unknown, amount: number): R {
   const t = Math.round(amount * 65536) / 65536;
   const p = pattern as { _early?: (t: number) => R; early: (t: number) => R };
-  return typeof p._early === 'function' ? p._early.call(pattern, t) : p.early.call(pattern, t);
+  const shifted = typeof p._early === 'function' ? p._early.call(pattern, t) : p.early.call(pattern, t);
+  const colourful = _colourful.get(pattern as object);
+  if (colourful !== undefined && isPatternLike(shifted)) {
+    _colourful.set(shifted as object, colourful);
+    if (_coloursRead.has(pattern as object)) _coloursRead.add(shifted as object);
+  }
+  return shifted;
 }
 
 /** What .eachXY() is handed: a pattern, or a function of the cell's position. */

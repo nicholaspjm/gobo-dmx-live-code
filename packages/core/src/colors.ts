@@ -425,7 +425,7 @@ export function colorPattern(pat: ColorPatternLike, what: string, checked = CHEC
   // Several cycles are read, because '<red tomatto>' holds its second colour
   // back for a bar. One held back longer still reports late.
   try {
-    for (const hap of pat.queryArc(0, checked)) {
+    for (const hap of checked > 0 ? pat.queryArc(0, checked) : []) {
       if (typeof hap.value === 'string') colorFromToken(hap.value, what);
     }
   } catch (err) {
