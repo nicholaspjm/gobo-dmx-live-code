@@ -61,7 +61,7 @@ describe('the menu', () => {
     for (const role of ['reload', 'forceReload', 'close', 'fileMenu', 'viewMenu', 'windowMenu']) {
       expect(all).not.toContain(role);
     }
-    expect(all).toContain('editMenu');
+    for (const role of ['undo', 'cut', 'copy', 'paste', 'selectAll']) expect(all).toContain(role);
     expect(all).toContain('togglefullscreen');
     expect(all).toContain('quit');
   });
@@ -72,6 +72,15 @@ describe('the menu', () => {
     expect(own.label).toBe('gobo');
     expect(items.filter((i) => ['about', 'hide', 'quit'].includes(i.role ?? '')).map((i) => i.label))
       .toEqual(['About gobo', 'Hide gobo', 'Quit gobo']);
+  });
+
+  it.each([['darwin', 'Shift+Command+Z'], ['win32', 'Control+Y']])('hands Redo to the editor on %s', (platform, keys) => {
+    let asked = 0;
+    const edit = menuTemplate(platform, true, () => { asked += 1; }).find((m) => m.label === 'Edit');
+    const item = (edit?.submenu as Array<{ label?: string; accelerator?: string; click?: () => void }>).find((i) => i.label === 'Redo');
+    expect(item?.accelerator).toBe(keys);
+    item?.click?.();
+    expect(asked).toBe(1);
   });
 
   it('keeps reload for development', () => {
