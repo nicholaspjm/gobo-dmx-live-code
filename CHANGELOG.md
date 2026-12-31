@@ -24,6 +24,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 - **Clearer errors for common slips.** Curly quotes, a missing quote, `#ff0000` or an
   address without quotes, `001`, a light's name without quotes, a light used before it is
   made and a mistyped fixture name each say what to type, with the line.
+- About thirty statements in the docs did not match what gobo does. `flash()` hits once a
+  bar and `flash(4)` on every beat, `.echoWith()` repeats without fading, `.solo()` goes on
+  the last line, and the connector's first terminal window has to stay open until you next
+  log in.
+- Smaller fixes: amber and gold glow in their own colour in the sim, a white colour swatch
+  can be seen on a white theme, and Enter in the tempo box goes back to the code.
 - An output kept from an earlier run says so when it is not reached, and the notice about
   the connector closes when the scene changes to an output that does not need it.
 - **Stop works when a scene freezes the app.** A loop that never ends held the lights

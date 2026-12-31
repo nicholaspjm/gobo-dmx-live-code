@@ -9,6 +9,7 @@ describe('a mistake in a scene', () => {
     ['Unexpected token }', 'scene-syntax'],
     ['line 4: this ( is opened and never closed', 'scene-syntax'],
     ['Unknown fixture "my lamp". Did you mean "rgb"?', 'scene-light'],
+    ["line 1: The kind of light goes in quotes, as in fixture(1, 'rgb').", 'scene-light'],
     ['line 2: wash is not defined', 'scene-name'],
     ["Cannot access 'wash' before initialization", 'scene-name'],
     ['line 9: wash.sparkle is not a function', 'scene-method'],

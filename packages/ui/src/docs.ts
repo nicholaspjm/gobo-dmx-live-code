@@ -214,7 +214,7 @@ export const DOCS: DocSection[] = [
         name: 'artnet',
         signature: "artnet(host='127.0.0.1', port=6454)",
         description:
-          'Needs the gobo app, or the connector beside this page. Sends Art-Net DMX packets. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. While the app or the connector is running, the outputs page has a button that finds the nodes on your network and writes the line for each. Universes count from 0 here, as they do in Art-Net; a box that counts from 1 calls the first one universe 1. Port defaults to 6454. One ArtDmx packet per universe per tick, so multi-universe works by putting fixtures on different universes.',
+          'Needs the gobo app, or the connector beside this page. Sends Art-Net DMX packets. host is the destination, never your own machine: either the IP printed on your node, or the broadcast address of its subnet (192.168.0.255 reaches everything on 192.168.0.x). Your computer has to be on that subnet, which is the usual reason nothing arrives. While the app or the connector is running, the outputs page has a button that finds the nodes on your network and writes the line for each. Universes count from 0 here, as they do in Art-Net; a box that counts from 1 calls the first one universe 1. Port defaults to 6454. One ArtDmx packet per universe per frame, 40 a second by default, so multi-universe works by putting fixtures on different universes.',
         example: "artnet('2.0.0.100')",
       },
       {
@@ -249,7 +249,7 @@ export const DOCS: DocSection[] = [
         name: 'mock',
         signature: 'mock()',
         description:
-          "Needs the connector, because the printing happens there. Console-log mode: nothing goes out over UDP or WebSocket; the connector prints active channels ~2x per second. Use it to verify patterns with the rig off.",
+          "Needs the connector, because the printing happens there. Console-log mode: nothing goes out over UDP or WebSocket; the connector prints active channels about once a second. Use it to verify patterns with the rig off.",
         example: 'mock()',
       },
     ],
@@ -736,7 +736,7 @@ export const DOCS: DocSection[] = [
         signature: ".each('<red amber blue>') · .each(pattern.palette(warm))",
         description:
           "A pattern of colours instead of levels chases the colour: every light takes the colour the pattern has, a step later than the one before. A palette rolls along a strip the same way.",
-        example: "pars.each('<red amber blue>')                     // each light a bar behind\nstrip.each(saw.slow(4).mul(3).palette(warm), 2)  // a palette rolling along",
+        example: "pars.each('<red amber blue>')                     // each light a step behind\nstrip.each(saw.slow(4).mul(3).palette(warm), 2)  // a palette rolling along",
       },
       {
         name: 'position: .across',
@@ -876,7 +876,7 @@ export const DOCS: DocSection[] = [
         name: '.flash',
         signature: "sine.fast(2).flash()",
         description:
-          "Pulses the editor line's background on each rising edge above mid-scale. Best for anything with a clear on/off shape: beats, strobes, square waves. Refractory period is ~140ms, so a sustained-high value doesn't strobe the UI.",
+          "Pulses the editor line's background on each rising edge above mid-scale. Best for anything with a clear on/off shape: beats, strobes, square waves. It fades over about 170 ms, and a level that stays high does not pulse again.",
         example: 'spot.dim(square.fast(1).flash())',
       },
       {
@@ -1043,7 +1043,7 @@ export const DOCS: DocSection[] = [
         name: '.color',
         signature: '.color(r, g, b [, w])',
         description:
-          'Set red / green / blue (and optionally white) in one call. Channels absent on the fixture are silently skipped so the same line works on rgb, rgbw, dim-rgb, dim-rgbw, and moving heads. Each argument can be a constant 0..1 or a pattern.',
+          'Set red / green / blue (and optionally white) in one call. Channels absent on the fixture are silently skipped so the same line works on rgb, rgbw, dim-rgb, dim-rgbw, and moving heads that mix red, green and blue. Each argument can be a constant 0..1 or a pattern.',
         example:
           "wash.color(1, 0, 0)              // red\nwash.color(1, 0, 0, 0.3)         // RGBW: red + a touch of white\nwash.color(sine, 0, cosine)  // animated",
       },
@@ -1305,7 +1305,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'moving-head-spot',
         signature: '.pan  .panFine  .tilt  .tiltFine  .speed  .dim  .strobe  .zoom  .gobo  .colorWheel  .prism  .focus',
-        description: '12-channel moving head spot. .pan() and .tilt() set the fine channels too, so a slow move is smooth: 65536 steps instead of 256. Write .panFine() yourself and it stays yours. The colour wheel is colorWheel rather than `color`, so .color() stays the generic RGB helper.',
+        description: '12-channel moving head spot. .pan() and .tilt() set the fine channels too, so a slow move is smooth: 65536 steps instead of 256. Write .panFine() yourself and it stays yours. Its colours are on a wheel, so set them with .colorWheel(): it has no red, green or blue for .color() to mix.',
       },
       {
         name: 'strobe',
@@ -1387,9 +1387,9 @@ export const DOCS: DocSection[] = [
         name: 'named moves',
         signature: 'pulse(cycles) · strobe(per) · flash(per, tail) · flicker(amount) · adsr(a, d, s, r)',
         description:
-          'Five gestures a desk has a button for. They are ordinary patterns, so they chain and stack. pulse is the slow swell. strobe is hard on and off, per times a cycle, for a fixture with no strobe channel. flash is a sharp hit with a short tail, on every beat, and tail is how much of each beat it stays lit: 0.3 for a snap, 0.9 for nearly a sawtooth. flicker wanders around full, for candles and failing lamps. adsr is an envelope to multiply onto any of them, in four fractions of a cycle. flash and adsr rely on a channel clamping below zero: pushing most of a wave under the line leaves only its tip above, which turns a linear ramp into a sharp hit.',
+          'Five gestures a desk has a button for. They are ordinary patterns, so they chain and stack. pulse is the slow swell. strobe is hard on and off, per times a cycle, for a fixture with no strobe channel. flash is a sharp hit with a short tail, per times a cycle, and tail is how much of the time to the next hit it stays lit: 0.3 for a snap, 0.9 for nearly a sawtooth. flicker wanders around full, for candles and failing lamps. adsr is an envelope to multiply onto any of them, in four fractions of a cycle. flash and adsr rely on a channel clamping below zero: pushing most of a wave under the line leaves only its tip above, which turns a linear ramp into a sharp hit.',
         example:
-          'wash.dim(pulse(4))\nwash.dim(flash())                       // on every beat\nwash.dim(flash(1, 0.9))                 // longer tail\nstrb.dim(strobe(16))\nwash.dim(flicker(0.4))\nwash.dim(flicker().mul(adsr(0.1, 0.1, 0.7, 0.2)))\nwash.dim(stack(pulse(8), flash()))      // layered, brightest wins',
+          'wash.dim(pulse(4))\nwash.dim(flash())                       // once a bar\nwash.dim(flash(4))                      // on every beat\nwash.dim(flash(4, 0.9))                 // longer tail\nstrb.dim(strobe(16))\nwash.dim(flicker(0.4))\nwash.dim(flicker().mul(adsr(0.1, 0.1, 0.7, 0.2)))\nwash.dim(stack(pulse(8), flash()))      // layered, brightest wins',
       },
       {
         name: 'sparkle',
@@ -1429,7 +1429,7 @@ export const DOCS: DocSection[] = [
         description:
           "Set pixels from an array-of-rows. Each inner array is one pixel: [r, g, b] for RGB strips, [r, g, b, w] for RGBW. Missing channels default to 0 so [1] is a valid 'red only' row. Pixels past the end of the input default to 0; chain a fill method for something else: .repeat() tiles the input across the whole strip, .hold() copies the last input pixel forward, .mirror() reflects the input back so the strip reads symmetrically.",
         example:
-          "// 8-pixel RGBW strip, pattern of 2, tiled\nbar.pixels.pixelGrid([\n  [1, 0, 0, 0],   // red\n  [0, 0, 1, 0],   // blue\n]).repeat()\n\n// 3-pixel input, mirrored: r,g,b,b,g,r,r,b\nbar.pixels.pixelGrid([\n  [1, 0, 0, 0],\n  [0, 1, 0, 0],\n  [0, 0, 1, 0],\n]).mirror()",
+          "// 8-pixel RGBW strip, pattern of 2, tiled\nbar.pixels.pixelGrid([\n  [1, 0, 0, 0],   // red\n  [0, 0, 1, 0],   // blue\n]).repeat()\n\n// 3-pixel input, mirrored: r,g,b,b,g,r,r,g\nbar.pixels.pixelGrid([\n  [1, 0, 0, 0],\n  [0, 1, 0, 0],\n  [0, 0, 1, 0],\n]).mirror()",
       },
     ],
   },
@@ -1482,8 +1482,8 @@ export const DOCS: DocSection[] = [
         name: '.solo · one light only',
         signature: 'spot.solo()',
         description:
-          'Darkens every other light this scene patched and leaves this one as it is, like the solo button on a desk, for checking one light without unpicking the look around it. The others are darkened, not forgotten, so running the scene again brings the whole look back. It only knows the lights this run patched, because each run re-patches what it uses.',
-        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\nrig.solo()             // just the lights in this group\n// ctrl+enter again puts the look back',
+          'Darkens every other light this scene patched and leaves this one as it is, like the solo button on a desk, for checking one light without unpicking the look around it. Put it on the last line, because a light set after it stays lit. Take the line out and run again to bring the look back.',
+        example: 'spot.solo()            // just the spot\nbar.pixels.solo()      // just the bar\nrig.solo()             // just the lights in this group',
       },
       {
         name: '.color on a strip',
@@ -1553,7 +1553,7 @@ export const DOCS: DocSection[] = [
         name: 'colour tokens',
         signature: "mini('r - g - b')",
         description:
-          'A mini string works in a colour position, so colours sequence with the same notation as levels. A token is a colour name, or a hex colour like #ff6600. The first eleven names can be cut to any prefix that names only one of them: \'r\' is red, \'cy\' is cyan, \'ma\' is magenta. Each of the eleven but purple and pink is reachable by its first letter. \'p\' is refused because it could be either, and the message offers \'pu\' and \'pi\'. A token that is not a colour throws while the scene is evaluated, and the whole run rolls back. The exception is a token behind an alternation, where only the first cycle is checked: mini(\'<red bluu>\') passes that check, reports to the console when its cycle comes round, and reads dark on it.',
+          'A mini string works in a colour position, so colours sequence with the same notation as levels. A token is a colour name, or a hex colour like #ff6600. The first eleven names can be cut to any prefix that names only one of them: \'r\' is red, \'cy\' is cyan, \'ma\' is magenta. Each of the eleven but purple and pink is reachable by its first letter. \'p\' is refused because it could be either, and the message offers \'pu\' and \'pi\'. A token that is not a colour throws while the scene is evaluated, and the whole run rolls back. Behind an alternation the first eight cycles are checked. A mistake later than that is reported in the log when its cycle comes round, and reads dark on it.',
         example:
           "wash.color(mini('r - g - b'))\nwash.color(mini('cy ma ye'))\nstrip.fill(mini('<red blue>'))    // one colour, alternating per bar",
       },
@@ -1666,7 +1666,7 @@ export const DOCS: DocSection[] = [
         description:
           "Repeat one token N times inside its slot. 'a*4' plays a four times in the space of one step. Brackets compress several different tokens; *N repeats one token.",
         example:
-          "strb.dim(mini('1*8').clip(0.5))       // eight flashes a bar\nwash.red(mini('0 0.5*3 1'))            // mixes speeds inside one pattern",
+          "strb.dim(mini('1*8').clip(0.5))       // eight flashes a bar\nwash.red(mini('0 [0.5 0]*3 1'))        // mixes speeds inside one pattern",
       },
       {
         name: 'weight',
@@ -1688,7 +1688,7 @@ export const DOCS: DocSection[] = [
         description:
           'Curly braces run sequences of different lengths against each other, all stepping at the same rate, so they drift in and out of phase instead of being squeezed to fit. Add %N to set the step rate explicitly. This builds long phrases out of short strings.',
         example:
-          "wash.red(mini('{1 0, 0.5 0.5 0.5}'))\nwash.red(mini('{1 0 0.5}%4'))",
+          "wash.red(mini('{1 0, 0.4 0.2 0.6}'))\nwash.red(mini('{1 0 0.5}%4'))",
       },
       {
         name: 'speed',
@@ -1874,7 +1874,7 @@ export const DOCS: DocSection[] = [
         signature: 'pat.ply(n)',
         description:
           'Repeat each step n times inside its own slot, so the pattern keeps its length but gains subdivision. Takes a pattern too, so the subdivision itself can change bar to bar.',
-        example: "strb.strobe(mini('1 0.5').ply(mini('<1 2 4 8>')))",
+        example: "strb.strobe(mini('1 0.5').ply(mini('<1 2 4 8>')).clip(0.5))",
       },
       {
         name: '.linger(n)',
@@ -1919,9 +1919,9 @@ export const DOCS: DocSection[] = [
         name: '.echoWith(n, t, change)',
         signature: 'pat.echoWith(times, time, change)',
         description:
-          'n copies, each a further t cycles later, with the change applied once more to each: mul(0.5) halves every repeat. A decaying tail in one line. The plain .echo(n, time, fade) and .stut() work too, for the simple case: each repeat comes back dimmer by the fade.',
+          'n copies, each a further t cycles later, with the change applied to every one of them. For a tail that dies away, use .echo(n, time, fade) or .stut(): each repeat comes back dimmer by the fade.',
         example:
-          "wash.red(mini('1 - - -').echoWith(4, 0.125, mul(0.5)))   // each repeat half the last",
+          "wash.red(mini('1 - - - - - - -').echoWith(3, 0.25, mul(0.5)))   // three hits, all at half\nwash.red(mini('1 - - - - - - -').echo(3, 0.25, 0.5))            // each half the last",
       },
       {
         name: 'repeated setter calls',
@@ -2114,8 +2114,8 @@ export const DOCS: DocSection[] = [
         name: 'polymeter · polyrhythm',
         signature: 'polymeter(a, b)  ·  polyrhythm(a, b)',
         description:
-          'The function forms of the {a, b} and [a, b] notations. polymeter steps every pattern at the same rate, so different lengths drift against each other; polyrhythm squeezes each into the same cycle, so they stay aligned but subdivide differently. pm and pr are Strudel\'s short names for them.',
-        example: "wash.red(polymeter(mini('1 0'), mini('0.4 0.4 0.4')))",
+          'polymeter repeats each pattern until they come out even, and fits the whole of that into one cycle: two steps against three go round three times and twice. polyrhythm fits each into the cycle once, like [a, b]. For lengths that drift over several bars, use {a, b}. pm and pr are Strudel\'s short names for them.',
+        example: "wash.red(polymeter(mini('1 0'), mini('0.4 0.2 0.6')))\nwash.red(polyrhythm(mini('1 0'), mini('0.4 0.2 0.6')))",
       },
     ],
   },
@@ -2138,9 +2138,9 @@ export const DOCS: DocSection[] = [
         name: '.euclidRot(k, n, r)',
         signature: "pat.euclidRot(k, n, r)  ·  mini('1(k,n,r)')",
         description:
-          'The same spread, rotated r steps. Give two fixtures the same euclid with different rotations and they interlock instead of firing together.',
+          'The same spread, rotated r steps. Give two fixtures the same euclid with different rotations and they interlock: with (3,8), a rotation of 1 never lands on the other light.',
         example:
-          "washA.red(mini('1').euclidRot(3, 8, 0))\nwashB.red(mini('1').euclidRot(3, 8, 2))",
+          "washA.red(mini('1').euclidRot(3, 8, 0))\nwashB.red(mini('1').euclidRot(3, 8, 1))",
       },
       {
         name: '? and .degradeBy(n)',
@@ -2178,7 +2178,7 @@ export const DOCS: DocSection[] = [
         description: 'Treated as a fractional level, scaled to 0-255.',
       },
       {
-        name: 'int 1-255',
+        name: 'int 2-255',
         signature: '128',
         description: 'Raw DMX value, passed straight through.',
       },
@@ -2210,7 +2210,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'Ctrl+Enter',
         signature: 'Ctrl+Enter  ·  Alt+Enter  ·  Cmd+Enter',
-        description: 'Evaluate the whole editor. Clears previous patterns first. Settings has a switch that swaps this with Ctrl+Shift+Enter, so the plain chord takes the block instead. Alt+Enter does the same, as it does in strudel.',
+        description: 'Evaluate the whole editor. Clears previous patterns first. Settings has a switch that swaps this with Ctrl+Shift+Enter, so the plain chord takes the block instead. Alt+Enter does the same, as it does in Strudel.',
       },
       {
         name: 'Ctrl+Shift+Enter',
@@ -2220,7 +2220,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'Ctrl+.',
         signature: 'Ctrl+.  ·  Alt+.',
-        description: 'Stop the clock. With the default stop action the rig blacks out; set it to freeze in settings and the last frame is held, and pressing the key again blacks out. Alt+. does the same, as it does in strudel.',
+        description: 'Stop the clock. With the default stop action the rig blacks out; set it to freeze in settings and the last frame is held, and pressing the key again blacks out. Alt+. does the same, as it does in Strudel.',
       },
       {
         name: 'Ctrl+Space',
@@ -2230,7 +2230,7 @@ export const DOCS: DocSection[] = [
       {
         name: 'Alt+M',
         signature: 'Alt+M',
-        description: 'Minimal view: tucks away the top bar, the sim panel and the level strip, leaving the code. They are a hover away: the top bar comes back while the pointer is at the top edge, the sim and level strip while it is on the status bar. Clicking the mark at the top left does the same as the key. The same key brings everything back, and the status bar says so while it is on. Not remembered across a reload.',
+        description: 'Minimal view: tucks away the top bar, the sim panel, the level strip and the status bar, leaving the code. Point at the top edge of the window for the bar, and at the bottom edge for the rest. Clicking the mark at the top left does the same as the key, and so does the same key again. Not remembered across a reload.',
       },
       {
         name: 'Ctrl+S',

@@ -57,6 +57,9 @@ nothing arrives.
 --uninstall           remove the login item the first run added
 ```
 
+`--no-install`, `--uninstall` and `--no-update` are for the downloaded connector.
+A copy run through npm adds no login item and does not update itself.
+
 The downloaded connector keeps itself up to date. While no page is connected it
 looks for a new release, downloads the file for your system, checks its size and
 checksum against what GitHub published, and runs it once to see it starts. It
@@ -68,11 +71,13 @@ instead.
 ## Stopping
 
 Stop it with ctrl+C, or `pkill -f gobo-connector` for one that started at login.
+Homebrew starts its copy again, so stop that one with
+`brew services stop gobo-connector`.
 It darkens everything it was lighting on the way out. On Windows, ending it from
 Task Manager gives it no chance to, so stop the scene first.
 
-It also darkens what a page was lighting when that page closes or stops
-answering, and the old target when a scene changes its output. A look that is
+It also darkens what a page was lighting when that page closes, crashes or drops
+off the network, and the old target when a scene changes its output. A look that is
 held is sent again about once a second on Art-Net and sACN.
 
 ## Access

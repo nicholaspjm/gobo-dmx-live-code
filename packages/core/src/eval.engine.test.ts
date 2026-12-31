@@ -304,7 +304,7 @@ describe("Strudel's changes inside .every()", () => {
 
 describe('a stray closing brace', () => {
   it('is an error, not the end of the scene', () => {
-    expect(errorOf(`${RIG}w.dim(1)\n}\nx.dim(1)\n{`)).toMatch(/Unexpected/);
+    expect(errorOf(`${RIG}w.dim(1)\n}\nx.dim(1)\n{`)).toBe('line 4: this } closes nothing. Take it out.');
   });
 });
 

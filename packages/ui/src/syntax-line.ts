@@ -61,6 +61,9 @@ export function locateSyntaxError(message: string, code: string): string {
     return `${message}: a bracket, brace or quote is opened and never closed.`;
   }
   if (!/missing|Unexpected|Invalid|Unterminated|expected/i.test(message)) return message;
+  const said = /^missing \) after argument list$/.test(message)
+    ? 'a comma or a closing bracket is missing.'
+    : message;
   const line = syntaxErrorLine(code);
-  return line === null ? message : `line ${line}: ${message}`;
+  return line === null ? said : `line ${line}: ${said}`;
 }

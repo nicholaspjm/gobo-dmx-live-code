@@ -99,7 +99,8 @@ sets itself to start when you log in, and `--uninstall` undoes that. If you move
 once from its new place and the login item follows. Then open the app and press
 `ctrl+enter`.
 
-It has no window once it starts at login. To stop it, end `gobo-connector` in Activity Monitor or
+The first time, it runs in a terminal window: leave that open until you next log in. After that it
+has no window. To stop it, end `gobo-connector` in Activity Monitor or
 Task Manager, or run `pkill -f gobo-connector` on macOS or Linux. A Homebrew copy is stopped with
 `brew services stop gobo-connector`.
 
@@ -132,7 +133,8 @@ a fork for instance, needs `--allow-origin https://that.site` when the connector
 
 From a checkout, `npm run autostart` starts the connector at login instead, so from then on
 the hosted page connects without you starting anything. It is a per-user login item, needs no
-administrator rights, and `npm run autostart -- --remove` undoes it.
+administrator rights, and `npm run autostart -- --remove` undoes it. On Linux, run the
+`systemctl` line it prints as well.
 
 ### Run it from a checkout
 
@@ -148,7 +150,8 @@ npm start
 
 It needs no internet once installed, so this is the one to take to a venue. The page talks to it
 over a same-origin WebSocket, so there is no second process to start and the browser never asks
-for permission. Use this route on an Intel Mac, since the downloads are Apple Silicon builds.
+for permission. The app runs on an Intel Mac. The connector does not, so there
+use the app or this route.
 
 Use `npm run dev` while working on gobo itself: Vite on http://localhost:3000 with hot reload,
 and the connector alongside it.
@@ -345,7 +348,11 @@ anything else in this version.
 | `Ctrl+Shift+F` | Format the buffer |
 | `Alt+1`…`Alt+9` | Pick that look, when the scene calls `cue()` |
 | `T` | Tap tempo (ignored while typing in the editor or any input) |
-| `Alt+M` | Minimal view: tuck away the top bar, sim panel and level strip. Hover the top edge for the bar, or the status bar for the sim. Clicking the mark does the same |
+| `Alt+T` | Tap tempo without leaving the code |
+| `Alt+S` | Put the bar back to one |
+| `Alt+M` | Minimal view: tuck away the top bar, sim panel, level strip and status bar. Point at the top edge for the bar, or the bottom edge for the rest. Clicking the mark does the same |
+
+On a Mac, `Cmd` works in place of `Ctrl` for running, stopping and running a block.
 
 Turning on **block on ctrl+enter** in settings swaps `Ctrl+Enter` and `Ctrl+Shift+Enter`
 over, so the plain chord takes the block and the shifted one takes the document.
@@ -359,6 +366,7 @@ packages/
   core/     Clock worker, scheduler, pattern eval, DMX state, WS client, fixtures
   bridge/   Node WebSocket server → Art-Net / sACN / OSC / mock UDP
   ui/       Vite frontend: CodeMirror editor, visualizer, sim panel, docs
+  desktop/  Electron app: the frontend and the bridge in one window
 ```
 
 Data flow, one tick:
@@ -474,7 +482,7 @@ Full setup for both is in [docs/touchdesigner.md](docs/touchdesigner.md).
 | Connector running, a copy of gobo hosted elsewhere will not connect | The connector answers only its own pages and the official hosted site, and says so in its log | Start it with `--allow-origin https://that.site` |
 | Dot reads `connector`, rig still dark | Connector in the wrong mode. With no config file it starts in `mock` and only logs | Call `artnet(…)` / `sacn(…)` / `osc(…)` at the top of the scene and re-run; the connector prints a `config updated` line naming the new mode |
 | Connector logs Art-Net sends, fixtures dark | Wrong destination. `artnet()` with no argument targets `127.0.0.1`, loopback only | Unicast the node (`artnet('2.0.0.100')`) or broadcast the subnet (`artnet('2.255.255.255')`); the connector logs the address it used |
-| Visualizer flat but the rig responds, or the reverse | The scene is driving more than one universe. Every call defaults to universe 0, so something is naming another. The strip draws the lowest and says `(+1 more)` when there are others | Give the scene one universe, or point the interface at the one you want. On the connector every universe is sent, but a USB interface carries only one, and the run says which universes are not reaching it |
+| Visualizer flat but the rig responds, or the reverse | The scene is driving more than one universe. Every call defaults to universe 0, so something is naming another. The strip draws one universe at a time, with a button for each | Give the scene one universe, or point the interface at the one you want. On the connector every universe is sent, but a USB interface carries only one, and the run says which universes are not reaching it |
 | Fixtures stay lit after `Ctrl+.` | Stop action is set to `freeze`, which holds the last frame by design (the default is `blackout`) | Set it back to `blackout` in settings. A blackout pressed while the connector is away is sent when it comes back. Closing the tab also darkens what it was lighting, whatever the stop action is |
 | Rig stuck on its last colour after commenting a pattern out | The zero-frame sent when a universe goes dark was lost on the network | `Ctrl+.` sends zeros again, as often as you press it |
 | Wrong fixtures respond, everything off by one | DMX is 1-based: `ch(1, …)` is channel 1, `fixture(start, id)` covers `start` … `start + channelCount - 1` | Check the fixture's address and channel count; address 1 is gobo's channel 1, not 0 |

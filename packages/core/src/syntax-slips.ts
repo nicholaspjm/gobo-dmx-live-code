@@ -19,6 +19,7 @@ export interface Slip {
 export function findSlip(code: string, message: string): Slip | null {
   const at = (i: number, said: string): Slip => ({ line: lineOf(code, i), message: said });
   let last = -1;
+  let open = 0;
   let i = 0;
   while (i < code.length) {
     const next = skipGap(code, i);
@@ -43,6 +44,8 @@ export function findSlip(code: string, message: string): Slip | null {
     if (hex) return at(i, `a hex colour goes in quotes: '${hex[0]}'.`);
     const word = /^[\p{ID_Continue}$.]+/u.exec(rest)?.[0];
     if (word === undefined) {
+      if ('([{'.includes(c)) open++;
+      else if (')]}'.includes(c) && --open < 0) return at(i, `this ${c} closes nothing. Take it out.`);
       i++;
       continue;
     }

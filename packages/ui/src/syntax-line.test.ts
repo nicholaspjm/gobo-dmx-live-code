@@ -34,7 +34,7 @@ describe('the line a syntax error is on', () => {
 describe('the message', () => {
   it('puts the line in front', () => {
     expect(locateSyntaxError('missing ) after argument list', "artnet('x'\nwash.dim(1)"))
-      .toBe('line 1: missing ) after argument list');
+      .toBe('line 1: a comma or a closing bracket is missing.');
   });
 
   it('leaves a message that already has a line alone', () => {

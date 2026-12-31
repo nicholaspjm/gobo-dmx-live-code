@@ -46,7 +46,7 @@ The app keeps its own scenes, apart from the ones in your browser. Press `Ctrl+S
 
 ## Staying on the website
 
-The connector is a small program with no window. It starts with your computer and sends what the website gives it, so you can keep working in the browser. It is also the way to do this on Linux.
+The connector is a small program that starts with your computer and sends what the website gives it, so you can keep working in the browser. The first time, it runs in a terminal window: leave that open until you next log in. After that it has none. It is also the way to do this on Linux.
 
 - [Mac, Apple Silicon](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-macos)
 - [Windows](https://github.com/nicholaspjm/gobo-dmx-live-code/releases/latest/download/gobo-connector-windows.exe)

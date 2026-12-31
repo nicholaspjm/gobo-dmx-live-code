@@ -16,7 +16,7 @@ import contract from './usage-contract.json';
 export function sceneProblem(message: string, unread = false): string {
   const said = message.replace(/^(?:in the scene that is running, |my rig, )?(?:line \d+: )?/, '');
   if (unread || /^(?:Unexpected|Invalid or unexpected|Unterminated|missing )|opened and never closed|imports nothing|already been declared|await is/i.test(said)) return 'scene-syntax';
-  if (/^Unknown fixture|has no light in front of it|not a fixture, a strip or a group|not in the (?:light )?library/i.test(said)) return 'scene-light';
+  if (/^Unknown fixture|^The kind of light|has no light in front of it|not a fixture, a strip or a group|not in the (?:light )?library/i.test(said)) return 'scene-light';
   if (/ is not defined|before initialization|is used above/.test(said)) return 'scene-name';
   if (/ is not a function|has no \.[\w$]+\(\)|^Cannot read propert|hands nothing back/.test(said)) return 'scene-method';
   if (/\bneeds\b|\btakes\b|must be|out of range|is not a (?:pattern|colour)|no slot named|between|at least|whole number|given twice|already declared|has a colour channel/.test(said)) return 'scene-value';

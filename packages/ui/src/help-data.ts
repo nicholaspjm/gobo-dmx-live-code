@@ -157,8 +157,8 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'flash',
     signature: 'flash(per = 1, tail = 0.3)',
-    description: 'A sharp hit with a short tail, on every beat. `tail` is how much of each beat it stays lit.',
-    example: 'wash.dim(flash())',
+    description: 'A sharp hit with a short tail, `per` times a cycle, so 4 is on every beat. `tail` is how much of the time to the next hit it stays lit.',
+    example: 'wash.dim(flash(4))',
     context: 'command',
     kind: 'function',
   },
@@ -571,7 +571,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'square',
     signature: 'square',
-    description: '50% duty square wave: 1 for half the cycle, then 0.',
+    description: '50% duty square wave: 0 for half the cycle, then 1.',
     example: 'wash.dim(square.slow(2))',
     context: 'command',
     kind: 'function',
@@ -640,7 +640,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
   {
     label: 'ch',
     signature: 'ch(channel, value?)',
-    description: 'Set a universe 0 channel directly. Values 0..1 (normalised) or 1..255 raw. Omit the value for full.',
+    description: 'Set a universe 0 channel directly. Values 0..1, where 1 is full, or 2..255 raw. Omit the value for full.',
     example: 'ch(1, sine.slow(2))',
     context: 'command',
     kind: 'function',
@@ -914,8 +914,8 @@ export const HELP_ENTRIES: HelpEntry[] = [
     label: 'polymeter',
     signature: 'polymeter(pattern, pattern, …)',
     description:
-      "Step every pattern at the same rate, so different lengths drift against each other. The function form of {a, b}. pm is the short name.",
-    example: "wash.red(polymeter('1 0', '0.4 0.4 0.4'))",
+      "Repeat each pattern until they come out even, and fit all of it into one cycle. For lengths that drift over several bars, use {a, b}. pm is the short name.",
+    example: "wash.red(polymeter('1 0', '0.4 0.2 0.6'))",
     context: 'command',
     kind: 'function',
   },
@@ -924,7 +924,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     signature: 'polyrhythm(pattern, pattern, …)',
     description:
       "Squeeze every pattern into the same cycle, so they stay aligned but subdivide differently. The function form of [a, b]. pr is the short name.",
-    example: "wash.red(polyrhythm('1 0', '0.4 0.4 0.4'))",
+    example: "wash.red(polyrhythm('1 0', '0.4 0.2 0.6'))",
     context: 'command',
     kind: 'function',
   },
@@ -932,7 +932,7 @@ export const HELP_ENTRIES: HelpEntry[] = [
     label: 'pm',
     signature: 'pm(pattern, pattern, …)',
     description: "Short name for polymeter.",
-    example: "wash.red(pm('1 0', '0.4 0.4 0.4'))",
+    example: "wash.red(pm('1 0', '0.4 0.2 0.6'))",
     context: 'command',
     kind: 'function',
   },
@@ -1110,8 +1110,8 @@ spot.white(mini('1 - - -').punch())`,
   {
     label: 'ply',
     signature: '.ply(n | pattern)',
-    description: 'Repeat each step n times inside its own slot. Takes a pattern, so subdivision can change per bar.',
-    example: "strb.strobe('1 0.5'.ply('<1 2 4 8>'))",
+    description: 'Repeat each step n times inside its own slot. Takes a pattern, so subdivision can change per bar. Repeats of one level join up, so shorten them with .clip() to see each one.',
+    example: "strb.strobe('1 0.5'.ply('<1 2 4 8>').clip(0.5))",
     context: 'pattern-method',
     kind: 'method',
   },
@@ -1127,8 +1127,8 @@ spot.white(mini('1 - - -').punch())`,
     label: 'echoWith',
     signature: '.echoWith(times, time, change)',
     description:
-      '`times` copies, each a further `time` later with the change applied once more, which makes a decaying tail.',
-    example: "wash.red('1 - - -'.echoWith(4, 0.125, mul(0.5)))   // each repeat half the last",
+      '`times` copies, each a further `time` later, with the change applied to every one. .echo(times, time, fade) is the one that dies away.',
+    example: "wash.red('1 - - - - - - -'.echoWith(3, 0.25, mul(0.5)))   // three hits, all at half",
     context: 'pattern-method',
     kind: 'method',
   },
@@ -1144,7 +1144,7 @@ spot.white(mini('1 - - -').punch())`,
     label: 'euclidRot',
     signature: '.euclidRot(k, n, rotation)',
     description: 'A euclid spread rotated r steps, so two fixtures interlock instead of firing together.',
-    example: "washB.red('1'.euclidRot(3, 8, 2))",
+    example: "washB.red('1'.euclidRot(3, 8, 1))",
     context: 'pattern-method',
     kind: 'method',
   },
@@ -1364,7 +1364,7 @@ spot.white(mini('1 - - -').punch())`,
     description:
       'Set R / G / B (and optionally W) in one call, on a fixture, a group or a strip alike. Takes a colour by name '
       + 'bare or in quotes as mini-notation (\'<red blue>\'), a hex colour (\'#ff6600\'), a pattern of colour tokens, or the components. Channels absent on the fixture are skipped '
-      + 'silently, so the same line works on rgb / rgbw / dim-rgbw / moving heads. A channel counts as a colour when '
+      + 'silently, so the same line works on rgb / rgbw / dim-rgbw / moving heads that mix colour. A channel counts as a colour when '
       + 'it is named red / green / blue / white in any case and with any trailing number, or spelled r / g / b / w '
       + "and declared type: 'color'. Several colours are a run: it spreads across whatever positions the light has, "
       + 'endpoint to endpoint, so a wash with pixels or a group of members takes a gradient. A par is one position '
@@ -1442,8 +1442,8 @@ rig.color(warm)             // a palette across the members of a group`,
     signature: '.solo()',
     description:
       'Darken every other light this scene patched and leave this one as it is, like the solo button on a desk: it '
-      + 'isolates one light without unpicking the look around it. Running the scene again brings the others back. It '
-      + 'only knows the lights this run patched, the same as every other call.',
+      + 'isolates one light without unpicking the look around it. Put it on the last line, because a light set after '
+      + 'it stays lit. Take the line out and run again to bring the look back.',
     example: 'spot.solo()          // just the spot\nbar.pixels.solo()    // just the bar\nrig.solo()           // just this group',
     context: 'fixture-method',
     kind: 'method',
@@ -1546,7 +1546,7 @@ strip.fill(0, 0, 0, 0)`,
     label: 'pixelXY',
     signature: '.pixelXY(x, y, …)',
     description:
-      'Set one pixel by grid position, x left to right and y top to bottom. Needs columns declared on the strip.',
+      'Set one pixel by grid position, x left to right and y top to bottom. A strip with no columns declared is one row.',
     example: 'wash.pixels.pixelXY(3, 1, 1, 0, 0)',
     context: 'fixture-method',
     kind: 'method',

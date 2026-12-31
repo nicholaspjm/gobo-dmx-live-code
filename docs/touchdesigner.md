@@ -22,7 +22,8 @@ OSC goes over UDP, which a web page is not allowed to send, so the connector has
 [README](../README.md#ways-to-run) does it: the desktop app, `npm start` from a checkout, or the
 website with the connector running beside it (`npx gobo-connector@latest` is the quickest way to try it).
 
-The connection light in gobo's top bar reads `connector ready` once it is up. Its outputs panel
+The connection light in gobo's top bar reads `connector ready` once it is up, or `no output chosen`
+in the desktop app. Its outputs panel
 says the same, and lists the networks this computer is on.
 
 **2. Switch gobo to OSC.** Put this at the top of your scene and press `Ctrl+Enter`:

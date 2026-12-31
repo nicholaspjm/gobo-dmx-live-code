@@ -24,7 +24,7 @@ running the editor and the connector, wired to a lighting rig or a dedicated Art
 It is not multi-tenant, has no accounts and no roles, and nothing it stores is secret. The
 only thing kept on a server is usage data, which holds no code and no addresses
 (`docs/privacy.md`). Everything else lives in the browser (`localStorage`, under the `gobo-*-v1`
-keys: the working scene buffer, saved fixtures, settings; the settings blob and the fixture
+keys: the working scene buffer, the last forty scenes, saved fixtures, my rig, settings; the settings blob and the fixture
 library adopt their pre-rename `lumen-*-v1` values on first load, and the old multi-scene
 store `gobo-scenes-v1` is read but never written) and in a local Node process that speaks
 unencrypted UDP to lighting hardware.
@@ -85,7 +85,7 @@ runs unsandboxed in the page's own realm, a scene you were sent and then ran is 
 you granted, at minimum:
 
 - read and write access, via `localStorage`, to everything gobo has stored on that origin:
-  your working scene, your fixture library, your settings;
+  your working scene, the last forty scenes, your fixture library, my rig, your settings;
 - your output, through `artnet()` / `sacn()` / `osc()`, meaning it can repoint DMX at any
   host and port it likes, or drive the rig itself;
 - the network, `fetch` included, from a page you trust.

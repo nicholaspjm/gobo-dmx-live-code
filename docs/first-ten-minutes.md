@@ -34,7 +34,7 @@ The text in quotes is one bar, split evenly between the things in it. `1` is on,
 
 Try each of these in its place:
 
-- `'1 - 1 [1 1]'` puts two hits in the space of the last one
+- `'1 - - [1 - 1 -]'` puts two hits in the space of the last one
 - `'[1 -]*8'` flashes eight times in the bar
 - `'1(3,8)'` spreads three hits over eight steps
 - `'<1 0.3> - 1 -'` takes the next number in the `< >` each bar
@@ -83,10 +83,10 @@ Change `cyan` to `red` while it is running. The chase carries on from where it w
 ## 5. Set the tempo
 
 ```js
-setcpm(30)
+setcpm(32)
 ```
 
-That is 30 bars a minute, which is 120 BPM. You can also click the number at the top of the page and type one, or press `tap` in time with the music. `Alt+T` taps from inside the code, and `Alt+S` puts the bar back to one. A tempo you tap stays until you change the number in the code. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
+That is 32 bars a minute, which is 128 BPM. Without the line it is 120. You can also click the number at the top of the page and type one, or press `tap` in time with the music. `Alt+T` taps from inside the code, and `Alt+S` puts the bar back to one. A tempo you tap stays until you change the number in the code. If there is a DJ mixer or Ableton in the room, gobo can [follow its clock](faq.md#can-it-follow-the-music).
 
 ## 6. Put something under your hand
 

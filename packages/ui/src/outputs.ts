@@ -1003,8 +1003,9 @@ export function mountOutputsPanel(opts: {
         title: 'download',
         body:
           'Download the connector for this computer and run it once. It registers itself to start '
-          + 'with your computer and keeps itself up to date. It has no window; this panel turns '
-          + 'green when it is up. It is not signed, '
+          + 'with your computer and keeps itself up to date. The first time it runs in a terminal '
+          + 'window: leave that open until you next log in. This panel turns green when it is up. '
+          + 'It is not signed, '
           + (mac
             ? 'so on a Mac make it runnable first (the command below), then open it from Finder '
               + 'with right-click, Open. If macOS still refuses, use Open Anyway in System Settings, '

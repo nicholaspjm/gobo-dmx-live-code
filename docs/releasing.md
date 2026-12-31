@@ -2,7 +2,7 @@
 
 One tag releases everything: the site, the connector for three systems, the
 desktop app, the npm package and the Homebrew formula. Connectors that people
-downloaded update themselves to the newest release within hours, so a bad one
+downloaded update themselves to the newest release within a day, so a bad one
 reaches rigs without anyone choosing it.
 
 ## Before the tag

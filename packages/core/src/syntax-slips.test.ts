@@ -31,6 +31,10 @@ describe('a slip that stops a scene compiling', () => {
   it('points at a comma with nothing after it', () => {
     expect(said('wash.color(red),\n// the end')).toBe('1: the scene stops after this , with nothing following it.');
   });
+  it('finds a closing bracket with nothing to close', () => {
+    expect(said('verse: {\n  ch(1, 1)\n}\n}\ncue(verse)')).toBe('4: this } closes nothing. Take it out.');
+    expect(said('wash.dim(1))')).toBe('1: this ) closes nothing. Take it out.');
+  });
   it('leaves the same characters alone inside text and comments', () => {
     expect(said("// don’t use #ff0000 or 001\nwash.color('#ff0000')\nconst s = '192.168.0.50'\nwash.dim(1")).toBeNull();
   });

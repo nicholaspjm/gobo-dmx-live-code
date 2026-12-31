@@ -30,7 +30,7 @@ A count says that something happened that day, such as "one person used `artnet(
 | A visit | new or returning, and the kind of site it came from, such as search, GitHub or a shared scene |
 | The first visit of a week or month | that it was one |
 | A page | which of gobo's own pages, and how long it was open, in six ranges |
-| First steps | that a scene was run, edited and run again, given an output, or reached a light, and whether that was on the first day, in the first week or later |
+| First steps | that a scene was run, edited and run again, given an output, or reached a light, or that you came back another day, and whether that was on the first day, in the first week or later |
 | Features | which buttons, panels, bundled scenes and themes were used |
 | Outputs | which kind (Art-Net, sACN, OSC, USB, TouchDesigner, mock) and whether it was reached |
 | Imported fixtures | the kind of file and whether it could be read |

@@ -11,7 +11,7 @@ file here, and it goes through the automated validator and a human review.
 ```jsonc
 {
   "goboFixture": 1,              // schema version; always 1 today
-  "id": "your-fixture-id",       // unique id, [a-z0-9-] only
+  "id": "your-fixture-id",       // unique id: a-z, 0-9 and -, not starting with -
   "def": {
     "name": "Human-readable name",
     "manufacturer": "Maker",
@@ -24,7 +24,7 @@ file here, and it goes through the automated validator and a human review.
       { "offset": 2, "name": "pixels",
         "type": "strip",
         "pixelCount": 8,
-        "pixelLayout": "rgbw"     // or "rgb"
+        "pixelLayout": "rgbw"     // or "rgb" or "mono"
       }
       // … one entry per DMX channel
     ]
@@ -71,7 +71,7 @@ Enforced by the validator on every PR:
 
 | Field | Limit |
 |---|---|
-| `id` | 1-64 chars, `[a-z0-9-]+`, no collision with built-ins |
+| `id` | 1-64 chars, `[a-z0-9][a-z0-9-]*`, no collision with built-ins |
 | `name` | 1-128 chars |
 | `manufacturer` | 1-64 chars |
 | `channelCount` | 1-512 |
