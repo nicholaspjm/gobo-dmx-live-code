@@ -77,3 +77,39 @@ describe('starting a scene with a lot of pixels', () => {
     }
   });
 });
+
+describe('a fade that many lights ask at once', () => {
+  // The first lights to ask in a frame are answered one by one and the rest
+  // from a shared reading. Set up forwards and then backwards, each light is
+  // answered both ways.
+  const levels = (pattern: string, order: number[], cycle: number): number[] => {
+    core.clearDefs();
+    const lines = order.map((i) => `ch(${i + 1}, p.late(${i} / 24))`);
+    const r = core.evalCode(`const p = ${pattern}\n${lines.join('\n')}`);
+    expect(r.error, pattern).toBeUndefined();
+    return Array.from({ length: 16 }, (_, i) => {
+      core.tick(cycle + i / 16 + 0.003);
+      return [...core.getUniverseBuffer(0).slice(0, order.length)];
+    }).flat();
+  };
+  const forwards = Array.from({ length: 64 }, (_, i) => i);
+  const backwards = [...forwards].reverse();
+
+  it.each([
+    "'1 - - - - - - -'.fadeOut(2)",
+    "'1 0.5 - <0.2 1>'.fadeIn(0.5).fadeOut(3)",
+    "'1*4 - [0.7, 0.3]'.settle(0.5, 0.2)",
+    "'1(3,8)'.adsr('0.1:0.2:0.4:0.6')",
+    "'1 1 1 - 1'.clip(0.4).fadeOut(1)",
+    "'1 - 1'.linger(0.25).fadeOut(1)",
+    "'1 0.5'.mask('- 1 1').settle(0.5, 0.2)",
+    "'1 - 0.5'.fadeOut('<0.5 2>')",
+    "stack('1 -', '- 0.5').fadeOut(1)",
+    'sine.fadeOut(1)',
+    "stack(sine, '1 - -').fadeOut(1)",
+  ])('%s is the same either way', (pattern) => {
+    for (const cycle of [0, 7, 1000]) {
+      expect(levels(pattern, backwards, cycle)).toEqual(levels(pattern, forwards, cycle));
+    }
+  });
+});
