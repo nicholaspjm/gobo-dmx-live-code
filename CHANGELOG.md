@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ### Fixed
 
+- **The lights keep their full rate while the tab is hidden.** On a Mac, putting
+  another tab in front of gobo cut the output from 40 frames a second to about five.
+  A hidden tab now holds a silent audio output open while a scene is sending to lights,
+  which stops the browser slowing it down. The desktop app was not affected.
 - **A long set no longer slows down.** The longer a scene had been running, the more
   each frame could cost. At 120 BPM a strip of 150 pixels dropped to about nine frames
   a second an hour and fifty minutes in, and again later on. Frames now cost the same

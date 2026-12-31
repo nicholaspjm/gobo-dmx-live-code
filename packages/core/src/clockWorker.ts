@@ -4,8 +4,9 @@
  *
  * Chromium throttles main-thread timers on hidden tabs: requestAnimationFrame
  * pauses entirely and setInterval is clamped to 1 Hz. Workers are exempt, so a
- * setInterval in one keeps firing at the requested rate during alt-tab or
- * minimize.
+ * setInterval in one is not held to that. A Mac can still slow the whole
+ * process down while its page is hidden, which the page has to prevent
+ * (keep-pace.ts in the UI).
  *
  * The worker's code is a string in the bundle. As a file of its own it would be
  * fetched on every run, and a run made after the laptop has joined a lighting

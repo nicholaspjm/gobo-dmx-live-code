@@ -183,6 +183,7 @@ import {
 import { describeLinks, runningStatus, type Links, type OutputState } from './output-status.js';
 import { readBpm, showBpm, tappedBpm } from './tempo.js';
 import { keepAwake } from './wake-lock.js';
+import { keepPace } from './keep-pace.js';
 import { controlCall, fits, learnSpot } from './midi-learn.js';
 import { beforeLeaving, startUsage, usage } from './usage-live.js';
 import { noteFailedRun, noteRun, noteSettings, OutputWatch, searchNote, whenIdle, type RunKind } from './usage-scene.js';
@@ -1351,6 +1352,8 @@ setInterval(() => {
   // on each of our own entry points would miss some stops.
   refreshTransport();
   keepAwake(isRunning());
+  // The desktop app asks for the same when it opens its window.
+  keepPace(isRunning() && !isDesktopBuild() && hasLightsToSendTo());
   // A cue can bring in a universe that the last run did not use.
   refreshVisualizerLabel();
   reclaimRunningLine();
@@ -1564,6 +1567,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ─── Closing with the lights on ──────────────────────────────────────────────
+
+/** Whether the frames go anywhere: a USB box, a receiver, or the connector's output. */
+function hasLightsToSendTo(): boolean {
+  if (isUsbConnected() || isDirectConnected()) return true;
+  const out = getOutputConfig();
+  return out !== null && out.config.mode !== 'mock';
+}
 
 /**
  * Closing this tab takes the lights down with it, and ctrl+W is one key away
