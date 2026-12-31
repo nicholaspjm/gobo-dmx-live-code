@@ -757,6 +757,8 @@ describe('what a first scene gets wrong', () => {
     ["sacn('192.168.0.50')", /takes a universe number/],
     ["const wash = fixture(1, 'rgb')\nwash.color(red, 0, 0)", /got a colour\. A colour goes on its own, as in \.color\(red\)/],
     ['wash.color(#ff0000)', /^line 1: a hex colour goes in quotes/],
+    ['const pars = []\npars[9].color(red)', /^line 2: \.color\(\) has no light in front of it/],
+    ['const par = null\npar.color(red)', /^line 2: \.color\(\) has no light in front of it/],
   ];
   it.each(cases)('%s', (code, message) => { expect(errorOf(code)).toMatch(message); });
 });

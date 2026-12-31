@@ -1870,7 +1870,7 @@ export function methodHint(
 
   // A setter on a light hands the light back. ch(), cue() and setcpm() hand
   // back nothing, and neither does a name that is not there.
-  const chainedOff = /^Cannot read properties of undefined \(reading '([\w$]+)'\)$/.exec(message);
+  const chainedOff = /^Cannot read properties of (?:undefined|null) \(reading '([\w$]+)'\)$/.exec(message);
   if (chainedOff) {
     const name = chainedOff[1];
     if (lightMethodNames().has(name)) {
