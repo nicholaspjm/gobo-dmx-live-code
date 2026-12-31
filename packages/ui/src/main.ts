@@ -1352,8 +1352,11 @@ function tempoIsTheirs(): boolean {
 setInterval(() => {
   refreshClock();
   if (!_bpmEditing) {
-    bpmValEl.textContent = shownBpm();
-    bpmValEl.setAttribute('aria-valuenow', shownBpm());
+    // Written only when it changes: the same text again still makes the
+    // browser lay the page out.
+    const bpm = shownBpm();
+    if (bpmValEl.textContent !== bpm) bpmValEl.textContent = bpm;
+    if (bpmValEl.getAttribute('aria-valuenow') !== bpm) bpmValEl.setAttribute('aria-valuenow', bpm);
   }
   cycleFillEl.style.width = `${(getCycleFraction() * 100).toFixed(1)}%`;
   // Polled rather than pushed. A scene can stop itself, and the scheduler can
@@ -1906,35 +1909,45 @@ function rebuildSimPanel(): void {
   refreshSimEdge();
 }
 
+/** The colour and glow each globe has now. */
+const _globeLooks = new WeakMap<HTMLElement, string>();
+
+/** Give a globe its colour and glow, unless it has them already. */
+function paintGlobe(el: HTMLElement, background: string, glow: string): void {
+  const look = `${background} ${glow}`;
+  if (_globeLooks.get(el) === look) return;
+  _globeLooks.set(el, look);
+  el.style.background = background;
+  el.style.boxShadow = glow;
+}
+
 /** Single-dimmer globe: fixed white tint scaled by the dimmer value. */
 function updateGlobeDim(el: HTMLElement, dimmer: number): void {
   const d = dimmer / 255;
-  if (d < 0.02) {
-    // Clear the inline background so the CSS rule's `var(--bg)` takes over and
-    // follows the active theme instead of a hardcoded ember tone.
-    el.style.background = '';
-    el.style.boxShadow = 'none';
-    return;
-  }
+  // With no inline background the CSS rule's `var(--bg)` takes over, and
+  // follows the active theme instead of a hardcoded ember tone.
+  if (d < 0.02) { paintGlobe(el, '', 'none'); return; }
   const c = Math.round(255 * d);
   const glow = Math.min(255, Math.round(c * 1.5));
-  el.style.background = `rgb(${c},${c},${c})`;
-  el.style.boxShadow = `0 0 ${Math.round(d * 24)}px ${Math.round(d * 12)}px rgba(${glow},${glow},${glow},${(d * 0.7).toFixed(2)})`;
+  paintGlobe(
+    el,
+    `rgb(${c},${c},${c})`,
+    `0 0 ${Math.round(d * 24)}px ${Math.round(d * 12)}px rgba(${glow},${glow},${glow},${(d * 0.7).toFixed(2)})`,
+  );
 }
 
 /** Colour globe, given what the lamps add up to under their dimmer. */
 function updateGlobeRGB(el: HTMLElement, rr: number, gg: number, bb: number): void {
   const brightness = Math.max(rr, gg, bb) / 255;
-  if (brightness < 0.02) {
-    el.style.background = '';
-    el.style.boxShadow = 'none';
-    return;
-  }
+  if (brightness < 0.02) { paintGlobe(el, '', 'none'); return; }
   // Brighter than the lamp, by the same amount in all three, or amber glows yellow.
   const lift = Math.min(1.5, 255 / Math.max(rr, gg, bb));
   const [glowR, glowG, glowB] = [rr, gg, bb].map((v) => Math.round(v * lift));
-  el.style.background = `rgb(${rr},${gg},${bb})`;
-  el.style.boxShadow = `0 0 ${Math.round(brightness * 24)}px ${Math.round(brightness * 12)}px rgba(${glowR},${glowG},${glowB},${(brightness * 0.7).toFixed(2)})`;
+  paintGlobe(
+    el,
+    `rgb(${rr},${gg},${bb})`,
+    `0 0 ${Math.round(brightness * 24)}px ${Math.round(brightness * 12)}px rgba(${glowR},${glowG},${glowB},${(brightness * 0.7).toFixed(2)})`,
+  );
 }
 
 /** Above this many pixels a light is drawn without the glow round each one. */
