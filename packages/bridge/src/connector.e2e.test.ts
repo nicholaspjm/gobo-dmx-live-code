@@ -236,7 +236,28 @@ describe('the connector', () => {
     30_000,
   );
 
-  it('stops when its terminal has gone and nothing can be printed', async () => {
+  it('keeps going with nowhere left to print, and darkens the light when the page closes', async () => {
+    const rig = await connector();
+    const page = await rig.page();
+    const a = await node();
+    page.artnet(a.port);
+    page.dmx(255);
+    await until(() => a.levels.includes(255), 'light');
+    rig.child.stdout?.destroy();
+    rig.child.stderr?.destroy();
+    page.ws.close();
+    await until(() => a.levels.at(-1) === 0, 'the light to go out');
+    // Opening and closing a page each print a line, and the first lost one is
+    // what used to end it.
+    const next = await rig.page();
+    next.artnet(a.port);
+    next.dmx(200);
+    await until(() => a.levels.at(-1) === 200, 'light from the next page');
+    expect(rig.child.exitCode).toBeNull();
+  }, 30_000);
+
+  // Windows has no signal to send another process: kill() ends it on the spot.
+  it.skipIf(process.platform === 'win32')('stops when its terminal has gone and nothing can be printed', async () => {
     const rig = await connector();
     const page = await rig.page();
     const a = await node();
