@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.12.1] - 2027-01-02
+
+Tested on simulated lights and a simulated USB box, not on real ones. A USB box that runs
+on a slow serial line may hold its last look if the tab closes while the lights are on, so
+press stop before closing.
+
 ### Fixed
 
 - **The lights keep their full rate while the tab is hidden.** On a Mac, putting
@@ -1488,6 +1494,7 @@ First public release. There was never a published 0.1.0. Everything below landed
 - The sim panel was hard-coded to one scene's channel layout and showed ghost fixtures after a scene switch. It is now rebuilt from the fixtures registered during the last eval. Its "off" state also reads the theme background instead of a hardcoded colour, so blackout looks dark on every theme.
 - The `ultratronics 11` template called `spot.dim()` on an RGBW fixture that has no dimmer channel, throwing on every run. The instrument palette was remapped onto discrete colour channels. The fixed version is the one in the **examples** menu; a copy you saved under the old scene model still holds the broken call, so re-load the example if you kept one.
 
+[0.12.1]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.12.1
 [0.12.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.12.0
 [0.11.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.11.0
 [0.10.0]: https://github.com/nicholaspjm/gobo-dmx-live-code/releases/tag/v0.10.0
